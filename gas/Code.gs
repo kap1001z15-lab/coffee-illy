@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION_V97 = 'v99.2.1';
+var SERVER_VERSION_V97 = 'v99.3.0';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -272,7 +272,7 @@ function setJsonProp_(key, val) {
     sp.setProperty(kStr, raw);
     return;
   }
-  // v99.2.1: Прозрачное разбиение на чанки (до 78 КБ без тихой обрезки товаров склада и рецептов)
+  // v99.3.0: Прозрачное разбиение на чанки (до 78 КБ без тихой обрезки товаров склада и рецептов)
   var chunks = [];
   var pos = 0;
   var len = raw.length;
@@ -2363,13 +2363,7 @@ function autoMigrateSchemaIfNeeded_(ss, forceOpt) {
     if (stList && stList.length) migratedItems.push('Сотрудники (' + stList.length + ')');
   } catch (_) {}
 
-  // 6. Однократное открытие доступа читателя к уже загруженным фото на Google Drive
-  try {
-    var drvRes = grantPhotoFolderReaderAccess_(ss, { preserveDefaultPrivacy: true });
-    if (drvRes && drvRes.ok && drvRes.updated > 0) {
-      migratedItems.push('Фото Drive (' + drvRes.updated + ')');
-    }
-  } catch (_) {}
+  // 6. v99.3.0 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
 
   if (props) {
     try { props.setProperty('SCHEMA_MIGRATED_VERSION', SERVER_VERSION_V97); } catch (_) {}
@@ -4669,8 +4663,59 @@ function deleteCash_(ss, b) {
       if (fmtIso_(txRows[k][0]) === b.date) shTx.deleteRow(k + 1);
     }
   }
+  // v99.3.0 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
+  var stornoCount = 0;
+  try {
+    var targetDt = String(b.date || '').trim();
+    if (targetDt) {
+      var invList = getJsonProp_('COFFEE_INVENTORY_JSON', []);
+      var invMoves = getJsonProp_('COFFEE_INVENTORY_MOVES_JSON', []);
+      if (Array.isArray(invList) && Array.isArray(invMoves)) {
+        var restoreMap = {};
+        invMoves.forEach(function(m) {
+          if (m && String(m.date || '') === targetDt && (m.type === 'sale' || m.type === 'pos_sale' || m.type === 'auto_deduct') && Number(m.delta) < 0) {
+            restoreMap[m.itemId] = (restoreMap[m.itemId] || 0) + Math.abs(Number(m.delta) || 0);
+          }
+        });
+        var restoredIds = Object.keys(restoreMap);
+        if (restoredIds.length) {
+          invList.forEach(function(it) {
+            if (it && restoreMap[it.id]) {
+              it.stock = Math.round(((Number(it.stock) || 0) + restoreMap[it.id]) * 100) / 100;
+              it.updatedAt = isoDate_();
+              stornoCount++;
+              invMoves.unshift({
+                id: 'STN_' + Date.now() + '_' + stornoCount,
+                date: isoDate_(),
+                time: Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm'),
+                itemId: it.id,
+                itemName: it.name,
+                type: 'storno',
+                delta: restoreMap[it.id],
+                stockAfter: it.stock,
+                unit: it.unit || 'шт',
+                actor: 'Система',
+                note: 'Сторно при удалении кассы за ' + targetDt
+              });
+            }
+          });
+          while (invMoves.length > 300) invMoves.pop();
+          setJsonProp_('COFFEE_INVENTORY_JSON', invList);
+          setJsonProp_('COFFEE_INVENTORY_MOVES_JSON', invMoves);
+          try { if (typeof syncInventorySheet_ === 'function') syncInventorySheet_(ss, invList); } catch (_) {}
+        }
+      }
+      var dKeys = getJsonProp_('COFFEE_INVENTORY_DEDUCT_KEYS_JSON', {});
+      if (dKeys && typeof dKeys === 'object') {
+        Object.keys(dKeys).forEach(function(dk) { if (dk.indexOf(targetDt) >= 0) delete dKeys[dk]; });
+        setJsonProp_('COFFEE_INVENTORY_DEDUCT_KEYS_JSON', dKeys);
+      }
+    }
+  } catch (stErr) {
+    try { logError_(ss, 'deleteCash_:storno', stErr, { date: b.date }); } catch (_) {}
+  }
   bumpDataRev_();
-  return { ok: true };
+  return { ok: true, stornoCount: stornoCount };
 }
 
 function addExpense_(ss, b) {
@@ -5571,13 +5616,18 @@ function buildTelegramInteractiveButtonsV80_(entityId, webappUrl) {
 // === V82 SECURITY & AUDIT FIXES (Document 1: P0 Telegram HMAC Auth, P0 Factory PIN Lock, P1 Private Drive Photos, P1 Verified Telegram Delivery) ===
 var COFFEE_SERVER_VERSION_V82 = SERVER_VERSION_V97;
 
+function isPublicPhotoLinksAllowed_(props) {
+  var p = props || PropertiesService.getScriptProperties();
+  if (!p) return false;
+  return p.getProperty('ALLOW_PUBLIC_LINK_DRIVE_PHOTOS') === '1' || p.getProperty('ALLOW_PUBLIC_PHOTO_LINKS') === '1';
+}
 function applySecureDriveFileSharingV82_(file) {
   if (!file) return 'PRIVATE';
   try {
     var props = PropertiesService.getScriptProperties();
     // P1-9: По умолчанию фото и видео на Google Drive приватны (PRIVATE).
     // Публичный доступ по ссылке включается только явным флагом ALLOW_PUBLIC_LINK_DRIVE_PHOTOS=1.
-    var allowPublic = props && props.getProperty('ALLOW_PUBLIC_LINK_DRIVE_PHOTOS') === '1';
+    var allowPublic = isPublicPhotoLinksAllowed_(props);
     if (allowPublic && typeof DriveApp !== 'undefined' && DriveApp.Access && DriveApp.Permission) {
       file.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW);
       return 'ANYONE_WITH_LINK';
@@ -6853,7 +6903,7 @@ function saveCashMetaAndAlert_(ss, dt, baristaName, b) {
 
 
 // ============================================================================
-// v99.2.1: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
+// v99.3.0: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
 //          АВТОАРХИВ ЛОГОВ И РЕЗЕРВНОЕ КОПИРОВАНИЕ GOOGLE ТАБЛИЦЫ
 // ============================================================================
 
@@ -7228,4 +7278,9 @@ function createSpreadsheetBackup_(ss) {
   } catch (err) {
     return { ok: false, error: 'BACKUP_FAILED: ' + String((err && err.message) || err) };
   }
+}
+
+function dailyBackup_() {
+  var ss = getTargetSpreadsheet_();
+  return createSpreadsheetBackup_(ss);
 }

@@ -244,7 +244,7 @@ body { overflow-x: clip; padding-left: env(safe-area-inset-left); padding-right:
   .sort-ind { font-size:10px; opacity:.65; margin-left:3px; }
   th.sortable.active .sort-ind { opacity:1; }
 
-/* === Modern Typography & Cross-Platform Surface Polish (v99.2.1) === */
+/* === Modern Typography & Cross-Platform Surface Polish (v99.3.0) === */
 body { line-height: 1.5; letter-spacing: -0.005em; min-height: 100dvh; }
 .brand-title, .card-title, .kpi-val, .btn-lg, h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.018em; }
 .topbar { background: var(--topbar-bg); backdrop-filter: blur(14px) saturate(160%); -webkit-backdrop-filter: blur(14px) saturate(160%); }
@@ -263,11 +263,11 @@ tbody tr { transition: background .14s ease; }
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="manifest" href="manifest.webmanifest" />
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
-  <script src="config.js?v=99.2.1"></script>
-  <script src="js/cloud-sync.js?v=99.2.1"></script>
-<script src="js/pos-csv-parser.js?v=99.2.1"></script>
-  <script src="js/custom-select.js?v=99.2.1" defer></script>
-  <link rel="stylesheet" href="css/m3-soft.css?v=99.2.1">
+  <script src="config.js?v=99.3.0"></script>
+  <script src="js/cloud-sync.js?v=99.3.0"></script>
+<script src="js/pos-csv-parser.js?v=99.3.0"></script>
+  <script src="js/custom-select.js?v=99.3.0" defer></script>
+  <link rel="stylesheet" href="css/m3-soft.css?v=99.3.0">
 </head>
 <body>
 <header class="topbar dash-topbar">
@@ -341,7 +341,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v99.2.1 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v99.3.0 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -3038,19 +3038,24 @@ function initTheme(btnId) {
       const note = document.getElementById('wm-note').value.trim();
       if (btn) { btn.disabled = true; btn.textContent = 'Запись...'; }
       try {
+        let res = { ok: true };
         if (window.CoffeeCloudV93) {
-          const res = isRestock
+          res = isRestock
             ? await window.CoffeeCloudV93.restockInventory(it.id, qty, note)
             : await window.CoffeeCloudV93.writeoffInventory(it.id, qty, note);
-          if (res && res.ok) {
-            if (Array.isArray(res.inventory)) state.inventory = res.inventory;
-            if (Array.isArray(res.inventoryMoves)) state.inventoryMoves = res.inventoryMoves;
+          if (!res || (res.ok === false && !res.queued)) {
+            showToast('Ошибка операции со складом: ' + ((res && res.error) || 'отклонено сервером'));
+            return;
           }
+          if (Array.isArray(res.inventory)) state.inventory = res.inventory;
+          if (Array.isArray(res.inventoryMoves)) state.inventoryMoves = res.inventoryMoves;
         }
-        it.stock = Math.max(0, Number(it.stock || 0) + (isRestock ? qty : -qty));
-        it.updatedAt = getTodayISO();
+        if (!res || !Array.isArray(res.inventory)) {
+          it.stock = Math.max(0, Number(it.stock || 0) + (isRestock ? qty : -qty));
+          it.updatedAt = getTodayISO();
+        }
         saveSharedState(state, 'Администратор', (isRestock ? 'Приход склада: ' : 'Списание склада: ') + it.name + ' (' + (isRestock ? '+' : '-') + qty + ' ' + it.unit + ')');
-        closeModal(); showToast(isRestock ? '✓ Приход записан' : '✓ Списание записано'); render();
+        closeModal(); showToast(res && res.queued ? '⏳ Операция в очереди (офлайн)' : (isRestock ? '✓ Приход записан' : '✓ Списание записано')); render();
       } catch (err) {
         showToast('Ошибка операции со складом: ' + ((err && err.message) || 'повторите'));
       } finally {
@@ -3670,7 +3675,7 @@ function initTheme(btnId) {
   })();
 })();
 </script>
-  <script src="./js/time-picker.js?v=99.2.1"></script>
+  <script src="./js/time-picker.js?v=99.3.0"></script>
 
   <div id="kb-dismiss-bar" class="kb-dismiss-bar" aria-hidden="true">
     <button type="button" class="kb-dismiss-btn" onclick="if(document.activeElement)document.activeElement.blur();">Готово ⌄</button>
@@ -3678,7 +3683,7 @@ function initTheme(btnId) {
   <script>
     (function () {
       if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-        navigator.serviceWorker.register('./sw.js?v=99.2.1').catch(function () {});
+        navigator.serviceWorker.register('./sw.js?v=99.3.0').catch(function () {});
       }
       var kbBar = document.getElementById('kb-dismiss-bar');
       var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);

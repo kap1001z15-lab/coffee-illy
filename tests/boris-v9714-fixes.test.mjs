@@ -288,7 +288,7 @@ test('Boris Fix #5 & #6: Global plan inputs removed from Параметры ко
     }
   });
 
-  // Enable pre_start_15 (off by default in v99.2.1)
+  // Enable pre_start_15 (off by default in v99.3.0)
   sandbox.saveSetting_(ss, { id: 'TG_NOTIFY_PRE_START', value: 'да' });
 
   // On Ср (not scheduled) -> 0 messages
@@ -353,7 +353,7 @@ test('Zero-Data-Loss Auto-Migration: upgrading legacy 6-col sheets preserves all
   const res = sandbox.autoMigrateSchemaIfNeeded_(ss, false);
   assert.equal(res.ok, true);
   assert.equal(res.migrated, true);
-  assert.equal(props.getProperty('SCHEMA_MIGRATED_VERSION'), 'v99.2.1');
+  assert.equal(props.getProperty('SCHEMA_MIGRATED_VERSION'), 'v99.3.0');
 
   assert.equal(shTl._data[0].length, 9);
   assert.equal(shTl._data[0][6], 'Сотрудник');
@@ -371,13 +371,13 @@ test('Zero-Data-Loss Auto-Migration: upgrading legacy 6-col sheets preserves all
 
   assert.ok(props.getProperty('STAFF_PIN_HASH_Алина'), 'Legacy PIN must be hashed into ScriptProperties');
   assert.equal(shSt._data[1][1], 'Алина');
-  assert.ok(driveSharingCalls.some((c) => c.access === 'ANYONE_WITH_LINK' && c.perm === 'VIEW'));
+  assert.equal(driveSharingCalls.length, 0, 'P1 Privacy: auto-migration must keep legacy Drive photos PRIVATE');
 
   const res2 = sandbox.autoMigrateSchemaIfNeeded_(ss, false);
   assert.equal(res2.skipped, true);
 });
 
-test('v99.2.1 Production Hardening (F1-F7): try/finally + rollback on async modals, quota-safe polling, pagination, no pin:1234, revokeObjectURL & beforeunload', () => {
+test('v99.3.0 Production Hardening (F1-F7): try/finally + rollback on async modals, quota-safe polling, pagination, no pin:1234, revokeObjectURL & beforeunload', () => {
   const dash = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   const idx = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
   const cs = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
@@ -427,7 +427,7 @@ test('P0-2 Hardening: Uninitialized server rejects anonymous 1234 login (SETUP_R
   assert.ok(cs.includes('async function changeAdminPin'), 'cloud-sync.js must export changeAdminPin');
 });
 
-test('v99.2.1 Photo Reader Access: grantPhotoFolderReaderAccess_ persists ALLOW_PUBLIC_LINK_DRIVE_PHOTOS=1 so future photos stay readable too', () => {
+test('v99.3.0 Photo Reader Access: grantPhotoFolderReaderAccess_ persists ALLOW_PUBLIC_LINK_DRIVE_PHOTOS=1 so future photos stay readable too', () => {
   const { sandbox, ss } = createBorisGasEnv();
   const res = sandbox.grantPhotoFolderReaderAccess_(ss);
   assert.equal(res.ok, true);

@@ -528,9 +528,9 @@
       if (sMap.TG_NOTIFY_COOLDOWN_MIN !== undefined) state.tgNotifyCooldownMin = Math.max(0, Math.min(180, parseInt(sMap.TG_NOTIFY_COOLDOWN_MIN, 10) || 0));
       changed = true;
     }
-    const rawBlocks = Array.isArray(data.checklistBlocks) && data.checklistBlocks.length
+    const rawBlocks = Array.isArray(data.checklistBlocks)
       ? data.checklistBlocks
-      : (Array.isArray(data.blocks) && data.blocks.length && typeof data.blocks[0] === 'object' ? data.blocks : null);
+      : (Array.isArray(data.blocks) && (!data.blocks.length || typeof data.blocks[0] === 'object') ? data.blocks : null);
     if (rawBlocks) {
       state.blocks = rawBlocks.map((b, idx) => ({
         id: b.id || ('blk_' + idx),
