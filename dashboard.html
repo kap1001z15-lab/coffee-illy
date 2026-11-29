@@ -244,7 +244,7 @@ body { overflow-x: clip; padding-left: env(safe-area-inset-left); padding-right:
   .sort-ind { font-size:10px; opacity:.65; margin-left:3px; }
   th.sortable.active .sort-ind { opacity:1; }
 
-/* === Modern Typography & Cross-Platform Surface Polish (v99.0.0) === */
+/* === Modern Typography & Cross-Platform Surface Polish (v99.1.0) === */
 body { line-height: 1.5; letter-spacing: -0.005em; min-height: 100dvh; }
 .brand-title, .card-title, .kpi-val, .btn-lg, h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.018em; }
 .topbar { background: var(--topbar-bg); backdrop-filter: blur(14px) saturate(160%); -webkit-backdrop-filter: blur(14px) saturate(160%); }
@@ -263,11 +263,11 @@ tbody tr { transition: background .14s ease; }
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="manifest" href="manifest.webmanifest" />
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
-  <script src="config.js?v=99.0.0"></script>
-  <script src="js/cloud-sync.js?v=99.0.0"></script>
-<script src="js/pos-csv-parser.js?v=99.0.0"></script>
-  <script src="js/custom-select.js?v=99.0.0" defer></script>
-  <link rel="stylesheet" href="css/m3-soft.css?v=99.0.0">
+  <script src="config.js?v=99.1.0"></script>
+  <script src="js/cloud-sync.js?v=99.1.0"></script>
+<script src="js/pos-csv-parser.js?v=99.1.0"></script>
+  <script src="js/custom-select.js?v=99.1.0" defer></script>
+  <link rel="stylesheet" href="css/m3-soft.css?v=99.1.0">
 </head>
 <body>
 <header class="topbar dash-topbar">
@@ -341,7 +341,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v99.0.0 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v99.1.0 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -2121,7 +2121,7 @@ function initTheme(btnId) {
         <div class="card" style="margin-bottom:16px;">
           <div class="card-head">
             <div>
-              <h2 class="card-title">Индивидуальные планы по дням (Пн–Вс)</h2>
+              <h2 class="card-title">График смен и планы по дням (Пн–Вс)</h2>
               <div class="card-sub">Итого за неделю (${weekWorkDays} раб. дн.): <b>${fmtRub(weekTotalRev)}</b> · <b>${weekTotalChk}</b> чеков · расч. ср. чек <b>${weekAvgChk} ₽</b></div>
             </div>
             <button class="chip-btn accent" id="btn-edit-week-plans">📋 Настроить всю неделю</button>
@@ -2129,7 +2129,7 @@ function initTheme(btnId) {
           <div class="tbl-wrap"><table><thead><tr>${sortTh('finPlans','dayIdx','День','asc')}${sortTh('finPlans','rev','План выручки','desc')}${sortTh('finPlans','checks','Чеков','desc')}${sortTh('finPlans','avg','Мин. ср. чек','desc')}${sortTh('finPlans','roster','Смена','asc')}<th></th></tr></thead><tbody>
             ${sortedFinPlans.map(({p, idx: i})=>{
               const dp = getDayPlan(p.day);
-              return `<tr style="${dp.isDayOff?'opacity:0.65;':''}"><td><b>${esc(p.day)}</b></td><td><b>${dp.isDayOff?'Выходной':fmtRub(dp.rev)}</b></td><td>${dp.isDayOff?'—':dp.checks}</td><td>${dp.isDayOff?'<span class="badge">Выходной</span>':`<span class="badge accent">${dp.avg} ₽</span>`}</td><td style="font-size:12px;color:var(--muted)">${esc(p.roster)}</td><td><button class="chip-btn" data-ep="${i}" style="padding:4px 8px;">✏️</button></td></tr>`;
+              return `<tr style="${dp.isDayOff?'opacity:0.65;':''}"><td><b>${esc(p.day)}</b></td><td><b>${dp.isDayOff?'Выходной':fmtRub(dp.rev)}</b></td><td>${dp.isDayOff?'—':dp.checks}</td><td>${dp.isDayOff?'<span class="badge">Выходной</span>':`<span class="badge accent">${dp.avg} ₽</span>`}</td><td style="font-size:12px;color:var(--ink);cursor:pointer;" data-ep="${i}" title="Нажмите, чтобы изменить бариста и график смены">${esc(p.roster || 'Назначить смену…')}</td><td><button class="chip-btn" data-ep="${i}" style="padding:4px 8px;" title="Изменить график и план дня">✏️</button></td></tr>`;
             }).join('')}
             <tr style="background:var(--surface-2);font-weight:700;"><td>Итого</td><td>${fmtRub(weekTotalRev)}</td><td>${weekTotalChk}</td><td><span class="badge good">${weekAvgChk} ₽</span></td><td style="font-size:12px;color:var(--muted)">${weekWorkDays} рабочих дн. / ${7 - weekWorkDays} вых.</td><td></td></tr>
           </tbody></table></div>
@@ -2260,38 +2260,52 @@ function initTheme(btnId) {
         return false;
       }
 
-      const bulkBtn = document.getElementById('btn-edit-week-plans');
-      if (bulkBtn) bulkBtn.onclick = () => guard('Планы на всю неделю', () => {
+      const openWeekScheduleModal = () => guard('График и планы на всю неделю', () => {
         const daysOrder = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
         const byDay = {};
         (state.plans || []).forEach(p => { if (p && p.day) byDay[p.day] = p; });
-        openModal('Планы на всю неделю (Пн–Вс)', `
-          <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Укажите план выручки, чеков и мин. ср. чека для каждого дня. Для выходного поставьте галочку «Вых.» — этот день обнулится и не будет портить общую статистику.</div>
-          <div class="stack" style="max-height:55vh;overflow-y:auto;gap:8px;margin-bottom:12px;">
-            ${daysOrder.map((d, idx) => {
+        const staffNames = (state.staff || []).filter(s => s && s.active !== false && s.name).map(s => s.name);
+        if (!staffNames.length) staffNames.push('Бариста');
+        openModal('📅 График смен и планы на неделю (Пн–Вс)', `
+          <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Назначьте бариста, часы смены и планы на каждый день недели. Для выходного поставьте галочку «Выходной».</div>
+          <div class="stack" style="max-height:58vh;overflow-y:auto;gap:8px;margin-bottom:12px;">
+            ${daysOrder.map((d) => {
               const p = byDay[d] || { day: d, rev: 2200, checks: 75, avg: 35, roster: '' };
               const dp = getDayPlan(d);
+              const rawR = String(p.roster || '').trim();
+              const isOff = dp.isDayOff || /^выходной$/i.test(rawR);
+              const hm = rawR.match(/\(([^)]+)\)/);
+              const curHr = isOff ? 'Выходной' : ((hm && hm[1].trim()) || SHIFT_HOURS[0]);
+              const hrsList = SHIFT_HOURS.includes(curHr) ? SHIFT_HOURS : [curHr, ...SHIFT_HOURS];
+              const parts = rawR.replace(/\([^)]*\)/g, '').split(/[+,;/]+/).map(x => x.trim()).filter(Boolean);
+              const s1 = staffNames.find(n => parts[0] && (n.toLowerCase() === parts[0].toLowerCase() || parts[0].toLowerCase().includes(n.toLowerCase()) || n.toLowerCase().includes(parts[0].toLowerCase()))) || staffNames[0];
+              const s2 = parts[1] ? (staffNames.find(n => n !== s1 && (n.toLowerCase() === parts[1].toLowerCase() || parts[1].toLowerCase().includes(n.toLowerCase()) || n.toLowerCase().includes(parts[1].toLowerCase()))) || '') : '';
               return `<div class="card-soft" style="padding:8px 10px;">
                 <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;">
                   <b>${d}</b>
-                  <label style="font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" class="wk-off" data-d="${d}" ${dp.isDayOff?'checked':''} style="width:auto;">Выходной</label>
+                  <label style="font-size:12px;cursor:pointer;display:inline-flex;align-items:center;gap:4px;"><input type="checkbox" class="wk-off" data-d="${d}" ${isOff?'checked':''} style="width:auto;">Выходной</label>
+                </div>
+                <div class="grid-3" style="gap:6px;margin-bottom:6px;">
+                  <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Бариста 1</label><select class="wk-s1" data-d="${d}" ${isOff?'disabled':''}>${optList(staffNames, s1)}</select></div>
+                  <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Бариста 2 (опц.)</label><select class="wk-s2" data-d="${d}" ${isOff?'disabled':''}><option value="">— Один —</option>${staffNames.map(n => `<option value="${esc(n)}" ${n===s2?'selected':''}>${esc(n)}</option>`).join('')}</select></div>
+                  <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Смена / часы</label><select class="wk-hr" data-d="${d}" ${isOff?'disabled':''}>${hrsList.filter(h => h !== 'Выходной').map(h => `<option value="${esc(h)}" ${h===curHr?'selected':''}>${esc(h)}</option>`).join('')}</select></div>
                 </div>
                 <div class="grid-3" style="gap:6px;">
-                  <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Выручка ₽</label><input class="wk-rev" data-d="${d}" type="number" min="0" step="50" value="${dp.rev}" ${dp.isDayOff?'disabled':''}></div>
-                  <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Чеков</label><input class="wk-chk" data-d="${d}" type="number" min="0" step="1" value="${dp.checks}" ${dp.isDayOff?'disabled':''}></div>
-                  <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Ср. чек ₽</label><input class="wk-avg" data-d="${d}" type="number" min="0" step="1" value="${dp.avg}" ${dp.isDayOff?'disabled':''}></div>
+                  <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Выручка ₽</label><input class="wk-rev" data-d="${d}" type="number" min="0" step="50" value="${dp.rev}" ${isOff?'disabled':''}></div>
+                  <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Чеков</label><input class="wk-chk" data-d="${d}" type="number" min="0" step="1" value="${dp.checks}" ${isOff?'disabled':''}></div>
+                  <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Ср. чек ₽</label><input class="wk-avg" data-d="${d}" type="number" min="0" step="1" value="${dp.avg}" ${isOff?'disabled':''}></div>
                 </div>
               </div>`;
             }).join('')}
           </div>
-          <button class="btn-lg primary" id="wk-save-all">💾 Сохранить всю неделю (Пн–Вс)</button>
+          <button class="btn-lg primary" id="wk-save-all">💾 Сохранить график и планы (Пн–Вс)</button>
         `);
         document.querySelectorAll('.wk-off').forEach(cb => {
           cb.onchange = () => {
             const d = cb.dataset.d;
-            ['.wk-rev', '.wk-chk', '.wk-avg'].forEach(sel => {
+            ['.wk-rev', '.wk-chk', '.wk-avg', '.wk-s1', '.wk-s2', '.wk-hr'].forEach(sel => {
               const el = document.querySelector(sel + '[data-d="' + d + '"]');
-              if (el) { el.disabled = cb.checked; if (cb.checked) el.value = '0'; }
+              if (el) { el.disabled = cb.checked; if (cb.checked && el.tagName === 'INPUT') el.value = '0'; }
             });
           };
         });
@@ -2301,24 +2315,29 @@ function initTheme(btnId) {
           const prevPlans = (state.plans || []).map(x => Object.assign({}, x));
           try {
             state.plans = daysOrder.map(d => {
-              const prev = byDay[d] || { day: d, roster: '' };
               const isOff = !!(document.querySelector('.wk-off[data-d="' + d + '"]') && document.querySelector('.wk-off[data-d="' + d + '"]').checked);
               const rv = isOff ? 0 : Math.max(0, Number((document.querySelector('.wk-rev[data-d="' + d + '"]') || {}).value) || 0);
               const ch = isOff ? 0 : Math.max(0, Number((document.querySelector('.wk-chk[data-d="' + d + '"]') || {}).value) || 0);
               const av = isOff ? 0 : Math.max(0, Number((document.querySelector('.wk-avg[data-d="' + d + '"]') || {}).value) || 0);
-              const ros = isOff ? 'Выходной' : (/^выходной$/i.test(String(prev.roster || '')) ? '' : String(prev.roster || ''));
+              const emp1 = (document.querySelector('.wk-s1[data-d="' + d + '"]') || {}).value || staffNames[0];
+              const emp2 = (document.querySelector('.wk-s2[data-d="' + d + '"]') || {}).value || '';
+              const hr = (document.querySelector('.wk-hr[data-d="' + d + '"]') || {}).value || SHIFT_HOURS[0];
+              const whoStr = (emp2 && emp2 !== emp1) ? (emp1 + ' + ' + emp2) : emp1;
+              const ros = isOff ? 'Выходной' : (whoStr + ' (' + hr + ')');
               return { day: d, rev: rv, revenue: rv, checks: ch, avg: av, avgCheck: av, roster: ros };
             });
-            const ok = await persistAllPlansToServer('✓ Планы на всю неделю сохранены');
+            const ok = await persistAllPlansToServer('✓ График и планы на всю неделю сохранены');
             if (!ok) state.plans = prevPlans;
           } catch (err) {
             state.plans = prevPlans;
-            showToast('Сетевая ошибка сохранения планов');
+            showToast('Сетевая ошибка сохранения графика');
           } finally {
-            if (btn) { btn.disabled = false; btn.textContent = '💾 Сохранить всю неделю (Пн–Вс)'; }
+            if (btn) { btn.disabled = false; btn.textContent = '💾 Сохранить график и планы (Пн–Вс)'; }
           }
         };
       });
+      const bulkBtn = document.getElementById('btn-edit-week-plans');
+      if (bulkBtn) bulkBtn.onclick = openWeekScheduleModal;
 
       root.querySelectorAll('[data-ep]').forEach(b => b.onclick = () => guard('План дня', () => {
         const p = state.plans[Number(b.dataset.ep)];
@@ -2499,7 +2518,7 @@ function initTheme(btnId) {
           </tbody></table></div>
         </div>`}
         <div class="card" style="margin-bottom:16px;">
-          <div class="card-head"><div><h2 class="card-title">Сотрудники, личные PIN и Telegram ID</h2></div>${isManagerRole ? "" : `<button class="chip-btn accent" id="s-add">+ Сотрудник</button>`}</div>
+          <div class="card-head"><div><h2 class="card-title">Сотрудники, личные PIN и Telegram ID</h2></div><div style="display:flex;gap:8px;flex-wrap:wrap;">${isManagerRole ? "" : `<button type="button" class="chip-btn" id="team-open-schedule">📅 График смен (Пн–Вс)</button><button class="chip-btn accent" id="s-add">+ Сотрудник</button>`}</div></div>
           <div class="stack">${state.staff.map(s => {
             const sCash = fCash.filter(c => String(c.barista || c.who || '').toLowerCase() === String(s.name || '').toLowerCase());
             const sRev = sCash.reduce((a, c) => a + (Number(c.revenue) || 0), 0);
@@ -2576,6 +2595,7 @@ function initTheme(btnId) {
         render();
         showToast('💸 Выплата ' + fmtRub(amt) + ' (' + empName + ') записана в Расходы');
       }));
+      const _tSchedBtn = document.getElementById('team-open-schedule'); if (_tSchedBtn) _tSchedBtn.onclick = () => { tab = 'finances'; render(); setTimeout(() => { const b = document.getElementById('btn-edit-week-plans'); if (b) b.click(); }, 40); };
       const _sAddBtn = document.getElementById('s-add'); if (_sAddBtn) _sAddBtn.onclick = () => guard('Новый сотрудник', () => openStaffModal(null));
       root.querySelectorAll('[data-es]').forEach(b => b.onclick = () => guard('Изменить сотрудника', () => openStaffModal(b.dataset.es)));
       root.querySelectorAll('[data-tg-staff]').forEach(b => b.onclick = () => guard('Сообщение в Telegram', () => {
@@ -3613,7 +3633,7 @@ function initTheme(btnId) {
   })();
 })();
 </script>
-  <script src="./js/time-picker.js?v=99.0.0"></script>
+  <script src="./js/time-picker.js?v=99.1.0"></script>
 
   <div id="kb-dismiss-bar" class="kb-dismiss-bar" aria-hidden="true">
     <button type="button" class="kb-dismiss-btn" onclick="if(document.activeElement)document.activeElement.blur();">Готово ⌄</button>
@@ -3621,7 +3641,7 @@ function initTheme(btnId) {
   <script>
     (function () {
       if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-        navigator.serviceWorker.register('./sw.js?v=99.0.0').catch(function () {});
+        navigator.serviceWorker.register('./sw.js?v=99.1.0').catch(function () {});
       }
       var kbBar = document.getElementById('kb-dismiss-bar');
       var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);

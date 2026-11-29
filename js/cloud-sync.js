@@ -17,8 +17,11 @@
     return Math.round(exp);
   }
 
+  let _activeMutations = 0;
+  let _lastMutationAt = 0;
   function markLocalMutation() {
     _localMutationSeq++;
+    _lastMutationAt = Date.now();
     return _localMutationSeq;
   }
 
@@ -1165,6 +1168,13 @@
         if (forceFull) _pullPendingForce = true;
         return { skipped: true, inFlight: true };
       }
+      if (_activeMutations > 0) {
+        _pullPendingForce = true;
+        return { skipped: true, reason: 'mutation_in_flight' };
+      }
+      if (!forceFull && _lastMutationAt && (Date.now() - _lastMutationAt) < 2500) {
+        return { skipped: true, reason: 'post_mutation_grace' };
+      }
       _pullInFlight = true;
       try {
         const fl = await flushOutbox(!!forceFull);
@@ -1222,8 +1232,8 @@
         } else {
           data = await gasGet({ action: 'get_checklists', nocache: '1' });
         }
-        // Anti-race guard: if user mutated local state while pull was in flight, do NOT clobber local edit
-        if (_localMutationSeq !== seqBefore) {
+        // Anti-race guard: if user mutated local state, has an active save, or still has unsent outbox ops, do NOT clobber local edit
+        if (_localMutationSeq !== seqBefore || _activeMutations > 0 || readOutbox().length > 0) {
           _pullPendingForce = true;
           return { skipped: true, reason: 'local_mutation_race' };
         }
@@ -1468,21 +1478,21 @@
     return gasPost('review_checklist_photo', opts || {});
   }
   async function saveFoodCostMeta(opts) {
-    bumpLocalMutation();
+    markLocalMutation();
     return safeMutateWithOutbox('save_foodcost_meta', opts || {});
   }
   async function submitInventoryAudit(opts) {
-    bumpLocalMutation();
+    markLocalMutation();
     const res = await gasPost('submit_inventory_audit', opts || {});
     if (res && res.ok) { _lastServerRev = ''; notifyOtherTabs(res.rev || ''); }
     return res;
   }
   async function saveShops(shops) {
-    bumpLocalMutation();
+    markLocalMutation();
     return safeMutateWithOutbox('save_shops', { shops: Array.isArray(shops) ? shops : [] });
   }
   async function archiveOldLogs(olderThanDays) {
-    bumpLocalMutation();
+    markLocalMutation();
     const res = await gasPost('archive_old_logs', { olderThanDays: Number(olderThanDays) || 180 });
     if (res && res.ok) { _lastServerRev = ''; notifyOtherTabs(res.rev || ''); }
     return res;
@@ -1551,12 +1561,22 @@
     return { ok: true, queued: true };
   }
   async function saveDailyPlans(plansObj, rosterObj) {
+    markLocalMutation();
+    _activeMutations++;
     const payload = { plans: plansObj || {}, roster: rosterObj || {} };
     try {
       const res = await gasPost('save_daily_plans', payload);
-      if (res && res.ok) return res;
+      if (res && res.ok) {
+        markLocalMutation();
+        if (res.rev != null) _lastServerRev = String(res.rev);
+        else _lastServerRev = '';
+        notifyOtherTabs(res.rev || '');
+        return res;
+      }
       if (res && res.error && /AUTH_REQUIRED|FORBIDDEN/i.test(String(res.error))) return res;
-    } catch (_) {}
+    } catch (_) {} finally {
+      _activeMutations = Math.max(0, _activeMutations - 1);
+    }
     enqueueOp('save_daily_plans', payload);
     return { ok: true, queued: true };
   }
@@ -1575,16 +1595,25 @@
       enqueueOp(action, payload);
       return { ok: true, queued: true };
     }
+    _activeMutations++;
     try {
       const res = await gasPost(action, payload);
       if (res && res.ok === false && isRetryableServerError(res.error)) {
         enqueueOp(action, payload);
         return { ok: true, queued: true };
       }
+      if (res && res.ok) {
+        markLocalMutation();
+        if (res.rev != null) _lastServerRev = String(res.rev);
+        else _lastServerRev = '';
+        notifyOtherTabs(res.rev || '');
+      }
       return res;
     } catch (_) {
       enqueueOp(action, payload);
       return { ok: true, queued: true };
+    } finally {
+      _activeMutations = Math.max(0, _activeMutations - 1);
     }
   }
   async function saveInventoryItem(opts) {

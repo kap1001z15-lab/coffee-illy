@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION_V97 = 'v99.0.0';
+var SERVER_VERSION_V97 = 'v99.1.0';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -3671,11 +3671,20 @@ function saveDailyPlans_(ss, b) {
     });
     saveSetting_(ss, { id: 'SHIFT_ROSTER_JSON', value: JSON.stringify(roster) });
   }
-  saveSetting_(ss, { id: 'DAILY_PLANS_JSON', value: JSON.stringify(plans) });
-  writeDailyPlansSheet_(ss, plans, roster);
-  bumpDataRev_();
-  appendAudit_(ss, 'Администратор', 'Сохранены планы на неделю (Пн–Вс)', 'Лист «Планы» и настройки обновлены');
-  return { ok: true, dailyPlans: plans, shiftRoster: roster };
+  var lockP = LockService.getScriptLock();
+  var gotLockP = false;
+  try { gotLockP = lockP.tryLock(10000); } catch (_) {}
+  var newRev = '';
+  try {
+    saveSetting_(ss, { id: 'DAILY_PLANS_JSON', value: JSON.stringify(plans) });
+    writeDailyPlansSheet_(ss, plans, roster);
+    try { SpreadsheetApp.flush(); } catch (_) {}
+    newRev = String(bumpDataRev_() || '');
+    appendAudit_(ss, 'Администратор', 'Сохранены планы и график на неделю (Пн–Вс)', 'Лист «Планы» и настройки обновлены');
+  } finally {
+    if (gotLockP) try { lockP.releaseLock(); } catch (_) {}
+  }
+  return { ok: true, rev: newRev, dailyPlans: plans, shiftRoster: roster };
 }
 
 function saveShiftRoster_(ss, b) {
@@ -6798,7 +6807,7 @@ function saveCashMetaAndAlert_(ss, dt, baristaName, b) {
 
 
 // ============================================================================
-// v99.0.0: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
+// v99.1.0: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
 //          АВТОАРХИВ ЛОГОВ И РЕЗЕРВНОЕ КОПИРОВАНИЕ GOOGLE ТАБЛИЦЫ
 // ============================================================================
 
