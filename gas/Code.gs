@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION_V97 = 'v99.3.0';
+var SERVER_VERSION_V97 = 'v99.4.0';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -272,7 +272,7 @@ function setJsonProp_(key, val) {
     sp.setProperty(kStr, raw);
     return;
   }
-  // v99.3.0: Прозрачное разбиение на чанки (до 78 КБ без тихой обрезки товаров склада и рецептов)
+  // v99.4.0: Прозрачное разбиение на чанки (до 78 КБ без тихой обрезки товаров склада и рецептов)
   var chunks = [];
   var pos = 0;
   var len = raw.length;
@@ -318,6 +318,29 @@ function onEdit(e) {
     }
     var n = e.range.getSheet ? e.range.getSheet().getName() : '';
     if (n === 'API_OPERATIONS') return;
+    if (n === 'Склад') {
+      try {
+        var shInv = e.range.getSheet();
+        if (shInv && shInv.getLastRow() > 1) {
+          var invRows = shInv.getDataRange().getValues();
+          var parsedInv = [];
+          for (var ir = 1; ir < invRows.length; ir++) {
+            var r = invRows[ir];
+            if (!r[1]) continue;
+            parsedInv.push({
+              id: String(r[0] || ('inv_' + ir)).trim(),
+              name: String(r[1] || '').trim(),
+              category: String(r[2] || 'Сырьё').trim(),
+              stock: Math.max(0, Number(r[3]) || 0),
+              minStock: Math.max(0, Number(r[4]) || 0),
+              unit: String(r[5] || 'шт').trim(),
+              updatedAt: fmtIso_(r[7]) || isoDate_()
+            });
+          }
+          if (parsedInv.length) setJsonProp_('COFFEE_INVENTORY_JSON', parsedInv);
+        }
+      } catch (_) {}
+    }
     bumpDataRev_();
   } catch (_) {}
 }
@@ -2363,7 +2386,7 @@ function autoMigrateSchemaIfNeeded_(ss, forceOpt) {
     if (stList && stList.length) migratedItems.push('Сотрудники (' + stList.length + ')');
   } catch (_) {}
 
-  // 6. v99.3.0 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
+  // 6. v99.4.0 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
 
   if (props) {
     try { props.setProperty('SCHEMA_MIGRATED_VERSION', SERVER_VERSION_V97); } catch (_) {}
@@ -4029,14 +4052,23 @@ function saveStaff_(ss, b) {
 function deleteStaff_(ss, b) {
   var sh = ss.getSheetByName('Сотрудники');
   var rows = sh.getDataRange().getValues();
+  var removedName = String((b && b.name) || '').trim();
   for (var i = rows.length - 1; i >= 1; i--) {
-    if (String(rows[i][0]).trim() === String(b.id).trim() || String(rows[i][1]).trim() === String(b.name).trim()) {
+    if ((b.id && String(rows[i][0]).trim() === String(b.id).trim()) || (removedName && String(rows[i][1]).trim() === removedName)) {
+      if (!removedName) removedName = String(rows[i][1] || '').trim();
       sh.deleteRow(i + 1);
       break;
     }
   }
-  bumpDataRev_();
-  return { ok: true };
+  if (removedName) {
+    try {
+      var sp = PropertiesService.getScriptProperties();
+      sp.deleteProperty('STAFF_PIN_HASH_' + removedName);
+      sp.deleteProperty('PIN_CHANGE_REQUIRED_' + removedName);
+    } catch (_) {}
+  }
+  var newRev = String(bumpDataRev_() || '');
+  return { ok: true, rev: newRev };
 }
 
 function saveTtk_(ss, b) {
@@ -4066,8 +4098,8 @@ function deleteTtk_(ss, b) {
       break;
     }
   }
-  bumpDataRev_();
-  return { ok: true };
+  var newRev = bumpDataRev_();
+  return { ok: true, rev: newRev };
 }
 
 function saveTask_(ss, b, sessOpt) {
@@ -4663,7 +4695,7 @@ function deleteCash_(ss, b) {
       if (fmtIso_(txRows[k][0]) === b.date) shTx.deleteRow(k + 1);
     }
   }
-  // v99.3.0 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
+  // v99.4.0 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
   var stornoCount = 0;
   try {
     var targetDt = String(b.date || '').trim();
@@ -6903,7 +6935,7 @@ function saveCashMetaAndAlert_(ss, dt, baristaName, b) {
 
 
 // ============================================================================
-// v99.3.0: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
+// v99.4.0: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
 //          АВТОАРХИВ ЛОГОВ И РЕЗЕРВНОЕ КОПИРОВАНИЕ GOOGLE ТАБЛИЦЫ
 // ============================================================================
 

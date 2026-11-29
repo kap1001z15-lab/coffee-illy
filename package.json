@@ -1,6 +1,6 @@
 {
   "name": "coffee-illy-erp",
-  "version": "99.3.0",
+  "version": "99.4.0",
   "description": "Coffee Illy ERP & Checklist — Cross-platform PWA & Telegram Mini App",
   "private": true,
   "scripts": {

@@ -1530,6 +1530,27 @@
     enqueueOp('save_staff', p);
     return { ok: true, queued: true };
   }
+  async function deleteStaff(id, name) {
+    const p = { id: String(id || '').trim(), name: String(name || '').trim() };
+    try {
+      const res = await gasPost('delete_staff', p);
+      if (res && res.ok) { _lastServerRev = ''; notifyOtherTabs(res.rev || ''); return res; }
+      if (res && res.ok === false) return res;
+    } catch (_) {}
+    enqueueOp('delete_staff', p);
+    return { ok: true, queued: true };
+  }
+  async function deleteTtk(id, name) {
+    const p = { id: String(id || '').trim() };
+    if (name) p.name = String(name).trim();
+    try {
+      const res = await gasPost('delete_ttk', p);
+      if (res && res.ok) { _lastServerRev = ''; notifyOtherTabs(res.rev || ''); return res; }
+      if (res && res.ok === false) return res;
+    } catch (_) {}
+    enqueueOp('delete_ttk', p);
+    return { ok: true, queued: true };
+  }
   async function saveChecklistBlocks(blocks, renamedBlocks) {
     const p = { blocks: Array.isArray(blocks) ? blocks : [] };
     if (renamedBlocks && Object.keys(renamedBlocks).length) p.renamedBlocks = renamedBlocks;
@@ -1769,6 +1790,8 @@
     saveDailyPlans: saveDailyPlans,
     reorderTasks: reorderTasks,
     saveStaff: saveStaff,
+    deleteStaff: deleteStaff,
+    deleteTtk: deleteTtk,
     saveChecklistBlocks: saveChecklistBlocks,
     extendDeadline: extendDeadline,
     grantPhotoReaderAccess: grantPhotoReaderAccess,
