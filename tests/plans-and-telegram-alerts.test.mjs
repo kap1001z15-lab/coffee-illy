@@ -360,7 +360,7 @@ test('Dashboard UI & CloudSync integrity: weekly plan 2-barista modal, direct TG
   assert.match(cs, /sendTelegramAlert:\s*sendTelegramAlert/, 'cloud-sync.js must export sendTelegramAlert');
 });
 
-test('v99.1.0 Anti-Spam & Zero False Overdue: quiet hours block 05:47 alerts, simultaneous blocks group into 1 message, completed drafts never trigger overdue', () => {
+test('v99.2.1 Anti-Spam & Zero False Overdue: quiet hours block 05:47 alerts, simultaneous blocks group into 1 message, completed drafts never trigger overdue', () => {
   const { sandbox, ss, token, tgMessages: tgCalls } = createGasEnvWithTelegram();
   // Seed 3 blocks all opening at 06:00-11:00
   sandbox.saveChecklistBlocks_(ss, {
@@ -392,7 +392,7 @@ test('v99.1.0 Anti-Spam & Zero False Overdue: quiet hours block 05:47 alerts, si
   assert.equal(ov.overdueSent.some((x) => x.block === 'Открытие' || x.block === 'Лайн Чек 1'), false, 'Completed blocks must NEVER trigger false overdue');
 });
 
-test('v99.1.0 Terminal & Dashboard Notification Controls, Anti-Spam Cooldown, Grouped Overdue & Completed Checklist Marking', () => {
+test('v99.2.1 Terminal & Dashboard Notification Controls, Anti-Spam Cooldown, Grouped Overdue & Completed Checklist Marking', () => {
   const { sandbox, ss, token, tgMessages } = createGasEnvWithTelegram();
 
   // 1. Seed 2 blocks opening at 08:00-11:00 and 1 block opening at 08:10-12:00
@@ -463,7 +463,7 @@ test('v99.1.0 Terminal & Dashboard Notification Controls, Anti-Spam Cooldown, Gr
   assert.match(csJs, /_pendingSync:\s*true/, 'CloudSync must preserve pending submit_checklist ops on merge');
 });
 
-test('v99.1.0 Weekly Plans: preserves 0 (Day Off) in GAS & CloudSync, computes period totals across all calendar days, and provides bulk week editor', () => {
+test('v99.2.1 Weekly Plans: preserves 0 (Day Off) in GAS & CloudSync, computes period totals across all calendar days, and provides bulk week editor', () => {
   const { sandbox, token } = createGasEnvWithTelegram();
   const saveRes = JSON.parse(sandbox.doPost({
     postData: {
@@ -499,7 +499,7 @@ test('v99.1.0 Weekly Plans: preserves 0 (Day Off) in GAS & CloudSync, computes p
   assert.match(dashHtml, /id="ph-custom"/, 'Dashboard must allow custom shift hours');
 });
 
-test('75) v99.1.0: Зарплата и табель, сверка наличных + фото Z-отчёта и QC фото чек-листов (Принято / Переделать)', () => {
+test('75) v99.2.1: Зарплата и табель, сверка наличных + фото Z-отчёта и QC фото чек-листов (Принято / Переделать)', () => {
   const gasCode = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
   const idxHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
@@ -537,7 +537,7 @@ test('75) v99.1.0: Зарплата и табель, сверка наличны
   assert.ok(dashHtml.includes('🧾 Z'), 'dashboard.html missing Z-report photo button');
 });
 
-test('76) v99.1.0: Переименование в ILLY, эмодзи-фавикон ☕, сдвоенные смены в табеле и автозаявка поставщикам со склада', () => {
+test('76) v99.2.1: Переименование в ILLY, эмодзи-фавикон ☕, сдвоенные смены в табеле и автозаявка поставщикам со склада', () => {
   const gasCode = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
   const idxHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
@@ -570,7 +570,7 @@ test('76) v99.1.0: Переименование в ILLY, эмодзи-фавик
   assert.ok(dashHtml.includes('id="ord-copy"') && dashHtml.includes('id="ord-tg"'), 'dashboard.html missing copy/TG order buttons');
 });
 
-test('77) v99.1.0: Интерактивное погружение по клику на столбик графика (день / неделя / месяц)', () => {
+test('77) v99.2.1: Интерактивное погружение по клику на столбик графика (день / неделя / месяц)', () => {
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   assert.ok(dashHtml.includes('data-bar-idx='), 'dashboard.html missing clickable data-bar-idx on bars');
   assert.ok(dashHtml.includes('const openChartBucketModal = (pt) =>'), 'dashboard.html missing openChartBucketModal');
@@ -579,7 +579,7 @@ test('77) v99.1.0: Интерактивное погружение по клик
   assert.ok(dashHtml.includes('monthNamesRuFull'), 'dashboard.html missing full month titles for drill-down');
 });
 
-test('78) v99.1.0: Перетаскивание (Drag-and-Drop + touch) для порядка самих чек-листов и задач внутри них', () => {
+test('78) v99.2.1: Перетаскивание (Drag-and-Drop + touch) для порядка самих чек-листов и задач внутри них', () => {
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   assert.ok(dashHtml.includes('function bindDragSort('), 'dashboard.html missing bindDragSort helper');
   assert.ok(dashHtml.includes('function reorderBlocksById('), 'dashboard.html missing reorderBlocksById');
@@ -589,7 +589,7 @@ test('78) v99.1.0: Перетаскивание (Drag-and-Drop + touch) для �
   assert.ok(dashHtml.includes('touchstart') && dashHtml.includes('touchmove') && dashHtml.includes('elementFromPoint'), 'dashboard.html missing mobile touch drag support');
 });
 
-test('79) v99.1.0: Галерея-карусель фото, разгрузка шапок, поиск по складу, tabular-nums, Esc и нормализация Дашборд · ILLY', () => {
+test('79) v99.2.1: Галерея-карусель фото, разгрузка шапок, поиск по складу, tabular-nums, Esc и нормализация Дашборд · ILLY', () => {
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   const idxHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
@@ -606,7 +606,7 @@ test('79) v99.1.0: Галерея-карусель фото, разгрузка 
   assert.ok(idxHtml.includes('id="btn-theme"') && idxHtml.includes("e.key === 'Escape'"), 'index.html missing profile theme & Esc close');
 });
 
-test('80) v99.1.0: Минималистичная камера в стиле iPhone (сетка, tap-to-focus, чипы объективов, переключатель ФОТО/ВИДЕО 15С)', () => {
+test('80) v99.2.1: Минималистичная камера в стиле iPhone (сетка, tap-to-focus, чипы объективов, переключатель ФОТО/ВИДЕО 15С)', () => {
   const camCode = fs.readFileSync(path.resolve(process.cwd(), 'js/camera.js'), 'utf8');
   const cssCode = fs.readFileSync(path.resolve(process.cwd(), 'css/m3-soft.css'), 'utf8');
   assert.ok(camCode.includes('lg-cam-overlay ios-cam'), 'camera.js missing ios-cam overlay');
@@ -616,7 +616,7 @@ test('80) v99.1.0: Минималистичная камера в стиле iPh
   assert.ok(cssCode.includes('.lg-cam-shutter.is-recording > span'), 'm3-soft.css missing iOS crimson recording morph');
 });
 
-test('81) v99.1.0: Дедупликация объективов камеры (без дублей 1× и Фронт) + отдельная 1-тап кнопка темы Светлая/Тёмная на верхней панели', () => {
+test('81) v99.2.1: Дедупликация объективов камеры (без дублей 1× и Фронт) + отдельная 1-тап кнопка темы Светлая/Тёмная на верхней панели', () => {
   const camCode = fs.readFileSync(path.resolve(process.cwd(), 'js/camera.js'), 'utf8');
   const idxHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
@@ -626,7 +626,7 @@ test('81) v99.1.0: Дедупликация объективов камеры (�
   assert.ok(dashHtml.includes("mode = mode === 'auto' ? 'light' : (mode === 'light' ? 'dark' : 'auto')"), 'dashboard.html missing 3-state Auto/Light/Dark toggle');
 });
 
-test('82) v99.1.0: Переключение объектива/зума камеры работает на текущем потоке без повторного getUserMedia и запроса доступа Telegram', () => {
+test('82) v99.2.1: Переключение объектива/зума камеры работает на текущем потоке без повторного getUserMedia и запроса доступа Telegram', () => {
   const camCode = fs.readFileSync(path.resolve(process.cwd(), 'js/camera.js'), 'utf8');
   assert.ok(camCode.includes('function getZoomCaps()'), 'camera.js missing getZoomCaps');
   assert.ok(camCode.includes('async function applyLensZoom('), 'camera.js missing applyLensZoom');
@@ -635,7 +635,7 @@ test('82) v99.1.0: Переключение объектива/зума каме
   assert.ok(camCode.includes('state.digitalZoom'), 'camera.js missing digital zoom fallback for canvas capture');
 });
 
-test('83) v99.1.0: Авто-тема (OS + Telegram), фикс ключей payrollRates и status/verdict QC фото, LockService, зеркало фронталки и защита выплат', () => {
+test('83) v99.2.1: Авто-тема (OS + Telegram), фикс ключей payrollRates и status/verdict QC фото, LockService, зеркало фронталки и защита выплат', () => {
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   const idxHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
   const camCode = fs.readFileSync(path.resolve(process.cwd(), 'js/camera.js'), 'utf8');
@@ -655,7 +655,7 @@ test('83) v99.1.0: Авто-тема (OS + Telegram), фикс ключей payr
   assert.ok(manText.includes('"short_name": "ILLY"'), 'manifest.webmanifest short_name should be ILLY');
 });
 
-test('84) v99.1.0: Food Cost, Инвентаризация склада, Мультиточка, Роль Управляющего (strip financials) и Архив/Бэкап', () => {
+test('84) v99.2.1: Food Cost, Инвентаризация склада, Мультиточка, Роль Управляющего (strip financials) и Архив/Бэкап', () => {
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
   const gasCode = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
@@ -666,7 +666,7 @@ test('84) v99.1.0: Food Cost, Инвентаризация склада, Мул�
   assert.ok(dashHtml.includes('id="shop-switcher-bar"') && dashHtml.includes('id="btn-add-shop"'), 'dashboard.html missing Multi-location UI');
   assert.ok(dashHtml.includes('isManagerRole') && dashHtml.includes('Шеф-бариста') && dashHtml.includes('Управляющий'), 'dashboard.html missing Manager role UI');
   assert.ok(dashHtml.includes('id="btn-create-backup"') && dashHtml.includes('id="btn-archive-logs"'), 'dashboard.html missing Backup & Archive UI');
-  assert.ok(syncCode.includes('saveFoodCostMeta') && syncCode.includes('submitInventoryAudit') && syncCode.includes('saveShops') && syncCode.includes('archiveOldLogs') && syncCode.includes('createSpreadsheetBackup'), 'cloud-sync.js missing v99.1.0 API methods');
+  assert.ok(syncCode.includes('saveFoodCostMeta') && syncCode.includes('submitInventoryAudit') && syncCode.includes('saveShops') && syncCode.includes('archiveOldLogs') && syncCode.includes('createSpreadsheetBackup'), 'cloud-sync.js missing v99.2.1 API methods');
 
   // End-to-end GAS runtime checks in VM sandbox
   const { sandbox: ctx } = createGasEnvWithTelegram();
@@ -714,7 +714,7 @@ test('84) v99.1.0: Food Cost, Инвентаризация склада, Мул�
   assert.equal(typeof archRes.totalArchived, 'number');
 });
 
-test('85) v99.1.0 Commercial Audit: Manager authLogin in cloud-sync, anti-race/outbox v99 mutations, Manager Operational Overview & SW precache', () => {
+test('85) v99.2.1 Commercial Audit: Manager authLogin in cloud-sync, anti-race/outbox v99 mutations, Manager Operational Overview & SW precache', () => {
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   const swCode = fs.readFileSync(path.resolve(process.cwd(), 'sw.js'), 'utf8');
@@ -727,15 +727,55 @@ test('85) v99.1.0 Commercial Audit: Manager authLogin in cloud-sync, anti-race/o
   assert.ok(swCode.includes("'./js/time-picker.js'"), 'sw.js must precache time-picker.js for offline resilience');
 });
 
-test('86) v99.1.0: Сохранение с первого раза (_activeMutations + outbox/grace guard + GAS flush/rev) и полный редактор графика смен (Пн–Вс)', () => {
+test('86) v99.2.1: Сохранение с первого раза (_activeMutations + outbox/grace guard + GAS flush/rev) и полный редактор графика смен (Пн–Вс)', () => {
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   const gasCode = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
 
   assert.ok(!syncCode.includes('bumpLocalMutation'), 'cloud-sync.js must not reference undefined bumpLocalMutation');
-  assert.ok(syncCode.includes('_activeMutations > 0') && syncCode.includes('post_mutation_grace'), 'pullNow must protect in-flight and recent saves from being overwritten');
+  assert.ok(syncCode.includes('_activeMutations > 0') && syncCode.includes('mutation_in_flight'), 'pullNow must protect in-flight saves from being overwritten');
   assert.ok(syncCode.includes('readOutbox().length > 0'), 'pullNow must not overwrite local state while outbox has pending mutations');
   assert.ok(dashHtml.includes('class="wk-s1"') && dashHtml.includes('class="wk-s2"') && dashHtml.includes('class="wk-hr"'), 'Weekly modal must include Barista 1, Barista 2 & Shift Hours');
   assert.ok(dashHtml.includes('id="team-open-schedule"'), 'Team tab must include quick Schedule shortcut');
   assert.ok(gasCode.includes('SpreadsheetApp.flush()') && gasCode.includes('rev: newRev'), 'GAS saveDailyPlans_ must flush and return rev');
+});
+
+test('87) v99.2.1 Stability Release: Единый LockService в doPost, TZ Europe/Chisinau, 80KB чанкинг без потери склада, _activeMutations в gasPost и кастомный appConfirm', () => {
+  const gasCode = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
+  const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
+  const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
+
+  assert.ok(gasCode.includes('READ_ONLY_POST_ACTIONS_') && gasCode.includes('SpreadsheetApp.flush()'), 'GAS doPost must enforce unified LockService + flush on writes');
+  assert.ok(gasCode.includes("function getAppTimeZone_()") && !gasCode.includes("Session.getScriptTimeZone() || 'GMT+2'"), 'GAS must use unified Europe/Chisinau timezone');
+  assert.ok(syncCode.includes('const isReadOnly =') && syncCode.includes('_activeMutations++'), 'cloud-sync gasPost must guard all write actions with _activeMutations');
+  assert.ok(dashHtml.includes('function appConfirm(') && !dashHtml.replace(/appConfirm\(/g, '').includes('confirm('), 'dashboard.html must use custom appConfirm and zero native confirm()');
+  assert.ok(dashHtml.includes("appConfirm('Удалить расход?'") && dashHtml.includes("appConfirm('Удалить товар со склада?'"), 'Delete expense & warehouse item must require appConfirm');
+
+  // E2E runtime check: 25KB warehouse array (>9KB GAS property limit) round-trips with ZERO item loss via chunking!
+  const { sandbox } = createGasEnvWithTelegram();
+  const bigWarehouse = Array.from({ length: 120 }, (_, i) => ({
+    id: 'inv_' + i,
+    name: 'Кофейный ингредиент премиум #' + i,
+    category: 'Сырьё',
+    stock: 100 + i,
+    minStock: 20,
+    unit: 'г'
+  }));
+  sandbox.setJsonProp_('TEST_BIG_INVENTORY', bigWarehouse);
+  const restored = sandbox.getJsonProp_('TEST_BIG_INVENTORY', []);
+  assert.equal(restored.length, 120, 'Chunked setJsonProp_ must preserve all 120 items (>15KB) with zero truncation');
+  assert.equal(restored[0].id, 'inv_0');
+  assert.equal(restored[119].id, 'inv_119');
+});
+
+test('88) v99.2.1 Universal Responsive Layout: minmax(0,1fr) grids, min-width:0 anti-overflow, single-scroll dvh modals & thin scrollbars', () => {
+  const css = fs.readFileSync(path.resolve(process.cwd(), 'css/m3-soft.css'), 'utf8');
+  const dash = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
+  const idx = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+
+  assert.ok(css.includes('repeat(3, minmax(0, 1fr))') && css.includes('min-width: 0 !important'), 'm3-soft.css must enforce minmax(0,1fr) and min-width:0 on inputs/selects');
+  assert.ok(css.includes('max-height: 88dvh') && css.includes('overflow-x: hidden'), 'm3-soft.css must use dvh single-scroll modals with zero horizontal overflow');
+  assert.ok(css.includes('scrollbar-width: thin'), 'm3-soft.css must style clean thin scrollbars');
+  assert.ok(!dash.includes('max-height:58vh;overflow-y:auto'), 'Weekly schedule modal must not create a double nested vertical scrollbar');
+  assert.ok(dash.includes('repeat(3, minmax(0, 1fr))') && idx.includes('repeat(3, minmax(0, 1fr))'), 'Both dashboard.html and index.html must use minmax(0,1fr) grids');
 });

@@ -1,5 +1,5 @@
-/* Coffee Illy ERP & Checklist — Service Worker v99.1.0 */
-const CACHE_NAME = 'coffee-illy-v99-1-0';
+/* Coffee Illy ERP & Checklist — Service Worker v99.2.1 */
+const CACHE_NAME = 'coffee-illy-v99-2-1';
 const CORE_ASSETS = [
   './',
   './index.html',

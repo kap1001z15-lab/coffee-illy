@@ -2082,3 +2082,134 @@ html.is-tg-webapp .shell {
   0%, 100% { opacity: 1; transform: scale(1); }
   50% { opacity: 0.4; transform: scale(0.8); }
 }
+
+/* ==========================================================================
+   v99.2.1 Universal Responsive & Anti-Overflow System (Phone / Tablet / PC / TG)
+   ========================================================================== */
+html, body {
+  max-width: 100%;
+  overflow-x: clip;
+}
+.grid-2, .grid2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.field, .field > *, .card, .card-soft, .row-item, .row-main, .stack, .modal-card, #modal-body {
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.field input, .field select, .field textarea, .m3-select-trigger {
+  min-width: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  box-sizing: border-box !important;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.m3-select-trigger {
+  display: inline-flex !important;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.m3-select-trigger > span:first-child,
+.m3-select-trigger .m3-sel-val {
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: left;
+}
+.row-title, .row-sub, .card-title, .card-sub {
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+.tbl-wrap {
+  max-width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Single-scroll, zero horizontal overflow modals on all screens */
+.modal-bg {
+  padding: 16px;
+  box-sizing: border-box;
+}
+.modal-card {
+  display: flex !important;
+  flex-direction: column;
+  width: 100%;
+  max-width: min(560px, calc(100vw - 32px)) !important;
+  max-height: 88dvh !important;
+  overflow: hidden !important;
+  box-sizing: border-box;
+}
+#modal-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(160, 140, 120, 0.35) transparent;
+}
+#modal-body::-webkit-scrollbar,
+.modal-card::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+#modal-body::-webkit-scrollbar-thumb,
+.modal-card::-webkit-scrollbar-thumb {
+  background: rgba(160, 140, 120, 0.35);
+  border-radius: 999px;
+}
+#modal-body::-webkit-scrollbar-track,
+.modal-card::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* Tablet & narrow modal breakpoints */
+@media (max-width: 640px) {
+  .grid-2, .grid2, .grid-3 {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+  .modal-bg {
+    align-items: flex-end !important;
+    padding: 0 !important;
+  }
+  .modal-card {
+    max-width: 100% !important;
+    width: 100% !important;
+    max-height: 92dvh !important;
+    border-radius: 24px 24px 0 0 !important;
+    padding: 16px 14px calc(18px + env(safe-area-inset-bottom)) !important;
+  }
+  .card-head {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .row-item {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+}
+@media (max-width: 400px) {
+  .wrap {
+    padding: 10px 10px 24px !important;
+  }
+  .topbar {
+    padding-left: 10px !important;
+    padding-right: 10px !important;
+  }
+  .brand-title {
+    font-size: 14px !important;
+  }
+}

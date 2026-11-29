@@ -81,8 +81,8 @@ button { cursor:pointer; border:none; background:transparent; }
 .field { display:flex; flex-direction:column; gap:5px; margin-bottom:10px; }
 .field label { font-size:12px; font-weight:700; color:var(--muted); }
 .field input, .field select, .field textarea { width:100%; padding:9px 12px; border-radius:14px; background:var(--surface); border:1px solid var(--border); font-size:14px; }
-.grid-2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; }
-.grid-3 { display:grid; grid-template-columns:1fr 1fr 1fr; gap:10px; }
+.grid-2 { display:grid; grid-template-columns:repeat(2, minmax(0, 1fr)); gap:10px; }
+.grid-3 { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:10px; }
 @media (max-width:640px) { .grid-2, .grid-3 { grid-template-columns:1fr; } }
 .btn-lg { width:100%; padding:12px 16px; border-radius:999px; font-size:14px; font-weight:700; display:inline-flex; align-items:center; justify-content:center; gap:8px; }
 .btn-lg.primary { background:var(--accent); color:var(--accent-ink); }
@@ -244,7 +244,7 @@ body { overflow-x: clip; padding-left: env(safe-area-inset-left); padding-right:
   .sort-ind { font-size:10px; opacity:.65; margin-left:3px; }
   th.sortable.active .sort-ind { opacity:1; }
 
-/* === Modern Typography & Cross-Platform Surface Polish (v99.1.0) === */
+/* === Modern Typography & Cross-Platform Surface Polish (v99.2.1) === */
 body { line-height: 1.5; letter-spacing: -0.005em; min-height: 100dvh; }
 .brand-title, .card-title, .kpi-val, .btn-lg, h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.018em; }
 .topbar { background: var(--topbar-bg); backdrop-filter: blur(14px) saturate(160%); -webkit-backdrop-filter: blur(14px) saturate(160%); }
@@ -263,11 +263,11 @@ tbody tr { transition: background .14s ease; }
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="manifest" href="manifest.webmanifest" />
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
-  <script src="config.js?v=99.1.0"></script>
-  <script src="js/cloud-sync.js?v=99.1.0"></script>
-<script src="js/pos-csv-parser.js?v=99.1.0"></script>
-  <script src="js/custom-select.js?v=99.1.0" defer></script>
-  <link rel="stylesheet" href="css/m3-soft.css?v=99.1.0">
+  <script src="config.js?v=99.2.1"></script>
+  <script src="js/cloud-sync.js?v=99.2.1"></script>
+<script src="js/pos-csv-parser.js?v=99.2.1"></script>
+  <script src="js/custom-select.js?v=99.2.1" defer></script>
+  <link rel="stylesheet" href="css/m3-soft.css?v=99.2.1">
 </head>
 <body>
 <header class="topbar dash-topbar">
@@ -341,7 +341,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v99.1.0 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v99.2.1 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -580,6 +580,32 @@ function initTheme(btnId) {
 
   initTheme('btn-theme');
   function openModal(t, h) { document.getElementById('modal-title').textContent = t; document.getElementById('modal-body').innerHTML = h; document.getElementById('modal-bg').classList.add('open'); try { const tgB = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.BackButton; if (tgB) { if (!window._tgBackBtnBound) { window._tgBackBtnBound = true; tgB.onClick(() => { const mb = document.getElementById('modal-bg'); if (mb && mb.classList.contains('open')) closeModal(); }); } tgB.show(); } } catch (_) {} }
+  function appConfirm(title, message, okLabel, isDanger) {
+    return new Promise((resolve) => {
+      const bg = document.createElement('div');
+      bg.className = 'modal-bg open';
+      bg.style.zIndex = '9999';
+      bg.innerHTML = `<div class="modal-card" style="max-width:400px;">
+        <div class="card-head" style="margin-bottom:8px;"><h3 class="card-title">${esc(title || 'Подтвердите действие')}</h3><button type="button" class="chip-btn" data-cf="0">✕</button></div>
+        <div style="font-size:13.5px;line-height:1.45;color:var(--ink);margin-bottom:16px;">${esc(message || '')}</div>
+        <div style="display:flex;gap:8px;justify-content:flex-end;">
+          <button type="button" class="chip-btn" data-cf="0" style="padding:10px 16px;">Отмена</button>
+          <button type="button" class="chip-btn ${isDanger ? 'bad' : 'accent'}" data-cf="1" style="padding:10px 18px;font-weight:700;">${esc(okLabel || 'Подтвердить')}</button>
+        </div>
+      </div>`;
+      const finish = (val) => {
+        document.removeEventListener('keydown', onKey);
+        if (bg.parentNode) bg.parentNode.removeChild(bg);
+        resolve(!!val);
+      };
+      const onKey = (ev) => { if (ev.key === 'Escape') finish(false); };
+      document.addEventListener('keydown', onKey);
+      bg.addEventListener('click', (ev) => { if (ev.target === bg) finish(false); });
+      bg.querySelectorAll('[data-cf]').forEach(b => b.onclick = () => finish(b.dataset.cf === '1'));
+      document.body.appendChild(bg);
+    });
+  }
+
   function closeModal() { document.getElementById('modal-bg').classList.remove('open'); try { const tgB = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.BackButton; if (tgB) tgB.hide(); } catch (_) {} }
   document.getElementById('modal-close').onclick = closeModal;
   document.addEventListener('keydown', (e) => {
@@ -2228,7 +2254,10 @@ function initTheme(btnId) {
           saveSharedState(state, 'Администратор', 'Добавлен расход ' + fmtRub(a)); closeModal(); render();
         };
       });
-      root.querySelectorAll('[data-de]').forEach(b => b.onclick = () => guard('Удалить расход', () => {
+      root.querySelectorAll('[data-de]').forEach(b => b.onclick = () => guard('Удалить расход', async () => {
+        const expObj = (state.expenses || []).find(x => x.id === b.dataset.de);
+        const label = expObj ? (expObj.category + ' · ' + fmtRub(expObj.amount)) : b.dataset.de;
+        if (!(await appConfirm('Удалить расход?', 'Удалить запись «' + label + '»? Это действие нельзя отменить.', 'Удалить', true))) return;
         state.expenses = state.expenses.filter(x=>x.id!==b.dataset.de);
         saveSharedState(state, 'Администратор', 'Удалён расход ' + b.dataset.de); render();
       }));
@@ -2268,7 +2297,7 @@ function initTheme(btnId) {
         if (!staffNames.length) staffNames.push('Бариста');
         openModal('📅 График смен и планы на неделю (Пн–Вс)', `
           <div style="font-size:12px;color:var(--muted);margin-bottom:10px;">Назначьте бариста, часы смены и планы на каждый день недели. Для выходного поставьте галочку «Выходной».</div>
-          <div class="stack" style="max-height:58vh;overflow-y:auto;gap:8px;margin-bottom:12px;">
+          <div class="stack" style="gap:10px;margin-bottom:14px;">
             ${daysOrder.map((d) => {
               const p = byDay[d] || { day: d, rev: 2200, checks: 75, avg: 35, roster: '' };
               const dp = getDayPlan(d);
@@ -2577,11 +2606,11 @@ function initTheme(btnId) {
           }
         };
       }));
-      root.querySelectorAll('[data-pr-pay]').forEach(b => b.onclick = () => guard('Выплата зарплаты', () => {
+      root.querySelectorAll('[data-pr-pay]').forEach(b => b.onclick = () => guard('Выплата зарплаты', async () => {
         const empName = b.dataset.prPay;
         const amt = Math.round(Number(b.dataset.prAmt) || 0);
         if (amt <= 0 || b.disabled) return;
-        if (typeof confirm === 'function' && !confirm('Записать выплату зарплаты ' + empName + ' (' + fmtRub(amt) + ') в Расходы?')) return;
+        if (!(await appConfirm('Выплата зарплаты', 'Записать выплату зарплаты ' + empName + ' (' + fmtRub(amt) + ') в Расходы?', 'Выплатить', false))) return;
         b.disabled = true;
         const exp = {
           id: 'EXP' + Date.now(),
@@ -2780,7 +2809,7 @@ function initTheme(btnId) {
       });
       const archBtn = document.getElementById('btn-archive-logs');
       if (archBtn) archBtn.onclick = () => guard('Архивация старых логов', async () => {
-        if (!confirm('Перенести записи старше 180 дней из Чеклисты_лог, Продажи_POS и Движения_склада в листы Архив_*? Данные не удаляются.')) return;
+        if (!(await appConfirm('Архивация логов', 'Перенести записи старше 180 дней из Чеклисты_лог, Продажи_POS и Движения_склада в листы Архив_*? Данные не удаляются.', 'Архивировать', false))) return;
         archBtn.disabled = true; archBtn.textContent = '🗄️ Архивация...';
         try {
           const res = window.CoffeeCloudV93 && window.CoffeeCloudV93.archiveOldLogs ? await window.CoffeeCloudV93.archiveOldLogs(180) : { ok: false, error: 'Нет подключения' };
@@ -2969,19 +2998,27 @@ function initTheme(btnId) {
     const delBtn = document.getElementById('wh-del');
     if (delBtn && it) {
       delBtn.onclick = async () => {
-        const api = window.CoffeeCloudV94 || window.CoffeeCloudV93;
-        let r = { ok: true };
-        if (api && api.deleteInventory) {
-          r = await api.deleteInventory(it.id);
-          if (!r || (r.ok === false && !r.queued)) {
-            showToast('Ошибка удаления: ' + ((r && r.error) || 'отклонено сервером'));
-            return;
+        if (!(await appConfirm('Удалить товар со склада?', 'Удалить позицию «' + it.name + '» со склада? Остаток и привязка будут удалены.', 'Удалить', true))) return;
+        delBtn.disabled = true;
+        try {
+          const api = window.CoffeeCloudV94 || window.CoffeeCloudV93;
+          let r = { ok: true };
+          if (api && api.deleteInventory) {
+            r = await api.deleteInventory(it.id);
+            if (!r || (r.ok === false && !r.queued)) {
+              showToast('Ошибка удаления: ' + ((r && r.error) || 'отклонено сервером'));
+              return;
+            }
+            if (Array.isArray(r.inventory)) state.inventory = r.inventory;
           }
-          if (Array.isArray(r.inventory)) state.inventory = r.inventory;
+          state.inventory = (state.inventory || []).filter(x => x.id !== it.id);
+          saveSharedState(state, 'Администратор', 'Удалена позиция склада: ' + it.name);
+          closeModal(); showToast(r && r.queued ? '⏳ Удаление в очереди (офлайн)' : '✓ Позиция удалена со склада'); render();
+        } catch (err) {
+          showToast('Сетевая ошибка удаления: ' + ((err && err.message) || 'повторите'));
+        } finally {
+          delBtn.disabled = false;
         }
-        state.inventory = (state.inventory || []).filter(x => x.id !== it.id);
-        saveSharedState(state, 'Администратор', 'Удалена позиция склада: ' + it.name);
-        closeModal(); showToast(r && r.queued ? '⏳ Удаление в очереди (офлайн)' : '✓ Позиция удалена со склада'); render();
       };
     }
   }
@@ -3275,7 +3312,7 @@ function initTheme(btnId) {
     if (!items.length) { showToast('Сначала добавьте товары на склад'); return; }
     openModal('📋 Инвентаризация склада', `
       <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">Укажите фактический остаток по позициям. При сохранении остатки выровняются в Google Таблице, а недостача &gt;100 ₽ уйдёт в Telegram.</div>
-      <div class="tbl-wrap" style="max-height:320px;overflow-y:auto;margin-bottom:10px;">
+      <div class="tbl-wrap" style="margin-bottom:12px;">
         <table><thead><tr><th>Товар</th><th>Учёт</th><th>Факт</th><th>Разница</th></tr></thead><tbody>
           ${items.map(it => {
             const pr = getInvUnitPrice(it.id);
@@ -3633,7 +3670,7 @@ function initTheme(btnId) {
   })();
 })();
 </script>
-  <script src="./js/time-picker.js?v=99.1.0"></script>
+  <script src="./js/time-picker.js?v=99.2.1"></script>
 
   <div id="kb-dismiss-bar" class="kb-dismiss-bar" aria-hidden="true">
     <button type="button" class="kb-dismiss-btn" onclick="if(document.activeElement)document.activeElement.blur();">Готово ⌄</button>
@@ -3641,7 +3678,7 @@ function initTheme(btnId) {
   <script>
     (function () {
       if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-        navigator.serviceWorker.register('./sw.js?v=99.1.0').catch(function () {});
+        navigator.serviceWorker.register('./sw.js?v=99.2.1').catch(function () {});
       }
       var kbBar = document.getElementById('kb-dismiss-bar');
       var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);

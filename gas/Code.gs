@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION_V97 = 'v99.1.0';
+var SERVER_VERSION_V97 = 'v99.2.1';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -92,7 +92,7 @@ function logError_(ss, source, err, meta) {
       sh = targetSs.insertSheet('Errors');
       sh.appendRow(safeRow_(['Дата', 'Время', 'Источник', 'Сообщение', 'Детали']));
     }
-    var tz = Session.getScriptTimeZone() || 'GMT+2';
+    var tz = getAppTimeZone_();
     var now = new Date();
     var msg = maskSensitiveLogText_((err && err.message) || err || 'Unknown error');
     var details = maskSensitiveLogText_(meta ? (typeof meta === 'string' ? meta : JSON.stringify(meta)) : ((err && err.stack) || ''));
@@ -230,10 +230,26 @@ function bumpDataRev_() {
   try { CacheService.getScriptCache().put('DATA_REV', rev, 21600); } catch (_) {}
   return rev;
 }
+function getAppTimeZone_() {
+  return 'Europe/Chisinau';
+}
 function getJsonProp_(key, fallback) {
   try {
-    var raw = PropertiesService.getScriptProperties().getProperty(String(key));
-    if (raw) return JSON.parse(raw);
+    var sp = PropertiesService.getScriptProperties();
+    var kStr = String(key);
+    var raw = sp.getProperty(kStr);
+    if (!raw) return fallback;
+    var parsed = JSON.parse(raw);
+    if (parsed && typeof parsed === 'object' && parsed.__chunked > 0) {
+      var parts = [];
+      for (var ci = 0; ci < parsed.__chunked; ci++) {
+        var part = sp.getProperty(kStr + '__' + ci);
+        if (part == null) return fallback;
+        parts.push(part);
+      }
+      return JSON.parse(parts.join(''));
+    }
+    return parsed;
   } catch (_) {}
   return fallback;
 }
@@ -247,27 +263,44 @@ function utf8ByteLength_(str) {
   try { return unescape(encodeURIComponent(s)).length; } catch (_) { return s.length * 2; }
 }
 function setJsonProp_(key, val) {
-  var MAX_BYTES = 8500;
-  var cur = val;
-  var raw = JSON.stringify(cur);
-  // Защита от жёсткого лимита Google Apps Script (9 КБ в UTF-8 байтах на одно свойство PropertiesService)
-  if (utf8ByteLength_(raw) > MAX_BYTES) {
-    if (Array.isArray(cur)) {
-      cur = cur.slice();
-      while (cur.length > 1 && utf8ByteLength_(JSON.stringify(cur)) > MAX_BYTES) {
-        cur.shift();
-      }
-      raw = JSON.stringify(cur);
-    } else if (cur && typeof cur === 'object') {
-      var copy = Object.assign({}, cur);
-      var keys = Object.keys(copy);
-      while (keys.length > 1 && utf8ByteLength_(JSON.stringify(copy)) > MAX_BYTES) {
-        delete copy[keys.shift()];
-      }
-      raw = JSON.stringify(copy);
-    }
+  var MAX_CHUNK_BYTES = 7800;
+  var MAX_CHUNKS = 10;
+  var sp = PropertiesService.getScriptProperties();
+  var kStr = String(key);
+  var raw = JSON.stringify(val);
+  if (utf8ByteLength_(raw) <= MAX_CHUNK_BYTES) {
+    sp.setProperty(kStr, raw);
+    return;
   }
-  PropertiesService.getScriptProperties().setProperty(key, raw);
+  // v99.2.1: Прозрачное разбиение на чанки (до 78 КБ без тихой обрезки товаров склада и рецептов)
+  var chunks = [];
+  var pos = 0;
+  var len = raw.length;
+  while (pos < len && chunks.length < MAX_CHUNKS) {
+    var step = Math.min(3600, len - pos);
+    var slice = raw.slice(pos, pos + step);
+    while (slice.length > 100 && utf8ByteLength_(slice) > MAX_CHUNK_BYTES) {
+      step = Math.floor(step * 0.75);
+      slice = raw.slice(pos, pos + step);
+    }
+    chunks.push(slice);
+    pos += slice.length;
+  }
+  if (pos >= len) {
+    for (var ci = 0; ci < chunks.length; ci++) {
+      sp.setProperty(kStr + '__' + ci, chunks[ci]);
+    }
+    sp.setProperty(kStr, JSON.stringify({ __chunked: chunks.length }));
+    return;
+  }
+  // Крайний fallback (>78 КБ): безопасная обрезка до MAX_CHUNK_BYTES
+  var cur = val;
+  if (Array.isArray(cur)) {
+    cur = cur.slice();
+    while (cur.length > 1 && utf8ByteLength_(JSON.stringify(cur)) > MAX_CHUNK_BYTES) cur.shift();
+    raw = JSON.stringify(cur);
+  }
+  sp.setProperty(kStr, raw);
 }
 function getDataRev_() {
   try { var c = CacheService.getScriptCache().get('DATA_REV'); if (c) return c; } catch (_) {}
@@ -410,6 +443,18 @@ function doPost(e) {
       }
     }
 
+    var READ_ONLY_POST_ACTIONS_ = {
+      admin: 1, dashboard: 1, report: 1, staff_bootstrap: 1,
+      upload_photo: 1, test_telegram_alert: 1, send_telegram_alert: 1,
+      run_checklist_notifications_now: 1, send_daily_digest: 1,
+      setup_autonomous_triggers: 1, create_spreadsheet_backup: 1
+    };
+    if (!hasLock && !READ_ONLY_POST_ACTIONS_[action]) {
+      try {
+        if (lock.tryLock) hasLock = !!lock.tryLock(15000);
+        else if (lock.waitLock) { lock.waitLock(15000); hasLock = true; }
+      } catch (_) {}
+    }
     ensureSheets_(ss);
     if (actorSess && actorSess.role === 'staff' && actorSess.staffName) {
       body.userName = actorSess.staffName;
@@ -622,6 +667,7 @@ function doPost(e) {
     return idempotentJsonOut_(ss, body, { ok: false, error: String((err && err.message) || err) }, actorSess);
   } finally {
     if (hasLock) {
+      try { SpreadsheetApp.flush(); } catch (_) {}
       try { lock.releaseLock(); } catch (_) {}
     }
     if (pendingAlerts.length && ss) {
@@ -1321,7 +1367,7 @@ function handleAuthLogin_(ss, body) {
     presence = markStaffOnShift_(ss, staffName, matchedTgId, autoLoggedIn ? 'Telegram Auto-Login' : 'PIN Login');
   }
   appendAudit_(ss, staffName, autoLoggedIn ? 'Авто-вход сотрудника (Telegram)' : 'Вход в систему по защищённой сессии', 'Роль: ' + role);
-  var checkedAt = (presence && presence.checkedInAt) || Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'GMT+2', 'HH:mm');
+  var checkedAt = (presence && presence.checkedInAt) || Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm');
   return {
     ok: true,
     autoLoggedIn: autoLoggedIn,
@@ -2112,7 +2158,7 @@ function createServerBackup_(ss) {
   }
   try {
     var src = DriveApp.getFileById(ss.getId());
-    var name = 'Coffee_Illy_Backup_' + isoDate_() + '_' + Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'GMT+2', 'HHmm');
+    var name = 'Coffee_Illy_Backup_' + isoDate_() + '_' + Utilities.formatDate(new Date(), getAppTimeZone_(), 'HHmm');
     var copy = src.makeCopy(name);
     try { copy.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (_) {}
     appendAudit_(ss, 'Администратор', 'Создана резервная копия таблицы', name);
@@ -2142,13 +2188,13 @@ function jsonOut_(obj) {
 }
 
 function isoDate_(d) {
-  return Utilities.formatDate(d || new Date(), Session.getScriptTimeZone() || 'GMT+2', 'yyyy-MM-dd');
+  return Utilities.formatDate(d || new Date(), getAppTimeZone_(), 'yyyy-MM-dd');
 }
 
 function fmtTime_(v) {
   if (!v) return '';
   if (Object.prototype.toString.call(v) === '[object Date]' && !isNaN(v.getTime())) {
-    return Utilities.formatDate(v, Session.getScriptTimeZone() || 'GMT+2', 'HH:mm');
+    return Utilities.formatDate(v, getAppTimeZone_(), 'HH:mm');
   }
   var s = String(v).trim();
   var m = /(\d{1,2}:\d{2})(?::\d{2})?/.exec(s);
@@ -2494,7 +2540,7 @@ function getSettingsMap_(ss) {
     if (nk === 'CLOUD_SYNC_V17') continue;
     var cellVal = rows[i][1];
     var v = (cellVal instanceof Date)
-      ? Utilities.formatDate(cellVal, Session.getScriptTimeZone() || 'GMT+2', 'HH:mm')
+      ? Utilities.formatDate(cellVal, getAppTimeZone_(), 'HH:mm')
       : String(cellVal != null ? cellVal : '').trim();
     if (v !== '') map[nk] = v;
   }
@@ -2525,7 +2571,7 @@ function getSettingsArray_(map) {
 
 function fmtHmCell_(v, fallback) {
   if (v instanceof Date) {
-    return Utilities.formatDate(v, Session.getScriptTimeZone() || 'GMT+2', 'HH:mm');
+    return Utilities.formatDate(v, getAppTimeZone_(), 'HH:mm');
   }
   var s = String(v != null ? v : '').trim();
   if (/^\d:\d{2}$/.test(s)) return '0' + s;
@@ -2757,7 +2803,7 @@ function appendAudit_(ss, actor, action, details) {
   try {
     var sh = ss.getSheetByName('Журнал');
     if (!sh) return;
-    var tm = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'GMT+2', 'HH:mm');
+    var tm = Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm');
     sh.appendRow(safeRow_([isoDate_(), tm, actor || 'Система', action || '', details || '']));
   } catch (e) {}
 }
@@ -2798,7 +2844,7 @@ function getChecklists_(ss) {
   var staffList = getStaffList_(ss);
   var ttkList = getTtkList_(ss);
   var gdList = getGoodDeedsFromSheet_(ss);
-  var serverTime = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'GMT+2', 'HH:mm');
+  var serverTime = Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm');
   var serverDate = isoDate_();
   var chkLog = getChecklistsLogFromSheet_(ss);
   var userDraftsMap = {};
@@ -3234,7 +3280,7 @@ function getAdmin_(ss) {
     tgChat: PropertiesService.getScriptProperties().getProperty('TG_CHAT_ID_SECRET') || map.TG_CHAT || '',
     webappUrl: map.WEBAPP_URL || '',
     autopilotEnabled: PropertiesService.getScriptProperties().getProperty('AUTOPILOT_ENABLED') === '1',
-    serverTime: Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'GMT+2', 'HH:mm'),
+    serverTime: Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm'),
     settings: getSettingsArray_(map)
   };
 }
@@ -3790,7 +3836,7 @@ function extendDeadline_(ss, b) {
   var map = getSettingsMap_(ss);
   var extMap = {};
   try { extMap = JSON.parse(map.DEADLINE_EXTENSIONS_JSON || '{}'); } catch (e) {}
-  var tm = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'GMT+2', 'HH:mm');
+  var tm = Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm');
   if (b.clear) {
     delete extMap[extKey];
     Object.keys(extMap).forEach(function(k) {
@@ -3895,7 +3941,7 @@ function ackAnnouncement_(ss, b) {
       var acks = [];
       try { acks = JSON.parse(String(rows[i][9] || '[]')); } catch (e) {}
       if (!acks.some(function(k){ return String(k.name || '').toLowerCase() === who.toLowerCase(); })) {
-        var tm = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'GMT+2', 'HH:mm');
+        var tm = Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm');
         var stamp = fmtIso_(new Date()).split('-').reverse().join('.') + ' ' + tm;
         acks.push({ name: who, at: stamp });
         sh.getRange(i + 1, 10).setValue(JSON.stringify(acks));
@@ -4815,7 +4861,7 @@ function togglePersonalTask_(ss, b) {
 function submitChecklist_(ss, b) {
   var sh = ss.getSheetByName('Чек-листы');
   var dt = isoDate_();
-  var tm = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'GMT+2', 'HH:mm');
+  var tm = Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm');
   var items = b.items || [];
   var probs = items.filter(function(x) { return x && x.isIncident; });
   var phs = [];
@@ -4899,7 +4945,7 @@ function reportIncident_(ss, b) {
   requireVerifiedStaffSession_(ss, b);
   var shI = ss.getSheetByName('Поломки');
   var dt = isoDate_();
-  var tm = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'GMT+2', 'HH:mm');
+  var tm = Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm');
   var assignedOwner = b.responsible || 'Техник';
   var hist = [{ time: dt + ' ' + tm, actor: b.userName || 'Бариста', status: 'Новая проблема', note: 'Внеплановая проблема' }];
   var existingRows = (shI && shI.getLastRow() > 1) ? shI.getDataRange().getValues() : [];
@@ -4935,7 +4981,7 @@ function reportIncident_(ss, b) {
 function updateIncident_(ss, b) {
   var sh = ss.getSheetByName('Поломки');
   var rows = sh.getDataRange().getValues();
-  var tm = Utilities.formatDate(new Date(), Session.getScriptTimeZone() || 'GMT+2', 'HH:mm');
+  var tm = Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm');
   for (var i = 1; i < rows.length; i++) {
     if (String(rows[i][0]).trim() === String(b.id).trim()) {
       var hist = [];
@@ -4990,7 +5036,7 @@ function saveInventory_(ss, b) {
   if (!Array.isArray(list)) list = [];
   var moves = getJsonProp_('COFFEE_INVENTORY_MOVES_JSON', []);
   if (!Array.isArray(moves)) moves = [];
-  var tz = Session.getScriptTimeZone() || 'GMT+2';
+  var tz = getAppTimeZone_();
   var now = new Date();
   var today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
   var hm = Utilities.formatDate(now, tz, 'HH:mm');
@@ -5072,7 +5118,7 @@ function addExpiryItem_(ss, b) {
   var nowMs = Number(b && b.openedAtMs) || Date.now();
   var hours = Math.max(1, Number(b && (b.shelfLifeHours || b.hours)) || 24);
   var expMs = nowMs + hours * 3600000;
-  var tz = Session.getScriptTimeZone() || 'GMT+2';
+  var tz = getAppTimeZone_();
   var item = {
     id: String((b && b.id) || ('EXPIR-' + Date.now().toString(36))),
     title: String((b && b.title) || 'Вскрытая позиция'),
@@ -5167,7 +5213,7 @@ function sendDailyDigestNow_(ss, b) {
   var map = getSettingsMap_(ss);
   var loc = map.LOCATION || 'ILLY';
   var prDig = getDailyPlansAndRosterFromSheet_(ss, map);
-  var digWeekday = getWeekdayRuV93_(new Date(day + 'T12:00:00Z'), Session.getScriptTimeZone() || 'GMT+2');
+  var digWeekday = getWeekdayRuV93_(new Date(day + 'T12:00:00Z'), getAppTimeZone_());
   var dayPlanObj = (prDig && prDig.dailyPlans && prDig.dailyPlans[digWeekday]) || {};
   var plan = Number(dayPlanObj.revenue || map.PLAN || 2200) || 2200;
   var planChecksDay = Number(dayPlanObj.checks || map.PLAN_CHECKS || 75) || 75;
@@ -5369,7 +5415,7 @@ function cronCheckDeadlinesAndDigest(opts) {
     try { cleanupSessions_(); } catch (_) {}
     // v97.20: Умные группируемые уведомления с тихими часами, антиспам-паузой и личными настройками бариста
     try { result.windows = checkAndNotifyChecklistWindows_(ss, opts); } catch (_) {}
-    var tz = Session.getScriptTimeZone() || 'GMT+2';
+    var tz = getAppTimeZone_();
     var now = new Date();
     var today = String(opts.overrideDate || Utilities.formatDate(now, tz, 'yyyy-MM-dd'));
     var hm = String(opts.overrideTime || Utilities.formatDate(now, tz, 'HH:mm'));
@@ -5931,7 +5977,7 @@ function getStaffPresenceToday_(ss) {
 function markStaffOnShift_(ss, staffName, tgId, source) {
   var nm = String(staffName || '').trim();
   if (!nm) return { ok: false, error: 'EMPTY_STAFF_NAME' };
-  var tz = Session.getScriptTimeZone() || 'GMT+2';
+  var tz = getAppTimeZone_();
   var now = new Date();
   var today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
   var hm = Utilities.formatDate(now, tz, 'HH:mm');
@@ -5967,7 +6013,7 @@ function markStaffOnShift_(ss, staffName, tgId, source) {
 function markStaffOffShift_(ss, staffName) {
   var nm = String(staffName || '').trim();
   if (!nm) return { ok: false };
-  var tz = Session.getScriptTimeZone() || 'GMT+2';
+  var tz = getAppTimeZone_();
   var now = new Date();
   var today = Utilities.formatDate(now, tz, 'yyyy-MM-dd');
   var hm = Utilities.formatDate(now, tz, 'HH:mm');
@@ -6168,7 +6214,7 @@ function getWeekdayRuV93_(dateObj, tz) {
 function checkAndNotifyChecklistWindows_(ss, opts) {
   ss = ss || getTargetSpreadsheet_();
   opts = opts || {};
-  var tz = Session.getScriptTimeZone() || 'GMT+2';
+  var tz = getAppTimeZone_();
   var now = new Date();
   var today = String(opts.overrideDate || Utilities.formatDate(now, tz, 'yyyy-MM-dd'));
   var hm = String(opts.overrideTime || Utilities.formatDate(now, tz, 'HH:mm'));
@@ -6807,7 +6853,7 @@ function saveCashMetaAndAlert_(ss, dt, baristaName, b) {
 
 
 // ============================================================================
-// v99.1.0: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
+// v99.2.1: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
 //          АВТОАРХИВ ЛОГОВ И РЕЗЕРВНОЕ КОПИРОВАНИЕ GOOGLE ТАБЛИЦЫ
 // ============================================================================
 

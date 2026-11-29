@@ -226,15 +226,29 @@
     if (STAFF_ONLY_ACTIONS[action] && !body.staffSessionToken && sess.staffToken) {
       body.staffSessionToken = sess.staffToken;
     }
+    const isReadOnly = (action === 'admin' || action === 'dashboard' || action === 'report' || action === 'staff_bootstrap' || action === 'auth_login' || action === 'auth_logout' || action === 'version' || action.indexOf('get_') === 0);
+    if (!isReadOnly) {
+      markLocalMutation();
+      _activeMutations++;
+    }
     const postTimeout = (action === 'upload_photo' || action === 'batch_submit_cash') ? 45000 : 25000;
-    const r = await fetchWithTimeout(API_URL, {
-      method: 'POST',
-      cache: 'no-store',
-      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-      body: JSON.stringify(body)
-    }, postTimeout);
-    if (!r.ok) throw new Error('HTTP ' + r.status);
-    return r.json();
+    try {
+      const r = await fetchWithTimeout(API_URL, {
+        method: 'POST',
+        cache: 'no-store',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(body)
+      }, postTimeout);
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const j = await r.json();
+      if (!isReadOnly && j && j.ok) {
+        markLocalMutation();
+        if (j.rev != null) _lastServerRev = String(j.rev);
+      }
+      return j;
+    } finally {
+      if (!isReadOnly) _activeMutations = Math.max(0, _activeMutations - 1);
+    }
   }
 
   let _flushPromise = null;
@@ -1172,9 +1186,7 @@
         _pullPendingForce = true;
         return { skipped: true, reason: 'mutation_in_flight' };
       }
-      if (!forceFull && _lastMutationAt && (Date.now() - _lastMutationAt) < 2500) {
-        return { skipped: true, reason: 'post_mutation_grace' };
-      }
+
       _pullInFlight = true;
       try {
         const fl = await flushOutbox(!!forceFull);
