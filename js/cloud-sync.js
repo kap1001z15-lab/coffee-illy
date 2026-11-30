@@ -188,18 +188,29 @@
   }
 
   const ADMIN_ONLY_ACTIONS = {
-    admin: 1, save_staff: 1, delete_staff: 1, save_staff_pins: 1,
-    save_checklist_blocks: 1, save_task: 1, delete_task: 1, reorder_tasks: 1,
-    extend_deadline: 1, save_daily_plans: 1, save_ttk: 1, delete_ttk: 1,
-    save_all_settings: 1, save_setting: 1, save_inventory: 1, restock_inventory: 1,
-    writeoff_inventory: 1, delete_inventory: 1, delete_cash: 1, add_expense: 1,
-    delete_expense: 1, update_incident: 1, grant_photo_reader_access: 1,
-    send_direct_tg: 1, add_announcement: 1, delete_announcement: 1
+    admin: 1, dashboard: 1, report: 1,
+    save_staff: 1, delete_staff: 1, save_staff_pins: 1, save_payroll_rate: 1,
+    save_checklist_blocks: 1, add_checklist_block: 1, delete_checklist_block: 1,
+    save_task: 1, delete_task: 1, reorder_tasks: 1, reorder_task: 1,
+    extend_deadline: 1, clear_deadline_extension: 1, review_checklist_photo: 1,
+    save_daily_plans: 1, save_shift_roster: 1, save_ttk: 1, delete_ttk: 1,
+    save_all_settings: 1, save_setting: 1, save_shops: 1,
+    save_inventory: 1, restock_inventory: 1, writeoff_inventory: 1, delete_inventory: 1,
+    submit_inventory_audit: 1, save_foodcost_meta: 1,
+    delete_cash: 1, add_expense: 1, delete_expense: 1,
+    update_incident: 1, delete_incident: 1, grant_photo_reader_access: 1,
+    send_direct_tg: 1, send_telegram_alert: 1, test_telegram_alert: 1,
+    save_telegram_settings: 1, setup_autonomous_triggers: 1,
+    run_checklist_notifications_now: 1, send_daily_digest: 1,
+    save_announcement: 1, add_announcement: 1, delete_announcement: 1,
+    archive_old_logs: 1, create_spreadsheet_backup: 1, issue_staff_reset_code: 1
   };
   const STAFF_ONLY_ACTIONS = {
-    staff_bootstrap: 1, submit_checklist: 1, save_checklist_draft: 1, save_staff_notif_prefs: 1,
-    submit_cash: 1, batch_submit_cash: 1, upload_photo: 1,
-    report_standalone_incident: 1, bind_telegram_user: 1, change_staff_pin: 1
+    staff_bootstrap: 1, delta_sync: 1, submit_checklist: 1, save_checklist_draft: 1,
+    save_staff_notif_prefs: 1, submit_cash: 1, batch_submit_cash: 1, upload_photo: 1,
+    report_standalone_incident: 1, bind_telegram_user: 1, change_staff_pin: 1,
+    staff_checkin: 1, staff_checkout: 1, ack_announcement: 1,
+    add_expiry_item: 1, dispose_expiry_item: 1, switch_shop_location: 1
   };
 
   function resolveTokenForAction(action, payload, sess) {
@@ -1244,10 +1255,21 @@
         } else {
           data = await gasGet({ action: 'get_checklists', nocache: '1' });
         }
-        // Anti-race guard: if user mutated local state, has an active save, or still has unsent outbox ops, do NOT clobber local edit
-        if (_localMutationSeq !== seqBefore || _activeMutations > 0 || readOutbox().length > 0) {
+        // Anti-race guard: skip merge only if an active save or very recent (<10s) own outbox op is in flight.
+        // Foreign-staff or older retrying outbox items must NEVER deadlock cross-device sync!
+        const curOutbox = readOutbox();
+        const nowTs = Date.now();
+        const hasRecentOwnOutbox = curOutbox.some((it) => {
+          if (!it) return false;
+          if (it.ownerRole === 'staff' && it.ownerName && sess.staffName && it.ownerName !== sess.staffName) return false;
+          return it.ts && (nowTs - Number(it.ts)) < 10000;
+        });
+        if (_localMutationSeq !== seqBefore || _activeMutations > 0) {
           _pullPendingForce = true;
           return { skipped: true, reason: 'local_mutation_race' };
+        }
+        if (hasRecentOwnOutbox) {
+          return { skipped: true, reason: 'recent_outbox_pending' };
         }
         const prevRev = _lastServerRev;
         if (srvRev && data && data.ok !== false) _lastServerRev = srvRev;

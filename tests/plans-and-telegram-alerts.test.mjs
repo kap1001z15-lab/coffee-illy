@@ -360,7 +360,7 @@ test('Dashboard UI & CloudSync integrity: weekly plan 2-barista modal, direct TG
   assert.match(cs, /sendTelegramAlert:\s*sendTelegramAlert/, 'cloud-sync.js must export sendTelegramAlert');
 });
 
-test('v99.4.1 Anti-Spam & Zero False Overdue: quiet hours block 05:47 alerts, simultaneous blocks group into 1 message, completed drafts never trigger overdue', () => {
+test('v99.4.2 Anti-Spam & Zero False Overdue: quiet hours block 05:47 alerts, simultaneous blocks group into 1 message, completed drafts never trigger overdue', () => {
   const { sandbox, ss, token, tgMessages: tgCalls } = createGasEnvWithTelegram();
   // Seed 3 blocks all opening at 06:00-11:00
   sandbox.saveChecklistBlocks_(ss, {
@@ -392,7 +392,7 @@ test('v99.4.1 Anti-Spam & Zero False Overdue: quiet hours block 05:47 alerts, si
   assert.equal(ov.overdueSent.some((x) => x.block === 'Открытие' || x.block === 'Лайн Чек 1'), false, 'Completed blocks must NEVER trigger false overdue');
 });
 
-test('v99.4.1 Terminal & Dashboard Notification Controls, Anti-Spam Cooldown, Grouped Overdue & Completed Checklist Marking', () => {
+test('v99.4.2 Terminal & Dashboard Notification Controls, Anti-Spam Cooldown, Grouped Overdue & Completed Checklist Marking', () => {
   const { sandbox, ss, token, tgMessages } = createGasEnvWithTelegram();
 
   // 1. Seed 2 blocks opening at 08:00-11:00 and 1 block opening at 08:10-12:00
@@ -463,7 +463,7 @@ test('v99.4.1 Terminal & Dashboard Notification Controls, Anti-Spam Cooldown, Gr
   assert.match(csJs, /_pendingSync:\s*true/, 'CloudSync must preserve pending submit_checklist ops on merge');
 });
 
-test('v99.4.1 Weekly Plans: preserves 0 (Day Off) in GAS & CloudSync, computes period totals across all calendar days, and provides bulk week editor', () => {
+test('v99.4.2 Weekly Plans: preserves 0 (Day Off) in GAS & CloudSync, computes period totals across all calendar days, and provides bulk week editor', () => {
   const { sandbox, token } = createGasEnvWithTelegram();
   const saveRes = JSON.parse(sandbox.doPost({
     postData: {
@@ -499,7 +499,7 @@ test('v99.4.1 Weekly Plans: preserves 0 (Day Off) in GAS & CloudSync, computes p
   assert.match(dashHtml, /id="ph-custom"/, 'Dashboard must allow custom shift hours');
 });
 
-test('75) v99.4.1: Зарплата и табель, сверка наличных + фото Z-отчёта и QC фото чек-листов (Принято / Переделать)', () => {
+test('75) v99.4.2: Зарплата и табель, сверка наличных + фото Z-отчёта и QC фото чек-листов (Принято / Переделать)', () => {
   const gasCode = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
   const idxHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
@@ -537,7 +537,7 @@ test('75) v99.4.1: Зарплата и табель, сверка наличны
   assert.ok(dashHtml.includes('🧾 Z'), 'dashboard.html missing Z-report photo button');
 });
 
-test('76) v99.4.1: Переименование в ILLY, эмодзи-фавикон ☕, сдвоенные смены в табеле и автозаявка поставщикам со склада', () => {
+test('76) v99.4.2: Переименование в ILLY, эмодзи-фавикон ☕, сдвоенные смены в табеле и автозаявка поставщикам со склада', () => {
   const gasCode = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
   const idxHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
@@ -570,7 +570,7 @@ test('76) v99.4.1: Переименование в ILLY, эмодзи-фавик
   assert.ok(dashHtml.includes('id="ord-copy"') && dashHtml.includes('id="ord-tg"'), 'dashboard.html missing copy/TG order buttons');
 });
 
-test('77) v99.4.1: Интерактивное погружение по клику на столбик графика (день / неделя / месяц)', () => {
+test('77) v99.4.2: Интерактивное погружение по клику на столбик графика (день / неделя / месяц)', () => {
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   assert.ok(dashHtml.includes('data-bar-idx='), 'dashboard.html missing clickable data-bar-idx on bars');
   assert.ok(dashHtml.includes('const openChartBucketModal = (pt) =>'), 'dashboard.html missing openChartBucketModal');
@@ -579,7 +579,7 @@ test('77) v99.4.1: Интерактивное погружение по клик
   assert.ok(dashHtml.includes('monthNamesRuFull'), 'dashboard.html missing full month titles for drill-down');
 });
 
-test('78) v99.4.1: Перетаскивание (Drag-and-Drop + touch) для порядка самих чек-листов и задач внутри них', () => {
+test('78) v99.4.2: Перетаскивание (Drag-and-Drop + touch) для порядка самих чек-листов и задач внутри них', () => {
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   assert.ok(dashHtml.includes('function bindDragSort('), 'dashboard.html missing bindDragSort helper');
   assert.ok(dashHtml.includes('function reorderBlocksById('), 'dashboard.html missing reorderBlocksById');
@@ -589,7 +589,7 @@ test('78) v99.4.1: Перетаскивание (Drag-and-Drop + touch) для �
   assert.ok(dashHtml.includes('touchstart') && dashHtml.includes('touchmove') && dashHtml.includes('elementFromPoint'), 'dashboard.html missing mobile touch drag support');
 });
 
-test('79) v99.4.1: Галерея-карусель фото, разгрузка шапок, поиск по складу, tabular-nums, Esc и нормализация Дашборд · ILLY', () => {
+test('79) v99.4.2: Галерея-карусель фото, разгрузка шапок, поиск по складу, tabular-nums, Esc и нормализация Дашборд · ILLY', () => {
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   const idxHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
@@ -606,7 +606,7 @@ test('79) v99.4.1: Галерея-карусель фото, разгрузка 
   assert.ok(idxHtml.includes('id="btn-theme"') && idxHtml.includes("e.key === 'Escape'"), 'index.html missing profile theme & Esc close');
 });
 
-test('80) v99.4.1: Минималистичная камера в стиле iPhone (сетка, tap-to-focus, чипы объективов, переключатель ФОТО/ВИДЕО 15С)', () => {
+test('80) v99.4.2: Минималистичная камера в стиле iPhone (сетка, tap-to-focus, чипы объективов, переключатель ФОТО/ВИДЕО 15С)', () => {
   const camCode = fs.readFileSync(path.resolve(process.cwd(), 'js/camera.js'), 'utf8');
   const cssCode = fs.readFileSync(path.resolve(process.cwd(), 'css/m3-soft.css'), 'utf8');
   assert.ok(camCode.includes('lg-cam-overlay ios-cam'), 'camera.js missing ios-cam overlay');
@@ -616,7 +616,7 @@ test('80) v99.4.1: Минималистичная камера в стиле iPh
   assert.ok(cssCode.includes('.lg-cam-shutter.is-recording > span'), 'm3-soft.css missing iOS crimson recording morph');
 });
 
-test('81) v99.4.1: Дедупликация объективов камеры (без дублей 1× и Фронт) + отдельная 1-тап кнопка темы Светлая/Тёмная на верхней панели', () => {
+test('81) v99.4.2: Дедупликация объективов камеры (без дублей 1× и Фронт) + отдельная 1-тап кнопка темы Светлая/Тёмная на верхней панели', () => {
   const camCode = fs.readFileSync(path.resolve(process.cwd(), 'js/camera.js'), 'utf8');
   const idxHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
@@ -626,7 +626,7 @@ test('81) v99.4.1: Дедупликация объективов камеры (�
   assert.ok(dashHtml.includes("mode = mode === 'auto' ? 'light' : (mode === 'light' ? 'dark' : 'auto')"), 'dashboard.html missing 3-state Auto/Light/Dark toggle');
 });
 
-test('82) v99.4.1: Переключение объектива/зума камеры работает на текущем потоке без повторного getUserMedia и запроса доступа Telegram', () => {
+test('82) v99.4.2: Переключение объектива/зума камеры работает на текущем потоке без повторного getUserMedia и запроса доступа Telegram', () => {
   const camCode = fs.readFileSync(path.resolve(process.cwd(), 'js/camera.js'), 'utf8');
   assert.ok(camCode.includes('function getZoomCaps()'), 'camera.js missing getZoomCaps');
   assert.ok(camCode.includes('async function applyLensZoom('), 'camera.js missing applyLensZoom');
@@ -635,7 +635,7 @@ test('82) v99.4.1: Переключение объектива/зума каме
   assert.ok(camCode.includes('state.digitalZoom'), 'camera.js missing digital zoom fallback for canvas capture');
 });
 
-test('83) v99.4.1: Авто-тема (OS + Telegram), фикс ключей payrollRates и status/verdict QC фото, LockService, зеркало фронталки и защита выплат', () => {
+test('83) v99.4.2: Авто-тема (OS + Telegram), фикс ключей payrollRates и status/verdict QC фото, LockService, зеркало фронталки и защита выплат', () => {
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   const idxHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
   const camCode = fs.readFileSync(path.resolve(process.cwd(), 'js/camera.js'), 'utf8');
@@ -655,7 +655,7 @@ test('83) v99.4.1: Авто-тема (OS + Telegram), фикс ключей payr
   assert.ok(manText.includes('"short_name": "ILLY"'), 'manifest.webmanifest short_name should be ILLY');
 });
 
-test('84) v99.4.1: Food Cost, Инвентаризация склада, Мультиточка, Роль Управляющего (strip financials) и Архив/Бэкап', () => {
+test('84) v99.4.2: Food Cost, Инвентаризация склада, Мультиточка, Роль Управляющего (strip financials) и Архив/Бэкап', () => {
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
   const gasCode = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
@@ -666,7 +666,7 @@ test('84) v99.4.1: Food Cost, Инвентаризация склада, Мул�
   assert.ok(dashHtml.includes('id="shop-switcher-bar"') && dashHtml.includes('id="btn-add-shop"'), 'dashboard.html missing Multi-location UI');
   assert.ok(dashHtml.includes('isManagerRole') && dashHtml.includes('Шеф-бариста') && dashHtml.includes('Управляющий'), 'dashboard.html missing Manager role UI');
   assert.ok(dashHtml.includes('id="btn-create-backup"') && dashHtml.includes('id="btn-archive-logs"'), 'dashboard.html missing Backup & Archive UI');
-  assert.ok(syncCode.includes('saveFoodCostMeta') && syncCode.includes('submitInventoryAudit') && syncCode.includes('saveShops') && syncCode.includes('archiveOldLogs') && syncCode.includes('createSpreadsheetBackup'), 'cloud-sync.js missing v99.4.1 API methods');
+  assert.ok(syncCode.includes('saveFoodCostMeta') && syncCode.includes('submitInventoryAudit') && syncCode.includes('saveShops') && syncCode.includes('archiveOldLogs') && syncCode.includes('createSpreadsheetBackup'), 'cloud-sync.js missing v99.4.2 API methods');
 
   // End-to-end GAS runtime checks in VM sandbox
   const { sandbox: ctx } = createGasEnvWithTelegram();
@@ -714,7 +714,7 @@ test('84) v99.4.1: Food Cost, Инвентаризация склада, Мул�
   assert.equal(typeof archRes.totalArchived, 'number');
 });
 
-test('85) v99.4.1 Commercial Audit: Manager authLogin in cloud-sync, anti-race/outbox v99 mutations, Manager Operational Overview & SW precache', () => {
+test('85) v99.4.2 Commercial Audit: Manager authLogin in cloud-sync, anti-race/outbox v99 mutations, Manager Operational Overview & SW precache', () => {
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   const swCode = fs.readFileSync(path.resolve(process.cwd(), 'sw.js'), 'utf8');
@@ -727,7 +727,7 @@ test('85) v99.4.1 Commercial Audit: Manager authLogin in cloud-sync, anti-race/o
   assert.ok(swCode.includes("'./js/time-picker.js'"), 'sw.js must precache time-picker.js for offline resilience');
 });
 
-test('86) v99.4.1: Сохранение с первого раза (_activeMutations + outbox/grace guard + GAS flush/rev) и полный редактор графика смен (Пн–Вс)', () => {
+test('86) v99.4.2: Сохранение с первого раза (_activeMutations + outbox/grace guard + GAS flush/rev) и полный редактор графика смен (Пн–Вс)', () => {
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   const gasCode = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
@@ -740,7 +740,7 @@ test('86) v99.4.1: Сохранение с первого раза (_activeMutat
   assert.ok(gasCode.includes('SpreadsheetApp.flush()') && gasCode.includes('rev: newRev'), 'GAS saveDailyPlans_ must flush and return rev');
 });
 
-test('87) v99.4.1 Stability Release: Единый LockService в doPost, TZ Europe/Chisinau, 80KB чанкинг без потери склада, _activeMutations в gasPost и кастомный appConfirm', () => {
+test('87) v99.4.2 Stability Release: Единый LockService в doPost, TZ Europe/Chisinau, 80KB чанкинг без потери склада, _activeMutations в gasPost и кастомный appConfirm', () => {
   const gasCode = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
   const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
@@ -768,7 +768,7 @@ test('87) v99.4.1 Stability Release: Единый LockService в doPost, TZ Euro
   assert.equal(restored[119].id, 'inv_119');
 });
 
-test('88) v99.4.1 Universal Responsive Layout: minmax(0,1fr) grids, min-width:0 anti-overflow, single-scroll dvh modals & thin scrollbars', () => {
+test('88) v99.4.2 Universal Responsive Layout: minmax(0,1fr) grids, min-width:0 anti-overflow, single-scroll dvh modals & thin scrollbars', () => {
   const css = fs.readFileSync(path.resolve(process.cwd(), 'css/m3-soft.css'), 'utf8');
   const dash = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   const idx = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
@@ -780,7 +780,7 @@ test('88) v99.4.1 Universal Responsive Layout: minmax(0,1fr) grids, min-width:0 
   assert.ok(dash.includes('repeat(3, minmax(0, 1fr))') && idx.includes('repeat(3, minmax(0, 1fr))'), 'Both dashboard.html and index.html must use minmax(0,1fr) grids');
 });
 
-test('89) v99.4.1 Security & Integrity Audit: чистый LIVE_SNAPSHOT в index.html, приватные фото при миграции, флаг S-6, сторно склада в deleteCash_, честный openWarehouseMoveModal и скоуп sw.js', () => {
+test('89) v99.4.2 Security & Integrity Audit: чистый LIVE_SNAPSHOT в index.html, приватные фото при миграции, флаг S-6, сторно склада в deleteCash_, честный openWarehouseMoveModal и скоуп sw.js', () => {
   const idx = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
   const dash = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
   const gas = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
@@ -804,7 +804,7 @@ test('89) v99.4.1 Security & Integrity Audit: чистый LIVE_SNAPSHOT в inde
   assert.ok(ver.includes('2026-11-29'), 'version.js build date must be updated to 2026-11-29');
 });
 
-test('90) v99.4.1 Full 2-Way Control (App <-> Sheets): deleteStaff & deleteTtk in UI+CloudSync, inactive staff badge/toggle, PIN cleanup & onEdit Склад sync', () => {
+test('90) v99.4.2 Full 2-Way Control (App <-> Sheets): deleteStaff & deleteTtk in UI+CloudSync, inactive staff badge/toggle, PIN cleanup & onEdit Склад sync', () => {
   const dash = fs.readFileSync(path.resolve('dashboard.html'), 'utf8');
   const syncCode = fs.readFileSync(path.resolve('js', 'cloud-sync.js'), 'utf8');
   const gasCode = fs.readFileSync(path.resolve('gas', 'Code.gs'), 'utf8');
@@ -828,10 +828,10 @@ test('90) v99.4.1 Full 2-Way Control (App <-> Sheets): deleteStaff & deleteTtk i
   assert.ok(gasCode.includes("sp.deleteProperty('PIN_CHANGE_REQUIRED_' + removedName);"), 'GAS deleteStaff_ must clean up PIN_CHANGE_REQUIRED_ property');
 
   // 4. Version consistency
-  assert.ok(verCode.includes('99.4.1') && swCode.includes('coffee-illy-v99-4-1') && gasCode.includes('v99.4.1'), 'Version 99.4.1 must be consistent across version.js, sw.js, and gas/Code.gs');
+  assert.ok(verCode.includes('99.4.2') && swCode.includes('coffee-illy-v99-4-2') && gasCode.includes('v99.4.2'), 'Version 99.4.2 must be consistent across version.js, sw.js, and gas/Code.gs');
 });
 
-test('91) v99.4.1 Checklist Disable Fix: deduplicates Настройки rows, syncs Таймлайн onEdit, preserves active:false, hides disabled Карта добрых дел & fixes appConfirm args', () => {
+test('91) v99.4.2 Checklist Disable Fix: deduplicates Настройки rows, syncs Таймлайн onEdit, preserves active:false, hides disabled Карта добрых дел & fixes appConfirm args', () => {
   const dash = fs.readFileSync(path.resolve('dashboard.html'), 'utf8');
   const idx = fs.readFileSync(path.resolve('index.html'), 'utf8');
   const syncCode = fs.readFileSync(path.resolve('js', 'cloud-sync.js'), 'utf8');
@@ -843,4 +843,21 @@ test('91) v99.4.1 Checklist Disable Fix: deduplicates Настройки rows, s
   assert.ok(dash.includes(`b.active===false?'<span class="badge bad">Отключён</span>':''`), 'dashboard.html must display Отключён badge on disabled checklist blocks');
   assert.ok(!dash.includes("confirmText: 'Удалить'"), 'dashboard.html must not pass options object to appConfirm(title, message, okLabel, isDanger)');
   assert.ok(idx.includes("const deedsItems = (deedsBlk && deedsBlk.active === false) ? [] : blockTasks('Карта добрых дел');"), 'index.html must hide Карта добрых дел when block is disabled');
+});
+
+test('92) v99.4.2 Cross-Device Sync Fix: all admin/staff actions receive sessionToken, outbox never deadlocks pullNow, and getDataRev_ reads strongly consistent PropertiesService first', () => {
+  const syncCode = fs.readFileSync(path.resolve('js', 'cloud-sync.js'), 'utf8');
+  const gasCode = fs.readFileSync(path.resolve('gas', 'Code.gs'), 'utf8');
+
+  // 1. All v99 admin & staff actions are registered for sessionToken injection
+  for (const act of ['save_payroll_rate', 'review_checklist_photo', 'save_foodcost_meta', 'submit_inventory_audit', 'save_shops', 'archive_old_logs', 'create_spreadsheet_backup', 'save_telegram_settings', 'setup_autonomous_triggers', 'save_announcement', 'delete_incident', 'staff_checkout']) {
+    assert.ok(syncCode.includes(act + ': 1'), `cloud-sync.js must include ${act} in role action maps`);
+  }
+
+  // 2. pullNow must not deadlock on foreign/stale outbox items
+  assert.ok(syncCode.includes('hasRecentOwnOutbox') && !syncCode.includes('_activeMutations > 0 || readOutbox().length > 0'), 'pullNow must not deadlock on foreign/stale outbox items');
+
+  // 3. getDataRev_ reads PropertiesService before CacheService
+  const revFn = gasCode.slice(gasCode.indexOf('function getDataRev_()'), gasCode.indexOf('function getDataRev_()') + 400);
+  assert.ok(revFn.indexOf('PropertiesService.getScriptProperties()') < revFn.indexOf('CacheService.getScriptCache()'), 'getDataRev_ must read strongly consistent PropertiesService first');
 });

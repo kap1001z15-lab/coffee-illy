@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION_V97 = 'v99.4.1';
+var SERVER_VERSION_V97 = 'v99.4.2';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -272,7 +272,7 @@ function setJsonProp_(key, val) {
     sp.setProperty(kStr, raw);
     return;
   }
-  // v99.4.1: Прозрачное разбиение на чанки (до 78 КБ без тихой обрезки товаров склада и рецептов)
+  // v99.4.2: Прозрачное разбиение на чанки (до 78 КБ без тихой обрезки товаров склада и рецептов)
   var chunks = [];
   var pos = 0;
   var len = raw.length;
@@ -303,11 +303,11 @@ function setJsonProp_(key, val) {
   sp.setProperty(kStr, raw);
 }
 function getDataRev_() {
+  var r = '';
+  try { r = PropertiesService.getScriptProperties().getProperty('DATA_REV') || ''; } catch (_) {}
+  if (r) return r;
   try { var c = CacheService.getScriptCache().get('DATA_REV'); if (c) return c; } catch (_) {}
-  var r = '0';
-  try { r = PropertiesService.getScriptProperties().getProperty('DATA_REV') || '0'; } catch (_) {}
-  try { CacheService.getScriptCache().put('DATA_REV', r, 21600); } catch (_) {}
-  return r;
+  return '0';
 }
 /* Простой триггер: ручная правка листа в Google Таблице тоже мгновенно попадает во все устройства. */
 function onEdit(e) {
@@ -2421,7 +2421,7 @@ function autoMigrateSchemaIfNeeded_(ss, forceOpt) {
     if (stList && stList.length) migratedItems.push('Сотрудники (' + stList.length + ')');
   } catch (_) {}
 
-  // 6. v99.4.1 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
+  // 6. v99.4.2 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
 
   if (props) {
     try { props.setProperty('SCHEMA_MIGRATED_VERSION', SERVER_VERSION_V97); } catch (_) {}
@@ -4738,7 +4738,7 @@ function deleteCash_(ss, b) {
       if (fmtIso_(txRows[k][0]) === b.date) shTx.deleteRow(k + 1);
     }
   }
-  // v99.4.1 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
+  // v99.4.2 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
   var stornoCount = 0;
   try {
     var targetDt = String(b.date || '').trim();
@@ -6978,7 +6978,7 @@ function saveCashMetaAndAlert_(ss, dt, baristaName, b) {
 
 
 // ============================================================================
-// v99.4.1: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
+// v99.4.2: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
 //          АВТОАРХИВ ЛОГОВ И РЕЗЕРВНОЕ КОПИРОВАНИЕ GOOGLE ТАБЛИЦЫ
 // ============================================================================
 
