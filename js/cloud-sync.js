@@ -181,7 +181,7 @@
     if (!API_URL || (typeof navigator !== 'undefined' && navigator.onLine === false)) return null;
     const qs = Object.keys(params || {}).map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(params[k])).join('&');
     const url = API_URL + (API_URL.indexOf('?') >= 0 ? '&' : '?') + qs + '&t=' + Date.now();
-    const tOut = (params && params.action === 'get_rev') ? 12000 : 25000;
+    const tOut = (params && params.action === 'get_rev') ? 20000 : 28000;
     const r = await fetchWithTimeout(url, { cache: 'no-store' }, tOut);
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
@@ -1233,24 +1233,39 @@
         } else if (mode === 'owner' && !sess.adminToken) {
           if (onAuthRequired) onAuthRequired('PIN_REQUIRED');
           data = await gasGet({ action: 'get_checklists', nocache: '1' });
-        } else if (mode === 'terminal' && sess.staffToken) {
-          data = await gasPost('staff_bootstrap', { sessionToken: sess.staffToken });
-          if (data && data.ok === false && /AUTH_REQUIRED|EXPIRED|INVALID_SESSION/i.test(String(data.error || ''))) {
-            setSession({ staffToken: '' });
-            // Если мы внутри Telegram WebApp — тихо восстанавливаем сессию по подписанному initData
-            const tgLive = getTelegramUser();
-            if (tgLive && tgLive.initData) {
+        } else if (mode === 'terminal') {
+          let activeStaffTok = sess.staffToken || '';
+          if (!activeStaffTok) {
+            const tgPre = getTelegramUser();
+            if (tgPre && tgPre.initData) {
               try {
-                const reAuth = await autoLoginEmployee(getState ? getState() : null);
-                const freshSess = getSession();
-                if (reAuth && reAuth.ok && freshSess.staffToken) {
-                  data = await gasPost('staff_bootstrap', { sessionToken: freshSess.staffToken });
-                }
+                const rePre = await autoLoginEmployee(getState ? getState() : null);
+                if (rePre && rePre.ok) activeStaffTok = getSession().staffToken || '';
               } catch (_) {}
             }
-            if (!data || data.ok === false) {
-              data = await gasGet({ action: 'get_checklists', nocache: '1' });
+          }
+          if (activeStaffTok) {
+            data = await gasPost('staff_bootstrap', { sessionToken: activeStaffTok });
+            if (data && data.ok === false && /AUTH_REQUIRED|EXPIRED|INVALID_SESSION/i.test(String(data.error || ''))) {
+              setSession({ staffToken: '' });
+              const tgLive = getTelegramUser();
+              if (tgLive && tgLive.initData) {
+                try {
+                  const reAuth = await autoLoginEmployee(getState ? getState() : null);
+                  const freshSess = getSession();
+                  if (reAuth && reAuth.ok && freshSess.staffToken) {
+                    data = await gasPost('staff_bootstrap', { sessionToken: freshSess.staffToken });
+                  }
+                } catch (_) {}
+              }
+              if (!data || data.ok === false) {
+                if (onAuthRequired) onAuthRequired(String((data && data.error) || 'STAFF_AUTH_REQUIRED'));
+                data = await gasGet({ action: 'get_checklists', nocache: '1' });
+              }
             }
+          } else {
+            if (onAuthRequired) onAuthRequired('STAFF_AUTH_REQUIRED');
+            data = await gasGet({ action: 'get_checklists', nocache: '1' });
           }
         } else {
           data = await gasGet({ action: 'get_checklists', nocache: '1' });

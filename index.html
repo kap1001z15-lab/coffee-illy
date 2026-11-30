@@ -235,7 +235,7 @@ body.kb-open .bottom-search-wrap { bottom:10px; padding-right:110px; }
 .center-action-wrap { display:flex; flex-direction:column; align-items:center; justify-content:center; margin:8px 0 10px; }
 
 
-/* === Modern Typography & Cross-Platform Surface Polish (v99.4.3) === */
+/* === Modern Typography & Cross-Platform Surface Polish (v99.5.0) === */
 body { line-height: 1.5; letter-spacing: -0.005em; min-height: 100dvh; }
 .brand-title, .card-title, .kpi-val, .btn-lg, .step-title, h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.018em; }
 .topbar { background: var(--topbar-bg); backdrop-filter: blur(14px) saturate(160%); -webkit-backdrop-filter: blur(14px) saturate(160%); }
@@ -258,7 +258,7 @@ tbody tr { transition: background .14s ease; }
   box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
-/* === Compact Terminal Topbar (v99.4.3) — maximizes main screen space === */
+/* === Compact Terminal Topbar (v99.5.0) — maximizes main screen space === */
 .terminal-topbar { display:flex; flex-direction:column; align-items:stretch; gap:6px; padding:max(6px, env(safe-area-inset-top)) 12px 7px !important; }
 .topbar-row1 { display:flex; align-items:center; justify-content:space-between; gap:8px; width:100%; }
 .terminal-topbar .brand { gap:8px; min-width:0; flex:1; }
@@ -289,12 +289,12 @@ tbody tr { transition: background .14s ease; }
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="manifest" href="manifest.webmanifest" />
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
-  <script src="config.js?v=99.4.3"></script>
-  <script src="js/cloud-sync.js?v=99.4.3"></script>
-  <script src="js/pos-csv-parser.js?v=99.4.3"></script>
-<script src="js/camera.js?v=99.4.3"></script>
-  <script src="js/custom-select.js?v=99.4.3" defer></script>
-  <link rel="stylesheet" href="css/m3-soft.css?v=99.4.3">
+  <script src="config.js?v=99.5.0"></script>
+  <script src="js/cloud-sync.js?v=99.5.0"></script>
+  <script src="js/pos-csv-parser.js?v=99.5.0"></script>
+<script src="js/camera.js?v=99.5.0"></script>
+  <script src="js/custom-select.js?v=99.5.0" defer></script>
+  <link rel="stylesheet" href="css/m3-soft.css?v=99.5.0">
 </head>
 <body>
 <header class="topbar terminal-topbar" style="max-width:460px;width:100%;margin:0 auto;">
@@ -1581,16 +1581,21 @@ function render() {
     const listHtml = (pend.length || failed.length)
       ? `<div class="stack" style="max-height:220px;overflow-y:auto;margin-bottom:10px;">${pend.map(x=>renderRow(x,false)).join('')}${failed.map(x=>renderRow(x,true)).join('')}</div>`
       : `<div class="card-soft" style="text-align:center;padding:14px;margin-bottom:10px;color:var(--good);font-weight:600;">✓ Все данные и файлы сохранены на сервере</div>`;
+    const errBanner = state.syncError ? `<div class="card-soft" style="margin-bottom:10px;font-size:12px;color:var(--bad);border:1px solid rgba(239,68,68,.35);">⚠️ Причина: <b>${esc(String(state.syncError).slice(0, 140))}</b></div>` : '';
+    const verInfo = `<div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">Приложение: <b>${esc((window.COFFEE_CONFIG && window.COFFEE_CONFIG.APP_VERSION) || 'v99.5.0')}</b>${state.serverVersion ? (' · Сервер: <b>' + esc(state.serverVersion) + '</b>') : ''}${state.lastSyncAt ? (' · Обновлено: ' + esc(state.lastSyncAt)) : ''}</div>`;
     openModal('Статус синхронизации', `
       <div class="card-soft" style="margin-bottom:10px;font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
         <span>Связь: <b style="color:${stInfo.online?'var(--good)':'var(--warn)'};">${stInfo.online?'Онлайн':'Офлайн'}</b>${stInfo.lastRttMs?' · отклик ~'+(stInfo.lastRttMs/1000).toFixed(1)+' с':''}</span>
         <span>В очереди: <b>${pend.length}</b> · Ошибок: <b>${failed.length}</b></span>
       </div>
+      ${verInfo}
+      ${errBanner}
       ${listHtml}
       <div style="display:flex;gap:8px;flex-wrap:wrap;">
         <button class="btn-lg primary" id="sync-now-btn" style="flex:1;">⚡ Синхронизировать сейчас</button>
         ${(pend.length || failed.length) ? '<button class="btn-lg soft" id="sync-clear-btn">🗑 Очистить застрявшие</button>' : ''}
       </div>
+      <button type="button" class="chip-btn" id="sync-hard-reload" style="width:100%;margin-top:8px;justify-content:center;">🔄 Обновить приложение (сброс кэша)</button>
     `);
     const snb = document.getElementById('sync-now-btn');
     if (snb) snb.onclick = async () => {
@@ -1599,10 +1604,12 @@ function render() {
       try {
         if (api && api.retryFailedOps && failed.length) await api.retryFailedOps();
         if (api && api.flushOutbox) await api.flushOutbox(true);
+        if (terminalCloudLoop && terminalCloudLoop.pullNow) await terminalCloudLoop.pullNow(true);
         updateSyncPill();
-        const after = (api && api.getSyncStatus) ? api.getSyncStatus(state) : { totalUnsynced: 0 };
-        if (after.totalUnsynced === 0) { closeModal(); showToast('✓ Все данные синхронизированы!'); }
-        else { openSyncStatusModal(); showToast('⏳ Осталось: ' + pluralFiles(after.totalUnsynced)); }
+        render();
+        const after = (api && api.getSyncStatus) ? api.getSyncStatus(state) : { totalUnsynced: 0, online: true };
+        if (after.totalUnsynced === 0 && after.online) { closeModal(); showToast('✓ Данные обновлены из Google Таблицы!'); }
+        else { openSyncStatusModal(); showToast(after.online ? ('⏳ Осталось: ' + pluralFiles(after.totalUnsynced)) : '⚠️ Нет ответа от сервера — проверьте VPN/сеть'); }
       } catch (_) {
         snb.disabled = false; snb.textContent = '⚡ Синхронизировать сейчас';
         showToast('Ошибка связи с сервером');
@@ -1615,14 +1622,37 @@ function render() {
       closeModal();
       showToast('✓ Зависшие элементы очищены');
     };
+    const hrb = document.getElementById('sync-hard-reload');
+    if (hrb) hrb.onclick = async () => {
+      try {
+        if ('serviceWorker' in navigator) {
+          const regs = await navigator.serviceWorker.getRegistrations();
+          await Promise.all(regs.map(r => r.unregister()));
+        }
+        if ('caches' in window) {
+          const ks = await caches.keys();
+          await Promise.all(ks.filter(k => k.indexOf('coffee-illy-') === 0).map(k => caches.delete(k)));
+        }
+      } catch (_) {}
+      location.reload();
+    };
   }
   const _sp = document.getElementById('hdr-sync-pill');
   if (_sp) _sp.onclick = () => { updateSyncPill(); openSyncStatusModal(); };
+  let terminalCloudLoop = null;
   runAutoLogin();
   if (window.CoffeeCloudV93) {
-    window.CoffeeCloudV93.startCloudLoop({
+    terminalCloudLoop = window.CoffeeCloudV93.startCloudLoop({
       mode: 'terminal',
       getState: () => state,
+      onAuthRequired: () => {
+        if (authed) {
+          authed = null;
+          try { sessionStorage.removeItem('coffee_illy_authed'); } catch (_) {}
+          showToast('🔒 Сессия истекла — введите PIN для синхронизации');
+          render();
+        }
+      },
       onSynced: (st, srvRev) => {
         try { localStorage.setItem(STORE_KEY, JSON.stringify(st)); } catch(_) {}
         if (!authed) runAutoLogin();
@@ -1645,7 +1675,7 @@ function render() {
   }
 })();
 </script>
-  <script src="./js/time-picker.js?v=99.4.3"></script>
+  <script src="./js/time-picker.js?v=99.5.0"></script>
 
   <div id="kb-dismiss-bar" class="kb-dismiss-bar" aria-hidden="true">
     <button type="button" class="kb-dismiss-btn" onclick="if(document.activeElement)document.activeElement.blur();">Готово ⌄</button>
@@ -1653,7 +1683,14 @@ function render() {
   <script>
     (function () {
       if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-        navigator.serviceWorker.register('./sw.js?v=99.4.3').catch(function () {});
+        navigator.serviceWorker.register('./sw.js?v=99.5.0').then(function (reg) { try { reg.update(); } catch (_) {} }).catch(function () {});
+        var _swRel = false;
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          if (_swRel || sessionStorage.getItem('coffee_sw_reloaded_9950')) return;
+          _swRel = true;
+          try { sessionStorage.setItem('coffee_sw_reloaded_9950', '1'); } catch (_) {}
+          location.reload();
+        });
       }
       var kbBar = document.getElementById('kb-dismiss-bar');
       var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);

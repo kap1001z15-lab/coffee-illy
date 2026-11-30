@@ -244,7 +244,7 @@ body { overflow-x: clip; padding-left: env(safe-area-inset-left); padding-right:
   .sort-ind { font-size:10px; opacity:.65; margin-left:3px; }
   th.sortable.active .sort-ind { opacity:1; }
 
-/* === Modern Typography & Cross-Platform Surface Polish (v99.4.3) === */
+/* === Modern Typography & Cross-Platform Surface Polish (v99.5.0) === */
 body { line-height: 1.5; letter-spacing: -0.005em; min-height: 100dvh; }
 .brand-title, .card-title, .kpi-val, .btn-lg, h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.018em; }
 .topbar { background: var(--topbar-bg); backdrop-filter: blur(14px) saturate(160%); -webkit-backdrop-filter: blur(14px) saturate(160%); }
@@ -263,11 +263,11 @@ tbody tr { transition: background .14s ease; }
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="manifest" href="manifest.webmanifest" />
   <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
-  <script src="config.js?v=99.4.3"></script>
-  <script src="js/cloud-sync.js?v=99.4.3"></script>
-<script src="js/pos-csv-parser.js?v=99.4.3"></script>
-  <script src="js/custom-select.js?v=99.4.3" defer></script>
-  <link rel="stylesheet" href="css/m3-soft.css?v=99.4.3">
+  <script src="config.js?v=99.5.0"></script>
+  <script src="js/cloud-sync.js?v=99.5.0"></script>
+<script src="js/pos-csv-parser.js?v=99.5.0"></script>
+  <script src="js/custom-select.js?v=99.5.0" defer></script>
+  <link rel="stylesheet" href="css/m3-soft.css?v=99.5.0">
 </head>
 <body>
 <header class="topbar dash-topbar">
@@ -341,7 +341,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v99.4.3 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v99.5.0 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -1451,6 +1451,7 @@ function initTheme(btnId) {
                 <div class="row-title">${esc(b.name)} <span class="badge">${b.isCash?'Касса':blockTasks(b.name).length+' задач'}</span> ${b.active===false?'<span class="badge bad">Отключён</span>':''} ${b.assignee?`<span class="badge accent">👤 ${esc(b.assignee)}</span>`:''} ${b.scheduleType==='weekly'&&Array.isArray(b.scheduleDays)&&b.scheduleDays.length?`<span class="badge">📅 ${esc(b.scheduleDays.join(', '))}</span>`:(b.scheduleType==='date'&&b.scheduleDate?`<span class="badge warn">📅 ${esc(b.scheduleDate)}</span>`:'')}</div>
                 <div class="row-sub">Окно: <b>${b.openTime}–${b.deadline}</b> · <span class="badge ${st.cls}">${st.label}</span></div>
               </div><div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <button type="button" class="chip-btn ${b.active===false?'good':''}" data-toggle-blk="${esc(b.id)}" title="${b.active===false?'Включить чек-лист':'Отключить чек-лист'}">${b.active===false?'▶ Вкл':'⏸ Откл'}</button>
                 <button class="chip-btn" data-eb="${esc(b.id)}" title="Настроить окно и расписание">⚙️</button>
                 ${isExt
                   ? `<button class="chip-btn" data-lk="${esc(b.name)}">🔒 Вернуть</button>`
@@ -1558,6 +1559,31 @@ function initTheme(btnId) {
           showToast(res.queued ? '⏳ Возврат окна в очереди (офлайн)' : ('✓ Окно «' + blkName + '» возвращено'));
           render();
         } finally { b.disabled = false; }
+      }));
+      root.querySelectorAll('[data-toggle-blk]').forEach(btn => btn.onclick = () => guard('Статус чек-листа', async () => {
+        const blk = state.blocks.find(x => x.id === btn.dataset.toggleBlk);
+        if (!blk) return;
+        const prevAct = blk.active !== false;
+        blk.active = !prevAct;
+        btn.disabled = true;
+        try {
+          let res = { ok: true };
+          if (window.CoffeeCloudV93 && window.CoffeeCloudV93.saveChecklistBlocks) {
+            window.CoffeeCloudV93.markLocalMutation && window.CoffeeCloudV93.markLocalMutation();
+            res = await window.CoffeeCloudV93.saveChecklistBlocks(state.blocks, {});
+          }
+          if (res && (res.ok || res.queued)) {
+            saveSharedState(state, 'Администратор', '');
+            showToast(blk.active ? ('▶ Чек-лист «' + blk.name + '» включён') : ('⏸ Чек-лист «' + blk.name + '» отключён'));
+            render();
+          } else {
+            blk.active = prevAct;
+            showToast('Ошибка сохранения: ' + ((res && res.error) || 'повторите'));
+          }
+        } catch (err) {
+          blk.active = prevAct;
+          showToast('Сетевая ошибка: ' + ((err && err.message) || 'повторите'));
+        } finally { btn.disabled = false; }
       }));
       root.querySelectorAll('[data-eb]').forEach(b => b.onclick = () => guard('Настроить окно', () => {
         const blk = state.blocks.find(x=>x.id===b.dataset.eb);
@@ -3783,7 +3809,7 @@ function initTheme(btnId) {
   })();
 })();
 </script>
-  <script src="./js/time-picker.js?v=99.4.3"></script>
+  <script src="./js/time-picker.js?v=99.5.0"></script>
 
   <div id="kb-dismiss-bar" class="kb-dismiss-bar" aria-hidden="true">
     <button type="button" class="kb-dismiss-btn" onclick="if(document.activeElement)document.activeElement.blur();">Готово ⌄</button>
@@ -3791,7 +3817,14 @@ function initTheme(btnId) {
   <script>
     (function () {
       if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-        navigator.serviceWorker.register('./sw.js?v=99.4.3').catch(function () {});
+        navigator.serviceWorker.register('./sw.js?v=99.5.0').then(function (reg) { try { reg.update(); } catch (_) {} }).catch(function () {});
+        var _swRel = false;
+        navigator.serviceWorker.addEventListener('controllerchange', function () {
+          if (_swRel || sessionStorage.getItem('coffee_sw_reloaded_9950')) return;
+          _swRel = true;
+          try { sessionStorage.setItem('coffee_sw_reloaded_9950', '1'); } catch (_) {}
+          location.reload();
+        });
       }
       var kbBar = document.getElementById('kb-dismiss-bar');
       var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
