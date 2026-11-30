@@ -538,7 +538,7 @@
         openTime: b.openTime || b.start || '08:00',
         deadline: b.deadline || b.end || '22:00',
         isCash: !!(b.isCash || String(b.name || '').toLowerCase() === 'касса'),
-        active: b.active !== false && String(b.active || 'да').toLowerCase() !== 'нет',
+        active: b.active !== false && b.active !== 0 && String(b.active == null ? 'да' : b.active).trim().toLowerCase() !== 'нет' && String(b.active == null ? 'да' : b.active).trim().toLowerCase() !== 'false' && String(b.active == null ? 'да' : b.active).trim() !== '0',
         assignee: String(b.assignee || '').trim(),
         scheduleType: String(b.scheduleType || 'daily').trim(),
         scheduleDays: Array.isArray(b.scheduleDays) ? b.scheduleDays.slice() : [],
@@ -1556,7 +1556,7 @@
     if (renamedBlocks && Object.keys(renamedBlocks).length) p.renamedBlocks = renamedBlocks;
     try {
       const res = await gasPost('save_checklist_blocks', p);
-      if (res && res.ok) { _lastServerRev = ''; notifyOtherTabs(res.rev || ''); return res; }
+      if (res && res.ok) { if (res.rev) _lastServerRev = String(res.rev); markLocalMutation(); notifyOtherTabs(res.rev || ''); return res; }
       if (res && res.ok === false) return res;
     } catch (_) {}
     enqueueOp('save_checklist_blocks', p);

@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION_V97 = 'v99.4.0';
+var SERVER_VERSION_V97 = 'v99.4.1';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -272,7 +272,7 @@ function setJsonProp_(key, val) {
     sp.setProperty(kStr, raw);
     return;
   }
-  // v99.4.0: Прозрачное разбиение на чанки (до 78 КБ без тихой обрезки товаров склада и рецептов)
+  // v99.4.1: Прозрачное разбиение на чанки (до 78 КБ без тихой обрезки товаров склада и рецептов)
   var chunks = [];
   var pos = 0;
   var len = raw.length;
@@ -338,6 +338,41 @@ function onEdit(e) {
             });
           }
           if (parsedInv.length) setJsonProp_('COFFEE_INVENTORY_JSON', parsedInv);
+        }
+      } catch (_) {}
+    } else if (n === 'Таймлайн') {
+      try {
+        var shTl = e.range.getSheet();
+        var ssTl = shTl && shTl.getParent ? shTl.getParent() : getTargetSpreadsheet_();
+        if (shTl && shTl.getLastRow() > 1) {
+          var tlRows = shTl.getDataRange().getValues();
+          var parsedTl = [];
+          for (var tr = 1; tr < tlRows.length; tr++) {
+            var rTl = tlRows[tr];
+            var nmTl = String(rTl[1] || '').trim();
+            if (!nmTl) continue;
+            var actTl = String(rTl[5] == null ? 'да' : rTl[5]).trim().toLowerCase();
+            var isActTl = !(actTl === 'нет' || actTl === 'false' || actTl === '0');
+            var isCashTl = String(rTl[4] || 'нет').trim().toLowerCase();
+            var stTl = String(rTl[7] || 'daily').trim().toLowerCase();
+            if (stTl !== 'weekly' && stTl !== 'date') stTl = 'daily';
+            var rawSchedTl = String(rTl[8] || '').trim();
+            parsedTl.push({
+              id: String(rTl[0] || ('blk_' + tr)).trim(),
+              name: nmTl,
+              openTime: fmtHmCell_(rTl[2], '07:30'),
+              deadline: fmtHmCell_(rTl[3], '08:30'),
+              isCash: isCashTl === 'да' || isCashTl === 'true' || nmTl === 'Касса',
+              active: isActTl,
+              assignee: String(rTl[6] || '').trim(),
+              scheduleType: stTl,
+              scheduleDays: stTl === 'weekly' && rawSchedTl ? rawSchedTl.split(/[,;\s]+/).filter(Boolean) : [],
+              scheduleDate: stTl === 'date' ? rawSchedTl.slice(0, 10) : ''
+            });
+          }
+          if (parsedTl.length && ssTl) {
+            saveSetting_(ssTl, { id: 'CHECKLIST_BLOCKS_JSON', value: JSON.stringify(parsedTl) });
+          }
         }
       } catch (_) {}
     }
@@ -2386,7 +2421,7 @@ function autoMigrateSchemaIfNeeded_(ss, forceOpt) {
     if (stList && stList.length) migratedItems.push('Сотрудники (' + stList.length + ')');
   } catch (_) {}
 
-  // 6. v99.4.0 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
+  // 6. v99.4.1 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
 
   if (props) {
     try { props.setProperty('SCHEMA_MIGRATED_VERSION', SERVER_VERSION_V97); } catch (_) {}
@@ -3494,11 +3529,18 @@ function saveSetting_(ss, b) {
   var rows = sh.getDataRange().getValues();
   var k = normSetKey_(b.id || b.key || '');
   if (!k) return { ok: true };
+  var matchRows = [];
   for (var i = 1; i < rows.length; i++) {
-    if (normSetKey_(rows[i][0]) === k) {
-      sh.getRange(i + 1, 2).setValue(b.value);
-      return { ok: true };
+    if (normSetKey_(rows[i][0]) === k) matchRows.push(i + 1);
+  }
+  if (matchRows.length) {
+    sh.getRange(matchRows[0], 2).setValue(b.value);
+    for (var dup = matchRows.length - 1; dup >= 1; dup--) {
+      try { sh.deleteRow(matchRows[dup]); } catch (_) {
+        try { sh.getRange(matchRows[dup], 1, 1, 2).clearContent(); } catch (__) {}
+      }
     }
+    return { ok: true };
   }
   sh.appendRow(safeRow_([k, b.value]));
   return { ok: true };
@@ -3519,7 +3561,7 @@ function normalizeChecklistBlock_(b, idx) {
     openTime: String(b.openTime || '07:30').trim(),
     deadline: String(b.deadline || '08:30').trim(),
     isCash: !!(b.isCash || nm === 'Касса'),
-    active: b.active !== false,
+    active: (b.active !== false && b.active !== 0 && String(b.active == null ? 'да' : b.active).trim().toLowerCase() !== 'нет' && String(b.active == null ? 'да' : b.active).trim().toLowerCase() !== 'false' && String(b.active == null ? 'да' : b.active).trim() !== '0'),
     assignee: String(b.assignee || '').trim(),
     scheduleType: st,
     scheduleDays: sDays,
@@ -3631,6 +3673,7 @@ function saveChecklistBlocks_(ss, b) {
     if (dtPart >= todayStr && validNames[blkPart]) keptExt[k] = ext;
   });
   saveSetting_(ss, { id: 'DEADLINE_EXTENSIONS_JSON', value: JSON.stringify(keptExt) });
+  try { SpreadsheetApp.flush(); } catch (_) {}
   bumpDataRev_();
   appendAudit_(ss, 'Администратор', 'Сохранение таймлайна чек-листов в таблицу', 'Блоков: ' + blocks.length);
   return { ok: true, checklistBlocks: blocks, deadlineExtensions: keptExt, rev: getDataRev_() };
@@ -4695,7 +4738,7 @@ function deleteCash_(ss, b) {
       if (fmtIso_(txRows[k][0]) === b.date) shTx.deleteRow(k + 1);
     }
   }
-  // v99.4.0 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
+  // v99.4.1 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
   var stornoCount = 0;
   try {
     var targetDt = String(b.date || '').trim();
@@ -6935,7 +6978,7 @@ function saveCashMetaAndAlert_(ss, dt, baristaName, b) {
 
 
 // ============================================================================
-// v99.4.0: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
+// v99.4.1: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
 //          АВТОАРХИВ ЛОГОВ И РЕЗЕРВНОЕ КОПИРОВАНИЕ GOOGLE ТАБЛИЦЫ
 // ============================================================================
 
