@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION_V97 = 'v99.4.2';
+var SERVER_VERSION_V97 = 'v99.4.3';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -272,7 +272,7 @@ function setJsonProp_(key, val) {
     sp.setProperty(kStr, raw);
     return;
   }
-  // v99.4.2: Прозрачное разбиение на чанки (до 78 КБ без тихой обрезки товаров склада и рецептов)
+  // v99.4.3: Прозрачное разбиение на чанки (до 78 КБ без тихой обрезки товаров склада и рецептов)
   var chunks = [];
   var pos = 0;
   var len = raw.length;
@@ -501,18 +501,7 @@ function doPost(e) {
       }
     }
 
-    var READ_ONLY_POST_ACTIONS_ = {
-      admin: 1, dashboard: 1, report: 1, staff_bootstrap: 1,
-      upload_photo: 1, test_telegram_alert: 1, send_telegram_alert: 1,
-      run_checklist_notifications_now: 1, send_daily_digest: 1,
-      setup_autonomous_triggers: 1, create_spreadsheet_backup: 1
-    };
-    if (!hasLock && !READ_ONLY_POST_ACTIONS_[action]) {
-      try {
-        if (lock.tryLock) hasLock = !!lock.tryLock(15000);
-        else if (lock.waitLock) { lock.waitLock(15000); hasLock = true; }
-      } catch (_) {}
-    }
+    // Единая блокировка LockService захватывается ровно один раз в шаге 5 (исключает self-deadlock в GAS)
     ensureSheets_(ss);
     if (actorSess && actorSess.role === 'staff' && actorSess.staffName) {
       body.userName = actorSess.staffName;
@@ -529,12 +518,14 @@ function doPost(e) {
       return idempotentJsonOut_(ss, body, upOut, actorSess);
     }
 
-    // 5. Короткая критическая секция для операций с Google Sheets
-    try {
-      lock.waitLock(15000);
-      hasLock = true;
-    } catch (lockErr) {
-      return jsonOut_({ ok: false, error: 'SERVER_BUSY', retryable: true, message: 'Сервер занят, повторите запрос через пару секунд.' });
+    // 5. Короткая критическая секция для операций с Google Sheets (единая, без вложенных tryLock)
+    if (!hasLock) {
+      try {
+        lock.waitLock(15000);
+        hasLock = true;
+      } catch (lockErr) {
+        return jsonOut_({ ok: false, error: 'SERVER_BUSY', retryable: true, message: 'Сервер занят, повторите запрос через пару секунд.' });
+      }
     }
 
     // Повторная проверка идемпотентности под блокировкой на случай конкурентного запроса
@@ -708,7 +699,7 @@ function doPost(e) {
     if (action === 'send_daily_digest') return idempotentJsonOut_(ss, body, sendDailyDigestNow_(ss, body), actorSess);
     if (action === 'save_telegram_settings') return idempotentJsonOut_(ss, body, saveTelegramSettingsV93_(ss, body), actorSess);
     if (action === 'test_telegram_alert') return idempotentJsonOut_(ss, body, testTelegramAlertV93_(ss, body), actorSess);
-    if (action === 'run_checklist_notifications_now') return idempotentJsonOut_(ss, body, checkAndNotifyChecklistWindows_(ss, body), actorSess);
+    if (action === 'run_checklist_notifications_now') return idempotentJsonOut_(ss, body, checkAndNotifyChecklistWindows_(ss, Object.assign({}, body, { skipLock: true })), actorSess);
     if (action === 'grant_photo_reader_access') return idempotentJsonOut_(ss, body, grantPhotoFolderReaderAccess_(ss), actorSess);
     if (action === 'submit_adjustment') return idempotentJsonOut_(ss, body, submitAdjustment_(ss, body, actorSess), actorSess);
     if (action === 'save_payroll_rate') return idempotentJsonOut_(ss, body, savePayrollRate_(ss, body), actorSess);
@@ -2421,7 +2412,7 @@ function autoMigrateSchemaIfNeeded_(ss, forceOpt) {
     if (stList && stList.length) migratedItems.push('Сотрудники (' + stList.length + ')');
   } catch (_) {}
 
-  // 6. v99.4.2 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
+  // 6. v99.4.3 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
 
   if (props) {
     try { props.setProperty('SCHEMA_MIGRATED_VERSION', SERVER_VERSION_V97); } catch (_) {}
@@ -3777,19 +3768,12 @@ function saveDailyPlans_(ss, b) {
     });
     saveSetting_(ss, { id: 'SHIFT_ROSTER_JSON', value: JSON.stringify(roster) });
   }
-  var lockP = LockService.getScriptLock();
-  var gotLockP = false;
-  try { gotLockP = lockP.tryLock(10000); } catch (_) {}
   var newRev = '';
-  try {
-    saveSetting_(ss, { id: 'DAILY_PLANS_JSON', value: JSON.stringify(plans) });
-    writeDailyPlansSheet_(ss, plans, roster);
-    try { SpreadsheetApp.flush(); } catch (_) {}
-    newRev = String(bumpDataRev_() || '');
-    appendAudit_(ss, 'Администратор', 'Сохранены планы и график на неделю (Пн–Вс)', 'Лист «Планы» и настройки обновлены');
-  } finally {
-    if (gotLockP) try { lockP.releaseLock(); } catch (_) {}
-  }
+  saveSetting_(ss, { id: 'DAILY_PLANS_JSON', value: JSON.stringify(plans) });
+  writeDailyPlansSheet_(ss, plans, roster);
+  try { SpreadsheetApp.flush(); } catch (_) {}
+  newRev = String(bumpDataRev_() || '');
+  appendAudit_(ss, 'Администратор', 'Сохранены планы и график на неделю (Пн–Вс)', 'Лист «Планы» и настройки обновлены');
   return { ok: true, rev: newRev, dailyPlans: plans, shiftRoster: roster };
 }
 
@@ -4738,7 +4722,7 @@ function deleteCash_(ss, b) {
       if (fmtIso_(txRows[k][0]) === b.date) shTx.deleteRow(k + 1);
     }
   }
-  // v99.4.2 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
+  // v99.4.3 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
   var stornoCount = 0;
   try {
     var targetDt = String(b.date || '').trim();
@@ -6828,9 +6812,8 @@ function savePayrollRate_(ss, body) {
   body = body || {};
   var staffName = String(body.staffName || body.name || '').trim();
   if (!staffName) return { ok: false, error: 'VALIDATION_FAILED: Не указано имя сотрудника' };
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) return { ok: false, error: 'LOCK_TIMEOUT' };
-  try {
+  // Выполняется под единым LockService в doPost
+  {
     var key = staffName.toLowerCase();
     var all = getPayrollRatesMap_();
     var rec = {
@@ -6846,8 +6829,6 @@ function savePayrollRate_(ss, body) {
     bumpDataRev_();
     appendAudit_(ss, 'Администратор', 'Обновлена ставка зарплаты: ' + staffName, 'Смена: ' + rec.shiftRate + ' ₽, %: ' + rec.revenuePct + '%, бонус: ' + rec.planBonus + ' ₽, штраф: ' + rec.latePenalty + ' ₽');
     return { ok: true, staffName: staffName, rate: rec, payrollRates: all };
-  } finally {
-    try { lock.releaseLock(); } catch (_) {}
   }
 }
 
@@ -6880,10 +6861,8 @@ function reviewChecklistPhoto_(ss, body) {
   var staffName = String(body.staffName || body.barista || body.who || '').trim();
   var comment = String(body.comment || '').trim().slice(0, 300);
 
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) return { ok: false, error: 'LOCK_TIMEOUT' };
   var all, rec;
-  try {
+  {
     all = getPhotoReviewsMap_();
     rec = {
       key: key,
@@ -6905,8 +6884,6 @@ function reviewChecklistPhoto_(ss, body) {
     }
     setJsonProp_('COFFEE_PHOTO_REVIEWS_JSON', all);
     bumpDataRev_();
-  } finally {
-    try { lock.releaseLock(); } catch (_) {}
   }
 
   var tgSent = false;
@@ -6978,7 +6955,7 @@ function saveCashMetaAndAlert_(ss, dt, baristaName, b) {
 
 
 // ============================================================================
-// v99.4.2: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
+// v99.4.3: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
 //          АВТОАРХИВ ЛОГОВ И РЕЗЕРВНОЕ КОПИРОВАНИЕ GOOGLE ТАБЛИЦЫ
 // ============================================================================
 
@@ -7036,9 +7013,7 @@ function getFoodCostMetaMap_() {
 
 function saveFoodCostMeta_(ss, body) {
   body = body || {};
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) return { ok: false, error: 'LOCK_TIMEOUT' };
-  try {
+  {
     var meta = getFoodCostMetaMap_();
     if (body.itemId !== undefined && body.unitPrice !== undefined) {
       var iid = String(body.itemId || '').trim();
@@ -7092,8 +7067,6 @@ function saveFoodCostMeta_(ss, body) {
     setJsonProp_('COFFEE_FOODCOST_META_JSON', meta);
     bumpDataRev_();
     return { ok: true, foodCostMeta: meta, updatedCost: updatedCost };
-  } finally {
-    try { lock.releaseLock(); } catch (_) {}
   }
 }
 
@@ -7112,12 +7085,10 @@ function submitInventoryAudit_(ss, body, actorSess) {
   var dt = isoDate_();
   var tm = Utilities.formatDate(new Date(), 'Europe/Chisinau', 'HH:mm');
 
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) return { ok: false, error: 'LOCK_TIMEOUT' };
   var auditRec = null;
   var invList = [];
   var invMoves = [];
-  try {
+  {
     invList = getJsonProp_('COFFEE_INVENTORY_JSON', []);
     if (!Array.isArray(invList)) invList = [];
     invMoves = getJsonProp_('COFFEE_INVENTORY_MOVES_JSON', []);
@@ -7218,8 +7189,6 @@ function submitInventoryAudit_(ss, body, actorSess) {
     setJsonProp_('COFFEE_INV_AUDITS_JSON', audits);
     bumpDataRev_();
     appendAudit_(ss, actor, 'Инвентаризация склада', 'Проверено: ' + items.length + ', расхождений: ' + changedCount + ', итог: ' + auditRec.netDiffRub + ' ₽');
-  } finally {
-    try { lock.releaseLock(); } catch (_) {}
   }
 
   if (auditRec && auditRec.shortageRub <= -100) {
@@ -7252,9 +7221,7 @@ function saveShops_(ss, body) {
   body = body || {};
   var raw = Array.isArray(body.shops) ? body.shops : [];
   if (!raw.length) return { ok: false, error: 'VALIDATION_FAILED: Нужна минимум 1 точка' };
-  var lock = LockService.getScriptLock();
-  if (!lock.tryLock(10000)) return { ok: false, error: 'LOCK_TIMEOUT' };
-  try {
+  {
     var clean = raw.slice(0, 10).map(function (s, idx) {
       return {
         id: String((s && s.id) || ('shop_' + (idx + 1))).trim(),
@@ -7268,8 +7235,6 @@ function saveShops_(ss, body) {
     bumpDataRev_();
     appendAudit_(ss, 'Администратор', 'Обновлён список точек сети', clean.map(function (s) { return s.name; }).join(', '));
     return { ok: true, shops: clean };
-  } finally {
-    try { lock.releaseLock(); } catch (_) {}
   }
 }
 
