@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION_V97 = 'v99.5.0';
+var SERVER_VERSION_V97 = 'v99.7.0';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -272,7 +272,7 @@ function setJsonProp_(key, val) {
     sp.setProperty(kStr, raw);
     return;
   }
-  // v99.5.0: Прозрачное разбиение на чанки (до 78 КБ без тихой обрезки товаров склада и рецептов)
+  // v99.7.0: Прозрачное разбиение на чанки (до 78 КБ без тихой обрезки товаров склада и рецептов)
   var chunks = [];
   var pos = 0;
   var len = raw.length;
@@ -372,6 +372,30 @@ function onEdit(e) {
           }
           if (parsedTl.length && ssTl) {
             saveSetting_(ssTl, { id: 'CHECKLIST_BLOCKS_JSON', value: JSON.stringify(parsedTl) });
+          }
+        }
+      } catch (_) {}
+    } else if (n === 'Планы') {
+      try {
+        var shPl = e.range.getSheet();
+        var ssPl = shPl && shPl.getParent ? shPl.getParent() : getTargetSpreadsheet_();
+        if (shPl && shPl.getLastRow() > 1 && ssPl) {
+          var plRows = shPl.getDataRange().getValues();
+          var plMap = {}, rosMap = {};
+          for (var pr = 1; pr < plRows.length; pr++) {
+            var rPl = plRows[pr];
+            var dKey = String(rPl[0] || '').trim();
+            if (!dKey) continue;
+            plMap[dKey] = {
+              revenue: Math.max(0, Number(rPl[1]) || 0),
+              avgCheck: Math.max(0, Number(rPl[2]) || 0),
+              checks: Math.max(0, Number(rPl[3]) || 0)
+            };
+            rosMap[dKey] = String(rPl[4] != null ? rPl[4] : '').trim();
+          }
+          if (Object.keys(plMap).length) {
+            saveSetting_(ssPl, { id: 'DAILY_PLANS_JSON', value: JSON.stringify(plMap) });
+            saveSetting_(ssPl, { id: 'SHIFT_ROSTER_JSON', value: JSON.stringify(rosMap) });
           }
         }
       } catch (_) {}
@@ -2412,7 +2436,7 @@ function autoMigrateSchemaIfNeeded_(ss, forceOpt) {
     if (stList && stList.length) migratedItems.push('Сотрудники (' + stList.length + ')');
   } catch (_) {}
 
-  // 6. v99.5.0 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
+  // 6. v99.7.0 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
 
   if (props) {
     try { props.setProperty('SCHEMA_MIGRATED_VERSION', SERVER_VERSION_V97); } catch (_) {}
@@ -4722,7 +4746,7 @@ function deleteCash_(ss, b) {
       if (fmtIso_(txRows[k][0]) === b.date) shTx.deleteRow(k + 1);
     }
   }
-  // v99.5.0 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
+  // v99.7.0 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
   var stornoCount = 0;
   try {
     var targetDt = String(b.date || '').trim();
@@ -6955,7 +6979,7 @@ function saveCashMetaAndAlert_(ss, dt, baristaName, b) {
 
 
 // ============================================================================
-// v99.5.0: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
+// v99.7.0: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
 //          АВТОАРХИВ ЛОГОВ И РЕЗЕРВНОЕ КОПИРОВАНИЕ GOOGLE ТАБЛИЦЫ
 // ============================================================================
 
@@ -7244,7 +7268,7 @@ function archiveOldLogs_(ss, body) {
   var cutoffMs = Date.now() - days * 86400000;
   var cutoffIso = Utilities.formatDate(new Date(cutoffMs), 'Europe/Chisinau', 'yyyy-MM-dd');
   var targets = [
-    { src: 'Чеклисты_лог', dst: 'Архив_Чеклисты', dateCol: 0, key: 'checklists' },
+    { src: 'Чек-листы', dst: 'Архив_Чеклисты', dateCol: 0, key: 'checklists' },
     { src: 'Продажи_POS', dst: 'Архив_Продажи', dateCol: 0, key: 'sales' },
     { src: 'Движения_склада', dst: 'Архив_Склад', dateCol: 1, key: 'warehouse' }
   ];

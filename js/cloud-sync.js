@@ -325,13 +325,29 @@
         }
         try {
           const t0 = Date.now();
-          const res = await gasPost(item.action, item.payload);
+          let res = await gasPost(item.action, item.payload);
           _lastRttMs = Math.max(1, Date.now() - t0);
+          if (res && res.ok === false && /STAFF_AUTH_REQUIRED|AUTH_REQUIRED|EXPIRED|INVALID_SESSION/i.test(String(res.error || '')) && item.ownerRole !== 'admin') {
+            const tgLive = getTelegramUser();
+            if (tgLive && tgLive.initData) {
+              try {
+                setSession({ staffToken: '' });
+                const reAuth = await autoLoginEmployee(null);
+                if (reAuth && reAuth.ok && getSession().staffToken) {
+                  const retryPayload = Object.assign({}, item.payload);
+                  delete retryPayload.sessionToken;
+                  delete retryPayload.staffSessionToken;
+                  res = await gasPost(item.action, retryPayload);
+                }
+              } catch (_) {}
+            }
+          }
           if (res && res.ok === false) {
             const errMsg = String(res.error || 'SERVER_ERROR');
             const attempts = (Number(item.attempts) || 0) + 1;
-            if (isRetryableServerError(errMsg) && attempts < 12) {
-              retryPatches.set(opId, { attempts: attempts, nextRetryAt: Date.now() + computeBackoffMs(attempts), lastError: errMsg });
+            const isAuthErr = /STAFF_AUTH_REQUIRED|AUTH_REQUIRED|EXPIRED|INVALID_SESSION/i.test(errMsg);
+            if ((isRetryableServerError(errMsg) || isAuthErr) && attempts < 20) {
+              retryPatches.set(opId, { attempts: attempts, nextRetryAt: Date.now() + (isAuthErr ? 15000 : computeBackoffMs(attempts)), lastError: errMsg });
               return;
             }
             const failedList = readFailedOutbox();
@@ -415,7 +431,7 @@
     writeOutbox(q);
     _emitSyncStatusEvent();
     flushOutbox(true).then((res) => {
-      if (res && res.flushed > 0) _lastServerRev = '';
+      if (res && res.flushed > 0) { _lastServerRev = ''; notifyOtherTabs(''); }
       if (_syncCallbacks && _syncCallbacks.pullNow) _syncCallbacks.pullNow(!!(res && res.flushed > 0));
     }).catch(() => {});
   }
@@ -466,7 +482,7 @@
           return { ok: false, error: 'FORBIDDEN: Требуются права владельца или управляющего' };
         }
         if (role === 'admin') setSession({ adminToken: res.sessionToken, adminRole: srvRole, adminName: res.staffName || '' });
-        else setSession({ staffToken: res.sessionToken, staffName: res.staffName || (opts && opts.name) || '' });
+        else { setSession({ staffToken: res.sessionToken, staffName: res.staffName || (opts && opts.name) || '' }); setTimeout(() => { flushOutbox(true).catch(() => {}); }, 150); }
         if (_syncCallbacks && _syncCallbacks.pullNow) _syncCallbacks.pullNow(true);
       }
       return res || { ok: false, error: 'Пустой ответ сервера авторизации' };
@@ -576,7 +592,7 @@
       state.extensions = nextExt;
       changed = true;
     }
-    if (Array.isArray(data.tasks) && data.tasks.length) {
+    if (Array.isArray(data.tasks) && !data.requiresAuthForDetails) {
       const clean = data.tasks.filter((t) => t && t.title && !String(t.id || '').startsWith('__SYS'));
       if (clean.length) {
         const mapped = clean.map((t) => ({
@@ -834,7 +850,7 @@
       });
       changed = true;
     }
-    if (Array.isArray(data.ttk) && data.ttk.length) {
+    if (Array.isArray(data.ttk) && !data.requiresAuthForDetails) {
       state.ttk = data.ttk.map((k) => ({
         id: k.id || ('ttk_' + Math.random().toString(36).slice(2, 6)),
         name: k.name || '',
