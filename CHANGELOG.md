@@ -1,3 +1,66 @@
+## v99.13.0 (2026-12-04)
+- **Архивация Google Sheets (`archiveOldLogs_`):** исправлен двойной подсчёт `totalArchived`, добавлена архивация листов `Продажи`, `Транзакции` и `Аудит`, все переносимые строки защищены `safeRow_()`.
+- **Тихий мониторинг ошибок и здоровье системы:** кольцевой буфер `swallow_` (24ч, <=4 КБ в `CacheService`), `getSystemHealth_(ss)` (счётчик ошибок и строк по ключевым листам), ежедневный Telegram-дайджест ошибок `sendDailyErrorDigest_(ss)` (отправляется только при наличии сбоев) и панель здоровья системы в дашборде.
+- **Сжатие загружаемых фото:** добавлен `CoffeeCameraV94.compressDataUrl()` (1280px, JPEG 0.78) в дополнение к сжатию живой камеры.
+- **Прогноз остатков склада:** расчёт среднего дневного расхода за 14 дней и бейдж запаса `~N дн.` в таблице склада.
+- **Режим «одной руки» для бариста:** 5 быстрых 1-тап чипов проблем в модалке фиксации инцидента (`index.html` / `js/app-index.js`).
+- **Полная верификация кнопок и многоустройственной синхронизации:** добавлен набор `tests/v9913-full-verification.test.mjs` (аудит всех кнопок, вкладок, DOM ID, `gasPost`↔`doPost` паритета и 3-устройственный E2E-тест синхронизации).
+
+## v99.12.0 (2026-12-04)
+- **Этап 1 и 7 — Исправление смены PIN владельца (`changeAdminPin` + модалка)**:
+  - Удалён дубликат функции `changeAdminPin` и дублирующийся ключ экспорта в `js/cloud-sync.js`; исправлен вызов `gasPost('change_admin_pin', { oldPin, newPin })` с автоматическим обновлением `sessionToken`.
+  - В `js/app-dashboard.js` удалены `window.prompt()` и несуществующий вызов `toast(...)`; добавлена полноценная модалка принудительной смены временного PIN (без обхода отменой) и поле «Текущий PIN» в настройках владельца.
+- **Этап 2 — Защита от Formula Injection в `gas/Code.gs`**:
+  - Все ветки обновления строк через `setValues` в `saveGoodDeed_`, `saveServiceAudit_`, `saveAnnouncement_`, `saveTtk_` и `submitCash_` обёрнуты в `safeRow_()` с сохранением чисел, отрицательных сумм и ISO-дат.
+- **Этап 4 — Синхронизация OAuth-scope Google Drive**:
+  - В `gas/appsscript.json` обновлён scope `https://www.googleapis.com/auth/drive` в соответствии с требованиями `DriveApp.getFileById` / `makeCopy` / `getFoldersByName`.
+- **Этап 5 — Единый механизм локальных дат (без сдвига UTC в 00:00–02:59)**:
+  - Введён `formatLocalISO()` и устранены все вызовы `.toISOString().slice(0, 10)` в `js/app-dashboard.js`, `js/app-index.js`, `js/pos-csv-parser.js` и `js/cloud-sync.js`.
+- **Этап 6 — Актуализация `DATA_REV`**:
+  - Добавлен `bumpDataRev_()` в ветки обновления `saveGoodDeed_`, `saveServiceAudit_` и `saveAnnouncement_`.
+- **Этап 8 — Безопасное сохранение настроек (`save_all_settings`)**:
+  - Добавлены предварительная валидация всех элементов (`validateSettingItem_`) и `saveAllSettings_()` с откатом при сбое.
+- **Этап 9 — Защита медиа-превью (`js/app-index.js`)**:
+  - Добавлены `safeMediaUrl()` (whitelist схем `data:image/`, `data:video/`, `blob:`, `https://`) и экранирование `esc()` для `mediaObj.preview`.
+- **Этап 10 — Гигиена версий и статический анализ качества**:
+  - `config.js` и `config.example.js` включены в `scripts/stamp-version.mjs`; добавлены `.eslintrc.json` и zero-dependency линтер `scripts/lint-quality.mjs` (`no-redeclare`, `no-dupe-keys`, `no-prompt`) в `npm run test:full` и CI.
+
+## v99.11.0 (2026-12-04)
+- **Сводка за 30 секунд на телефоне и «Красные флаги» (по протоколу от 03.12.2026)**:
+  - Вверху вкладки **Обзор** (`js/app-dashboard.js`) добавлен мобильный блок **«⚡ Сводка за 7 дней»** с автоматическими «красными флагами» (опоздания, фото на переделку, открытые поломки, позиции склада ниже минимума, расхождения POS/Касса для владельца) и переходом по 1 клику в нужный раздел.
+  - Добавлена компактная карточка **«Команда за 7 дней»** с подсчётом сданных чек-листов, опозданий, проблем и автоматическим выделением **🏆 Лидера недели**.
+- **Ускорение редактирования чек-листов (снятие узкого места «15 задач за 15 минут»)**:
+  - В `gas/Code.gs` добавлен атомарный action **`save_tasks_batch`** (`saveTasksBatch_`), обновляющий/добавляющий/удаляющий до 200 задач блока за **1 вызов `setValues`** и **1 инкремент `DATA_REV`** (с защитой от формульных инъекций `safeRow_`).
+  - В `js/cloud-sync.js` добавлен `saveTasksBatch()` с защитой от гонок (`_activeMutations`) и офлайн-очередью; в дашборде (`openTasksModal`) добавлен **«⚡ Пакетный редактор»** для сохранения всех правок блока в 1 клик.
+  - В `saveTask_` исправлена запись `seedTasks` (заменён цикл `appendRow` на один пакетный `setValues`) и добавлена обёртка `safeRow_` при обновлении строк.
+- **Исправления безопасности и тестов**:
+  - Исправлен баг отзыва сессий в `getServerSession_` (`gas/Code.gs`): сессии с `epoch: 0` теперь корректно отзываются при увеличении `EPOCH_<name>`.
+  - Исправлен падающий тест `P2-2` в `tests/audit-spec-p2-p3.test.mjs` (сигнатура `saveServerSession_(sessionObj)`).
+  - Исправлен `scripts/stamp-version.mjs` для автоматического обновления `COFFEE_BUILD_DATE` в `version.js`.
+
+## v99.10.0 (2026-11-30)
+- **P0 — Безопасность аутентификации и первичной настройки**:
+  - Заменена функция `УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ` на `INITIAL_SETUP_WITH_RANDOM_PIN`: генерируется одноразовый 8-значный случайный PIN (через `Utilities.getUuid()` + SHA-256), выставляется флаг `ADMIN_PIN_CHANGE_REQUIRED='1'`, а дашборд при первом входе требует сменить PIN через новый action `change_admin_pin`. Упоминания дефолтного `1234` удалены из `gas/*.gs`, `DEPLOY_GAS.md` и `README.md`.
+  - Удалён fallback по сырым `pin`/`pinHash` в `requireAuth_` и `resolveVerifiedStaffSession_` — доступ к API разрешён исключительно по серверному `sessionToken`.
+  - Исправлен `recordFailedAttempt_`: теперь возвращается точное число оставшихся попыток (`Math.max(0, maxAtt - rl.state.count)`) вместо `undefined`.
+- **P1 — Надёжность, квоты GAS, Telegram, атомарность и строгий CSP**:
+  - `getDataRev_` читает `CacheService` первым (Properties только при промахе); `EPOCH_<name>` кэшируется на 300 с с мгновенной инвалидацией в `bumpSessionEpoch_`; клиентский polling адаптирован (`4000 / 5000 / 45000 мс`).
+  - Блокировка владельца ограничена 10 попытками и максимумом 15 мин (`[60, 300, 900]`) с подсказкой сброса через `resetRateLimits_()`.
+  - Для Telegram `initData` установлен лимит свежести `TG_LOGIN_MAX_AGE_SEC = 1800` (30 мин), ограничение до 5 одновременных сессий на `tgUserId` (вытеснение самой старой) и аудит входов.
+  - Устранена тихая потеря данных: `saveTask_` возвращает `PAYLOAD_TOO_LARGE` при превышении 48 КБ, `setJsonProp_` выбрасывает `PROPERTY_TOO_LARGE` при >78 КБ вместо `cur.shift()`, добавлен `setJsonPropCapped_` и атомарные версионированные чанки (`key__v<rev>__i`) с обратной совместимостью со старыми чанками.
+  - В `RUN_ONE_CLICK_SETUP` добавлена самопроверка прав Google Drive (create/getId/trash) с понятной подсказкой по scope `https://www.googleapis.com/auth/drive`.
+  - Клиентский `STORE_KEY` очищает `s.pin` сразу после постановки `save_staff_pins` в очередь, а при выходе бариста вызывается `scrubSensitiveState`.
+  - Внедрён строгий CSP без `'unsafe-inline'` в `script-src` и с `object-src 'none'`; все inline-скрипты и `onclick` вынесены в `js/app-index.js`, `js/app-dashboard.js`, `js/sw-register.js`, `js/dashboard-boot.js`, `js/owner-redirect.js`.
+  - Добавлен CI-guard на чистоту артефакта `dist/` (проверка отсутствия `gas/`, `tests/`, `.github/`, `scripts/`, `.md`, `.env*`, `.gs`).
+- **P2/P3 — Медиа, обработка ошибок, SW, версионирование, CI и доступность**:
+  - Лимит медиафайлов `MAX_MEDIA_BYTES = 8 * 1024 * 1024` считается по декодированному размеру base64.
+  - Все 140 пустых `catch (_) {}` в `gas/Code.gs` переведены на `swallow_(ctx, err)`, кэш-перехваты помечены `/* cache is best-effort */`.
+  - Service Worker (`sw.js`) переведён на stale-while-revalidate для JS/CSS, network-first 1500 мс для HTML, строгий `Promise.all` для критичных ассетов и единый `VERSION` → `CACHE_NAME`.
+  - Добавлены `scripts/stamp-version.mjs` (единый источник версии из `package.json`), `scripts/package-gas.mjs`, `.github/dependabot.yml`, покрытие тестов в CI, `HUMAN_CHECKLIST.md`, a11y (`aria-live="polite"`, `role="dialog"`, `aria-modal="true"`, клавиатурная навигация в `custom-select.js`).
+
+## v97.20.0 → v99.9.0
+- *Журнал изменений в этот период не велся отдельно в `CHANGELOG.md` (крупные вехи включали редизайн Unslop Editorial Design System, переработку офлайн-очереди и уведомлений Telegram, защиту от DoS на базе `CacheService` и фикс `stripDashboardFinancialsForManager_`).*
+
 ## v97.19.0 (2026-11-25)
 - **Умные уведомления Telegram без спама и утренних побудок в 05:47**:
   - Добавлены «Тихие часы» (по умолчанию `07:30 – 23:30`, настраиваются до минуты прямо в дашборде в разделе **Управление → Telegram-бот**).
@@ -6,70 +69,15 @@
 - **Устранена ложная просрочка сданных чек-листов**: проверка выполнения в `cronCheckDeadlinesAndDigest` и `checkAndNotifyChecklistWindows_` теперь сверяет и лист `Чек-листы`, и завершённые черновики (`completed: true`) без учёта регистра/пробелов, а также исправлен поиск ручных продлений дедлайнов в `DEADLINE_EXTENSIONS_JSON` (`YYYY-MM-DD:Блок`).
 
 ## v97.18.2 (2026-11-25)
-- **Защита от обхода rate-limit (критично)**: счётчик неудачных попыток входа в `handleAuthLogin_()` привязан строго к аккаунту (`admin` / `staff_<имя>`), а не к клиентскому `clientId` — подмена `clientId` больше не сбрасывает блокировку; добавлено сравнение хешей за постоянное время `timingSafeEqualStr_()`.
-- **Средний приоритет**: `ensureSheets_()` в `doPost` перенесён строго после авторизации (анонимные POST больше не создают нагрузку на таблицу); публичный `get_checklists` отдаёт только имена активных сотрудников; удалён устаревший GET-путь с приёмом токена в URL.
-- **Низкий приоритет и CI**: генерация временного PIN переведена с `Math.random()` на `Utilities.getUuid()` + `sha256Hex_()`, все 7 тестовых файлов переведены на прямой путь `gas/Code.gs` без зависимости от внешней папки, `sw.js` использует отказоустойчивый `Promise.allSettled`, синхронизированы `README.md`, `DEPLOY_GAS.md` и `.env.example`.
+- **Защита от обхода rate-limit (критично)**: счётчик неудачных попыток входа в `handleAuthLogin_()` привязан строго к аккаунту (`admin` / `staff_<имя>`), а не к клиентскому `clientId`.
+- **Средний приоритет**: `ensureSheets_()` в `doPost` перенесён строго после авторизации; публичный `get_checklists` отдаёт только имена активных сотрудников; удалён устаревший GET-путь с приёмом токена в URL.
+- **Низкий приоритет и CI**: генерация временного PIN переведена на `Utilities.getUuid()` + `sha256Hex_()`.
 
 ## v97.18.1 (2026-11-25)
-- **Авто-декодирование POS CSV (UTF-8 / Windows-1251)**: добавлены `decodeCsvBuffer()` и `readCsvFile()` в `js/pos-csv-parser.js` и подключены во все точки загрузки выписок кассы (`dashboard.html` и `index.html`) — русские выгрузки из Windows-касс в `Windows-1251` теперь читаются без искажения кириллицы.
-- **Content-Security-Policy (CSP)**: добавлен строгий `<meta http-equiv="Content-Security-Policy">` в `dashboard.html` и `index.html`, разрешающий только доверенные источники (`self`, `telegram.org`, Google Fonts, Google Apps Script и Google Drive медиа).
-- **Уборка заглушек и авто-подчистка `API_OPERATIONS`**: фиктивный `BKP-...` в `create_server_backup` заменён на реальное создание приватной копии таблицы на Google Drive (`createServerBackup_`), удалена неиспользуемая ветка `submit_writeoff`, а автоочистка `API_OPERATIONS` синхронизирована с окном поиска 1500 строк.
+- **Авто-декодирование POS CSV (UTF-8 / Windows-1251)**: добавлены `decodeCsvBuffer()` и `readCsvFile()` в `js/pos-csv-parser.js`.
+- **Content-Security-Policy (CSP)**: добавлен `<meta http-equiv="Content-Security-Policy">` в `dashboard.html` и `index.html`.
+- **Уборка заглушек и авто-подчистка `API_OPERATIONS`**: реальное создание приватной копии таблицы на Google Drive (`createServerBackup_`).
 
 ## v97.18.0 (2026-11-25)
-- **Полная адаптация Telegram Web App + ПК-веб**: нативная привязка `Telegram.WebApp` (`disableVerticalSwipes`, авто-синхронизация `setHeaderColor`/`setBackgroundColor`/`setBottomBarColor` со светлой и тёмной темами, `viewportStableHeight`, `safeAreaInset` + `contentSafeAreaInset`, нативная кнопка `BackButton` для закрытия модальных окон, `overscroll-behavior-y: none` без случайного сворачивания Mini App) и широкая Bento-сетка для ПК (`1360px` / `1420px`).
-- **Полная синхронизация ПК-веб ↔ Telegram Web App**: тихое автоматическое восстановление просроченной сессии сотрудника в Telegram Web App через подписанный `initData` HMAC без вылета в гостевой режим; добавлен сквозной E2E-тест #64 с настоящей HMAC-SHA256 подписью Telegram.
-
-## v97.17.0 (2026-11-25)
-- **Однократное разрешение камеры при входе в терминал**: `CoffeeCameraV94.prewarm({ keepAlive: true })` запрашивает доступ к камере один раз при входе в интерфейс и переводит поток в энергосберегающий standby (`track.enabled = false`) между шагами чек-листа — на всех следующих шагах (фото и 15-секундное видео) камера открывается мгновенно без повторных системных запросов разрешения (Android Telegram WebView / iOS Safari / PWA). Полное освобождение камеры выполняется при выходе из смены или закрытии вкладки.
-- **Единый Apple iPhone Liquid Glass во всей системе**: интерфейс живой камеры (`js/camera.js`), модальные окна (`.modal-card`), уведомления (`.toast`) и карточки приведены к единому матовому стеклу с монохромными SF-иконками, фирменным двойным затвором iPhone и тактильным откликом.
-
-## v97.16.2 (2026-11-25)
-- **Apple iPhone Liquid Glass — объёмная подсветка активных вкладок и иерархия акцентов**: активные вкладки навигации (`Обзор`, `Продажи`, `Финансы`, и т.д. в дашборде и нижняя панель терминала) и выбранный период излучают мягкое объёмное радиальное свечение на матовое стекло позади них (`--lg-dock-ambient-x` / `--lg-bnav-ambient-x`), плавно следующее за выбранной кнопкой; неактивные и второстепенные кнопки визуально приглушены, чтобы фокус оставался на главном действии.
-- **Видимая обработка проблемных операций (`getFailedOps`)**: в `dashboard.html` и `index.html` добавлен компактный баннер с кнопкой «Повторить», появляющийся только при отклонённых сервером операциях из очереди.
-- **Полный аудит кнопок**: проверены все 43 кнопки дашборда и 26 кнопок терминала — 0 пустых/непривязанных кнопок.
-
-## v97.16.1 (2026-11-25)
-- **P0-3 (Защита первичной настройки)**: `setup_initial_credentials` на чистой установке теперь требует одноразовый `INITIAL_SETUP_CODE` из `ScriptProperties` (удаляется сразу после использования), принимает только цифровой PIN (`4–12` цифр, без 64-hex хешей) и проверяет существование сотрудников в листе `Сотрудники`.
-- **P2 (Защита от формульных инъекций Google Sheets)**: хелперы `safeCell_()` / `safeRow_()` экранируют ведущие `=`, `+`, `-`, `@` апострофом `'` на всех путях `appendRow` и в `updateExpense_()`.
-- **P3 (Очистка одноразовых кодов сброса PIN)**: `consumeStaffResetCode_()` удаляет ключ `RESET_<имя>` из `ScriptProperties` после использования или истечения срока.
-
-## v97.16.0 (2026-11-25)
-- **P0-1 (Telegram HMAC Auth)**: `handleAuthLogin_` теперь требует криптографическую проверку `verifyTelegramInitDataHmac_` (окно 2 часа) и сверку `tgUserId` перед автологином; `bind_telegram_user` принимает `initData`/`tgInitData` и передаёт подпись из клиента.
-- **P0-2 (Zero Default PIN)**: убрано скрытое автосоздание PIN `1234` на непроинициализированных установках (сервер возвращает `SETUP_REQUIRED` до явного запуска `УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ()` или `setup_initial_credentials`).
-- **P1-1 (Green CI/CD)**: единый workflow `.github/workflows/ci-deploy.yml` (Node 20 + Node 22), все тесты читают `gas/Code.gs` напрямую, скан секретов без ложного срабатывания, деплой на GitHub Pages строго из чистой папки `dist/` (без `gas/`, `tests/`, `.github/`).
-- **P1-2..P1-10**: блокировка `LockService` вокруг `auth_login`, привязка rate-limit к `clientId`, единая ошибка входа без перебора сотрудников, запрет передачи 64-hex хеша как пароля, ограничение `batch_submit_cash` для роли `staff` (только сегодня/вчера и режим `sum`), привязка очереди outbox к владельцу (`ownerName`), UTF-8 байтовый контроль лимита 9 КБ в `setJsonProp_`, приватные фото Drive по умолчанию (`PRIVATE`), минимальный публичный `get_checklists` без утечки склада/планов/графика и без `ensureSheets_`.
-- **P2/P3**: экранирование кавычек в `escapeTgHtml_` + `safeTgHref_`, узкий Drive scope (`drive.file`), совместимость теста камеры с Node 22, `apple-touch-icon`, 4-секундный таймаут и корректный офлайн-фолбэк `dashboard.html` в `sw.js`, валидация `updateExpense_`.
-
-## v97.15.6 (2026-11-24)
-- Кросс-ОС синхронизация (Windows, macOS, Android, iOS, Telegram WebView): `fetchWithTimeout` (`AbortController`), `Telegram.WebApp.onEvent('activated')`, `BroadcastChannel` + `storage` для вкладок, `serverDate` для `deadlineExtensions`.
-
-## v97.15.5 (2026-11-24)
-- Единый дизайн Apple Liquid Retina, закреплённый док `.dash-sticky-dock` (`#admin-nav` + `#date-filter-bar`, `overflow-x: clip`), прямой ручной ввод времени `ЧЧ:ММ` с клавиатуры.
-
-## v97.15.4 (2026-11-23)
-- Исправлен офлайн-кэш Service Worker (`ignoreSearch: true`, разделение фолбэков HTML и JS/CSS).
-- Устранены коллизии DOM ID в модалках `dashboard.html` и убран остаток `s.pin` в модалке сотрудника.
-- Офлайн-очередь `outbox` переведена на `IndexedDB` с защитой финансовых операций и очередью проблемных записей; добавлен типизированный `dispatchOperation()`.
-- В `Code.gs` добавлена защита от лимита 9 КБ `PropertiesService` и отключены защищённые `GET`-запросы (`admin`, `dashboard`, `report`).
-- Подключён `css/m3-soft.css` с адаптивностью для экранов `<= 380px`, сенсорных кнопок `>= 44px` и скелетон-анимацией; `owner.html` переведён в лёгкий редирект на `dashboard.html`.
-- Добавлен GitHub Actions CI/CD workflow (`.github/workflows/ci-deploy.yml`).
-
-# Changelog
-
-## [v97.0.0] — 2026-11-20
-### Исправлено (Критично)
-- **Backend (`Code.gs`)**: удалён жёстко зашитый `TARGET_SPREADSHEET_ID` (теперь берётся из `getActiveSpreadsheet()` или `ScriptProperties.SPREADSHEET_ID`) и плейсхолдер `[suspicious link removed]`.
-- **Backend (`Code.gs`)**: исправлен `ReferenceError: shS` в `getStaffList_`, implicit global `ss` в `doGet`, дубликаты обработчиков `upload_photo` и `change_staff_pin` в `doPost`, лишний 5-й аргумент в `idempotentJsonOut_`.
-- **Backend (`Code.gs`)**: исправлен Telegram auto-login (`findStaffByTelegramId_` теперь корректно читает и строковый, и объектный формат `{ tgId, staffName }` в `COFFEE_TG_USER_BINDINGS_JSON`), `saveStaff_` теперь сохраняет 7-й столбец `tgId` и вызывает `bumpDataRev_()`.
-- **Backend (`Code.gs`)**: исправлен неверный индекс столбца бариста в `sendDailyDigestNow_` (`rows[i][6]` вместо `rows[i][5]`), исправлен баг публичного доступа Drive в `applySecureDriveFileSharingV82_`, исправлено двойное экранирование HTML в `testTelegramAlertV93_`.
-- **Backend (`Code.gs`)**: исправлен рассинхрон журнала аудита (`getAdmin_` теперь читает лист `Журнал`, куда пишет `appendAudit_`, с fallback на `Аудит`).
-- **Frontend (`js/pos-csv-parser.js`)**: восстановлены 4 повреждённых регулярных выражения разбора дат и имён файлов POS CSV.
-- **Frontend (`index.html`)**: удалён зашитый plaintext PIN `'1234'` из клиентского состояния.
-
-### Добавлено и улучшено
-- **Безопасность**: персистентный rate-limiter на `PropertiesService` с эскалацией блокировки (1 / 5 / 15 / 60 мин) и Telegram-алертом без сброса активной сессии владельца; автообновление устаревших SHA-256 PIN-хешей до `v2$` с солью; `cleanupSessions_()` для очистки истёкших сессий; централизованный `logError_` в лист `Errors` с маскированием токенов.
-- **Синхронизация**: антигоночный счётчик `_localMutationSeq`, экспоненциальная задержка (`computeBackoffMs`) в офлайн-очереди `outbox`, обработка `SERVER_BUSY` при таймауте `LockService`, обновление состояния при `pageshow` (iOS Safari bfcache), `bumpDataRev_()` на всех мутациях.
-- **Камера (`js/camera.js`)**: объединён единый модуль (удалён дубликат `camera-v92.js`), добавлен выбор из нескольких камер для Windows/macOS, освобождение/восстановление потока при `visibilitychange`, мультисъёмка фото + видео до 15 сек без галереи.
-- **UI/UX**: общий `css/m3-soft.css` с `safe-area-inset-*`, 1-tap radio cards, панелью скрытия клавиатуры «Готово ⌄», компонентом Google Pixel Material 3 Time Picker (`js/time-picker.js`), сохранением фокуса поиска на вкладке «Продажи» в `owner.html`, PWA-манифестом и иконками.
-- **Склад**: автозаполнение 24 базовых позиций, действие `delete_inventory`, Telegram-уведомление о низких остатках.
-- **Тестирование и CI/CD**: набор автотестов Node.js (`tests/*.test.mjs`), встроенные самотесты `runSelfTests()` в `Code.gs`, workflow `.github/workflows/ci.yml`.
+- **Zero Default PIN**: убрано скрытое автосоздание дефолтного PIN на непроинициализированных установках.
+- **Green CI/CD**: единый workflow `.github/workflows/ci-deploy.yml` (Node 20 + Node 22) с деплоем на GitHub Pages из чистой папки `dist/`.

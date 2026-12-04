@@ -13,7 +13,11 @@ const jsFiles = [
   'js/cloud-sync.js',
   'js/pos-csv-parser.js',
   'js/time-picker.js',
-  'js/custom-select.js'
+  'js/custom-select.js',
+  'js/dashboard-boot.js',
+  'js/sw-register.js',
+  'js/app-dashboard.js',
+  'js/app-index.js'
 ];
 
 for (const rel of jsFiles) {
@@ -25,8 +29,8 @@ for (const rel of jsFiles) {
 for (const htmlRel of ['index.html', 'dashboard.html', 'owner.html']) {
   const html = fs.readFileSync(path.join(root, htmlRel), 'utf8');
   const blocks = [...html.matchAll(/<script(?![^>]*\bsrc=)[^>]*>([\s\S]*?)<\/script>/gi)];
-  if (!blocks.length) {
-    throw new Error(`No inline <script> blocks found in ${htmlRel}`);
+  if ((htmlRel === 'index.html' || htmlRel === 'dashboard.html') && blocks.length > 0) {
+    throw new Error(`P1-8 CSP violation: found ${blocks.length} inline <script> block(s) in ${htmlRel}`);
   }
   blocks.forEach((m, idx) => {
     new vm.Script(m[1], { filename: `${htmlRel}#inline-${idx}` });

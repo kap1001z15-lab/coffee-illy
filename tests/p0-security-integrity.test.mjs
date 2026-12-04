@@ -145,10 +145,10 @@ test('P0.4 Code.gs contains no hardcoded spreadsheet ID and throws SETUP_REQUIRE
 
 test('P0.2 Server-verified PIN change rejects wrong oldPin, updates hash, revokes old session, and enforces new PIN', { skip: !hasGas }, () => {
   const { sandbox, mockSs } = createGasSandbox({ boundSpreadsheet: true });
-  sandbox.УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ('TEST_SHEET_ID');
-  sandbox.saveStaff_(mockSs, { name: 'Соня', role: 'Бариста', pin: '1234', active: 'да' });
+  sandbox.INITIAL_SETUP_WITH_RANDOM_PIN('TEST_SHEET_ID');
+  sandbox.saveStaff_(mockSs, { name: 'Соня', role: 'Бариста', pin: '4829', active: 'да' });
 
-  const login1 = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'staff', name: 'Соня', pin: '1234' }) } }).getContent());
+  const login1 = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'staff', name: 'Соня', pin: '4829' }) } }).getContent());
   assert.equal(login1.ok, true);
   assert.ok(login1.sessionToken);
 
@@ -157,7 +157,7 @@ test('P0.2 Server-verified PIN change rejects wrong oldPin, updates hash, revoke
   assert.equal(badChg.ok, false);
 
   // Valid oldPin must succeed and bump session epoch
-  const okChg = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'change_staff_pin', staffName: 'Соня', oldPin: '1234', newPin: '4829' }) } }).getContent());
+  const okChg = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'change_staff_pin', staffName: 'Соня', oldPin: '4829', newPin: '7391' }) } }).getContent());
   assert.equal(okChg.ok, true);
   assert.equal(okChg.pinChanged, true);
 
@@ -166,9 +166,9 @@ test('P0.2 Server-verified PIN change rejects wrong oldPin, updates hash, revoke
   assert.equal(oldSessCheck, null, 'Old session token must be invalidated after PIN change');
 
   // Old PIN must fail, new PIN must succeed
-  const loginOld = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'staff', name: 'Соня', pin: '1234' }) } }).getContent());
+  const loginOld = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'staff', name: 'Соня', pin: '4829' }) } }).getContent());
   assert.equal(loginOld.ok, false);
-  const loginNew = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'staff', name: 'Соня', pin: '4829' }) } }).getContent());
+  const loginNew = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'staff', name: 'Соня', pin: '7391' }) } }).getContent());
   assert.equal(loginNew.ok, true);
 
   // auth_logout must revoke the new session
@@ -179,9 +179,10 @@ test('P0.2 Server-verified PIN change rejects wrong oldPin, updates hash, revoke
 
 test('P0.5 POS CSV re-import is idempotent for warehouse deduction and uses composite transaction dedup key across dates', { skip: !hasGas }, async () => {
   const { sandbox, mockSs, sheets } = createGasSandbox({ boundSpreadsheet: true });
-  sandbox.УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ('TEST_SHEET_ID');
-  const login = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: '1234' }) } }).getContent());
-  const tok = login.sessionToken;
+  const sr = sandbox.INITIAL_SETUP_WITH_RANDOM_PIN('TEST_SHEET_ID');
+  const l0 = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: sr.initialAdminPin }) } }).getContent());
+  const ch = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'change_admin_pin', sessionToken: l0.sessionToken, oldPin: sr.initialAdminPin, newPin: '849271' }) } }).getContent());
+  const tok = ch.sessionToken;
 
   const beans0 = sandbox.getSeededInventory_(mockSs).find((x) => x.id === 'inv_beans_illy').stock;
   const csvMod = await import(csvPath);
@@ -222,7 +223,7 @@ test('P0.5 POS CSV re-import is idempotent for warehouse deduction and uses comp
 
 test('P0.1/P0.4/P1.4/P1.5/Sec6/Sec7 Audit Hardening: strict admin/staff session isolation, submit_checklist contract, honest finance label, single SW registration', () => {
   const cs = fs.readFileSync(path.join(root, 'js/cloud-sync.js'), 'utf8');
-  const dash = fs.readFileSync(path.join(root, 'dashboard.html'), 'utf8');
+  const dash = (fs.readFileSync(path.join(root, 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   const gasPath = fs.existsSync(path.join(root, 'gas/Code.gs'))
     ? path.join(root, 'gas/Code.gs')
     : path.join(root, 'gas', 'Code.gs');
@@ -259,10 +260,10 @@ test('P0.1/P0.4/P1.4/P1.5/Sec6/Sec7 Audit Hardening: strict admin/staff session 
   assert.ok(!cs.includes("navigator.serviceWorker.register('./sw.js')"), 'cloud-sync.js must not duplicate SW registration');
 });
 
-test('P0-1, P1-5, P1-10 Audit v99.7.0: Telegram auto-login requires HMAC, staff batch_submit_cash restricted, public get_checklists minimal', { skip: !hasGas }, () => {
+test('P0-1, P1-5, P1-10 Audit v99.9.0: Telegram auto-login requires HMAC, staff batch_submit_cash restricted, public get_checklists minimal', { skip: !hasGas }, () => {
   const { sandbox } = createGasSandbox();
-  sandbox.УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ('SEC_TEST_SHEET');
-  sandbox.saveStaff_(sandbox.getTargetSpreadsheet_(), { name: 'Соня', role: 'Бариста', pin: '1234', active: 'да', tgId: 'TG-99887766' });
+  sandbox.INITIAL_SETUP_WITH_RANDOM_PIN('SEC_TEST_SHEET');
+  sandbox.saveStaff_(sandbox.getTargetSpreadsheet_(), { name: 'Соня', role: 'Бариста', pin: '4829', active: 'да', tgId: 'TG-99887766' });
 
   // P0-1: Forged Telegram auto-login without valid HMAC initData MUST fail
   const forgedTg = JSON.parse(sandbox.doPost({
@@ -273,7 +274,7 @@ test('P0-1, P1-5, P1-10 Audit v99.7.0: Telegram auto-login requires HMAC, staff 
 
   // P1-5: Staff cannot use replace mode or historical dates in batch_submit_cash
   const staffLogin = JSON.parse(sandbox.doPost({
-    postData: { contents: JSON.stringify({ action: 'auth_login', role: 'staff', staffName: 'Соня', pin: '1234' }) }
+    postData: { contents: JSON.stringify({ action: 'auth_login', role: 'staff', staffName: 'Соня', pin: '4829' }) }
   }).getContent());
   assert.equal(staffLogin.ok, true);
   const badReplace = JSON.parse(sandbox.doPost({
@@ -295,7 +296,7 @@ test('P0-1, P1-5, P1-10 Audit v99.7.0: Telegram auto-login requires HMAC, staff 
   assert.equal(pub.shiftRoster, undefined, 'Public get_checklists must not expose shiftRoster');
 });
 
-test('P0-3, P2, P3 Audit v99.7.0: setup_initial_credentials requires INITIAL_SETUP_CODE, formula injection neutralized, RESET_ property deleted on use', { skip: !hasGas }, () => {
+test('P0-3, P2, P3 Audit v99.9.0: setup_initial_credentials requires INITIAL_SETUP_CODE, formula injection neutralized, RESET_ property deleted on use', { skip: !hasGas }, () => {
   const { sandbox } = createGasSandbox();
   const props = sandbox.PropertiesService.getScriptProperties();
   props.setProperty('TARGET_SPREADSHEET_ID', 'SEC_TEST_P03');
@@ -304,7 +305,7 @@ test('P0-3, P2, P3 Audit v99.7.0: setup_initial_credentials requires INITIAL_SET
 
   // P0-3: Public setup_initial_credentials without INITIAL_SETUP_CODE MUST be blocked
   const hijack = JSON.parse(sandbox.doPost({
-    postData: { contents: JSON.stringify({ action: 'setup_initial_credentials', newAdminPin: '9999' }) }
+    postData: { contents: JSON.stringify({ action: 'setup_initial_credentials', newAdminPin: '849271' }) }
   }).getContent());
   assert.equal(hijack.ok, false);
   assert.match(String(hijack.error || ''), /SETUP_CODE_REQUIRED/i);
@@ -319,7 +320,7 @@ test('P0-3, P2, P3 Audit v99.7.0: setup_initial_credentials requires INITIAL_SET
 
   // Valid numeric PIN + valid INITIAL_SETUP_CODE succeeds and deletes INITIAL_SETUP_CODE
   const okSetup = JSON.parse(sandbox.doPost({
-    postData: { contents: JSON.stringify({ action: 'setup_initial_credentials', setupCode: 'ONE_TIME_8842', newAdminPin: '4829' }) }
+    postData: { contents: JSON.stringify({ action: 'setup_initial_credentials', setupCode: 'ONE_TIME_8842', newAdminPin: '849271' }) }
   }).getContent());
   assert.equal(okSetup.ok, true);
   assert.equal(props.getProperty('INITIAL_SETUP_CODE'), null, 'One-time setup code must be deleted after use');
@@ -339,7 +340,7 @@ test('P0-3, P2, P3 Audit v99.7.0: setup_initial_credentials requires INITIAL_SET
   assert.equal(props.getProperty('RESET_Соня'), null, 'RESET_ property must be deleted after consumption');
 });
 
-test('v99.7.0 Hardening: CSP meta present in HTML clients, no fake BKP- backup stub in Code.gs', () => {
+test('v99.9.0 Hardening: CSP meta present in HTML clients, no fake BKP- backup stub in Code.gs', () => {
   const dash = fs.readFileSync(path.resolve(__dirname, '../dashboard.html'), 'utf8');
   const idx = fs.readFileSync(path.resolve(__dirname, '../index.html'), 'utf8');
   const gasCode = fs.readFileSync(path.resolve(__dirname, '../gas/Code.gs'), 'utf8');
@@ -349,12 +350,12 @@ test('v99.7.0 Hardening: CSP meta present in HTML clients, no fake BKP- backup s
   assert.ok(gasCode.includes('function createServerBackup_('));
 });
 
-test('v99.7.0 Audit: Brute-force rate limit holds even when attacker rotates clientId, and doGet rejects URL tokens', { skip: !hasGas }, () => {
+test('v99.9.0 Audit: Brute-force rate limit holds even when attacker rotates clientId, and doGet rejects URL tokens', { skip: !hasGas }, () => {
   const { sandbox } = createGasSandbox();
-  sandbox.УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ('BF_TEST_SHEET');
+  sandbox.INITIAL_SETUP_WITH_RANDOM_PIN('BF_TEST_SHEET');
 
   let lastRes = null;
-  for (let i = 0; i < 6; i++) {
+  for (let i = 0; i < 11; i++) {
     lastRes = JSON.parse(sandbox.doPost({
       postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: '9999', clientId: 'spoof_' + i }) }
     }).getContent());

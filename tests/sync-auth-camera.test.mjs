@@ -398,7 +398,7 @@ test('Apple Liquid Retina TimePicker parses & formats manual keyboard inputs (21
 });
 
 test('Dashboard pins BOTH #admin-nav and #date-filter-bar in .dash-sticky-dock and uses overflow-x: clip', () => {
-  const dashHtml = fs.readFileSync(path.join(ROOT, 'dashboard.html'), 'utf8');
+  const dashHtml = (fs.readFileSync(path.join(ROOT, 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   assert.match(dashHtml, /id="dash-sticky-dock"/);
   assert.match(dashHtml, /body\s*\{\s*overflow-x:\s*clip;/);
   assert.ok(!dashHtml.includes('readonly data-time-picker="1"'), 'Time inputs must allow direct keyboard typing');
@@ -440,7 +440,7 @@ test('Camera keepAlive prewarm requests OS permission ONCE and reuses standby st
   assert.equal(stopped, true, 'Explicit stopStream() on logout releases hardware cleanly');
 });
 
-test('v99.7.0 Online/Offline Green-Yellow Pill, Unsynced Files Counter & Offline Photo->Checklist URL Chaining', async () => {
+test('v99.8.0 Online/Offline Green-Yellow Pill, Unsynced Files Counter & Offline Photo->Checklist URL Chaining', async () => {
   const prevNav = globalThis.navigator;
   const prevFetch = globalThis.fetch;
   const prevLS = globalThis.localStorage;
@@ -509,8 +509,8 @@ test('v99.7.0 Online/Offline Green-Yellow Pill, Unsynced Files Counter & Offline
 
     // 3. Verify Green/Yellow pill CSS & UI wiring in both clients
     const css = fs.readFileSync(path.join(process.cwd(), 'css/m3-soft.css'), 'utf8');
-    const idxHtml = fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8');
-    const dashHtml = fs.readFileSync(path.join(process.cwd(), 'dashboard.html'), 'utf8');
+    const idxHtml = (fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-index.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8'));
+    const dashHtml = (fs.readFileSync(path.join(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
     assert.match(css, /\.live-pill\.is-online/);
     assert.match(css, /\.live-pill\.is-offline/);
     assert.match(idxHtml, /id="hdr-sync-pill"/);
@@ -525,7 +525,7 @@ test('v99.7.0 Online/Offline Green-Yellow Pill, Unsynced Files Counter & Offline
   }
 });
 
-test('v99.7.0 Fast Sync: coalesces duplicate drafts, isolates foreign staff outbox items, and runs parallel photo uploads', async () => {
+test('v99.8.0 Fast Sync: coalesces duplicate drafts, isolates foreign staff outbox items, and runs parallel photo uploads', async () => {
   const prevNav = globalThis.navigator;
   const prevFetch = globalThis.fetch;
   const prevLS = globalThis.localStorage;

@@ -114,9 +114,10 @@ function createGasEnv() {
 
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(gasCodePath, 'utf8'), sandbox, { filename: 'Code.gs' });
-  sandbox.УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ();
-  const login = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: '1234' }) } }).getContent());
-  const token = login.sessionToken;
+  const _sr = sandbox.INITIAL_SETUP_WITH_RANDOM_PIN();
+  const _l0 = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: _sr.initialAdminPin }) } }).getContent());
+  const _ch = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'change_admin_pin', sessionToken: _l0.sessionToken, oldPin: _sr.initialAdminPin, newPin: '849271' }) } }).getContent());
+  const token = _ch.sessionToken;
   // Seed 4 tasks (3 in Открытие, 1 in Закрытие) via save_task
   [
     { id: 'o01', block: 'Открытие', title: 'Фото-селфи', instruction: 'Сделать фото', photo: 'да' },
@@ -195,7 +196,7 @@ test('GAS save_task update bumps DATA_REV immediately so barista terminals recei
 });
 
 test('Dashboard UI: Sales & Finances have per-column sorting on every table and Checklists have full controls + task reordering', () => {
-  const dash = fs.readFileSync(path.join(rootDir, 'dashboard.html'), 'utf8');
+  const dash = (fs.readFileSync(path.join(rootDir, 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   const cs = fs.readFileSync(path.join(rootDir, 'js/cloud-sync.js'), 'utf8');
 
   // Sales Top Products: all 6 columns sortable

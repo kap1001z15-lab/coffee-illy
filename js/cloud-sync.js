@@ -25,9 +25,19 @@
     return _localMutationSeq;
   }
 
-  function localISO() {
-    const d = new Date();
+  function formatLocalISO(dt) {
+    const d = (dt && typeof dt.getTime === 'function' && !isNaN(dt.getTime())) ? dt : new Date();
+    try {
+      const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Chisinau', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d);
+      const y = parts.find((p) => p.type === 'year')?.value;
+      const m = parts.find((p) => p.type === 'month')?.value;
+      const day = parts.find((p) => p.type === 'day')?.value;
+      if (y && m && day) return `${y}-${m}-${day}`;
+    } catch (_) {}
     return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+  }
+  function localISO(dt) {
+    return formatLocalISO(dt != null ? dt : new Date());
   }
   function localHHMM() {
     const d = new Date();
@@ -191,7 +201,7 @@
     admin: 1, dashboard: 1, report: 1,
     save_staff: 1, delete_staff: 1, save_staff_pins: 1, save_payroll_rate: 1,
     save_checklist_blocks: 1, add_checklist_block: 1, delete_checklist_block: 1,
-    save_task: 1, delete_task: 1, reorder_tasks: 1, reorder_task: 1,
+    save_task: 1, save_tasks_batch: 1, delete_task: 1, reorder_tasks: 1, reorder_task: 1,
     extend_deadline: 1, clear_deadline_extension: 1, review_checklist_photo: 1,
     save_daily_plans: 1, save_shift_roster: 1, save_ttk: 1, delete_ttk: 1,
     save_all_settings: 1, save_setting: 1, save_shops: 1,
@@ -489,6 +499,49 @@
     } catch (e) {
       return { ok: false, offline: true, error: String(e && e.message || e) };
     }
+  }
+
+  async function changeAdminPin(oldPin, newPin) {
+    // Support both (oldPin, newPin) via change_admin_pin and legacy 1-arg (newPin) fallback
+    if (newPin === undefined) {
+      const clean = String(oldPin || '').trim();
+      if (!/^\d{6,12}$/.test(clean) || /^(\d)\1{5,}$/.test(clean)) {
+        return { ok: false, error: 'PIN владельца должен содержать от 6 до 12 цифр и не состоять из одинаковых цифр' };
+      }
+      return gasPost('save_setting', { id: 'ADMIN_PIN', value: clean });
+    }
+    const cleanOld = String(oldPin || '').trim();
+    const cleanNew = String(newPin || '').trim();
+    if (!cleanOld) return { ok: false, error: 'Укажите текущий PIN владельца' };
+    if (!/^\d{6,12}$/.test(cleanNew) || /^(\d)\1{5,}$/.test(cleanNew)) {
+      return { ok: false, error: 'Новый PIN владельца должен содержать от 6 до 12 цифр и не состоять из одинаковых цифр' };
+    }
+    const res = await gasPost('change_admin_pin', { oldPin: cleanOld, newPin: cleanNew });
+    if (res && res.ok && res.sessionToken) {
+      setSession({ adminToken: res.sessionToken, adminRole: 'admin', adminName: res.staffName || 'Администратор' });
+    }
+    return res;
+  }
+
+
+  const SENSITIVE_STATE_KEYS = ['salesLog', 'cash', 'expenses', 'payroll', 'payrollRates', 'payrollPayouts', 'cashMeta'];
+  function scrubSensitiveState(st) {
+    if (!st || typeof st !== 'object') return st;
+    const out = Object.assign({}, st);
+    SENSITIVE_STATE_KEYS.forEach((k) => {
+      if (Array.isArray(out[k])) out[k] = [];
+      else if (out[k] && typeof out[k] === 'object') out[k] = {};
+    });
+    if (Array.isArray(out.staff)) {
+      out.staff = out.staff.map((x) => {
+        if (!x || typeof x !== 'object') return x;
+        const copy = Object.assign({}, x);
+        delete copy.pin;
+        delete copy.tgId;
+        return copy;
+      });
+    }
+    return out;
   }
 
   async function authLogout(role) {
@@ -810,6 +863,10 @@
       state.lastBackup = data.lastBackup;
       changed = true;
     }
+    if (data.systemHealth !== undefined) {
+      state.systemHealth = data.systemHealth;
+      changed = true;
+    }
     if (data.sessionRole) {
       state.sessionRole = String(data.sessionRole);
       if (data.sessionName) state.sessionName = String(data.sessionName);
@@ -969,8 +1026,8 @@
         category: x.category || 'Бар',
         openedAtMs: Number(x.openedAtMs || 0),
         expiresAtMs: Number(x.expiresAtMs || 0),
-        date: String(x.date || (x.openedAtMs ? new Date(Number(x.openedAtMs)).toISOString().slice(0, 10) : '')).slice(0, 10),
-        expiresDate: String(x.expiresDate || (x.expiresAtMs ? new Date(Number(x.expiresAtMs)).toISOString().slice(0, 10) : '')).slice(0, 10),
+        date: String(x.date || (x.openedAtMs ? formatLocalISO(new Date(Number(x.openedAtMs))) : '')).slice(0, 10),
+        expiresDate: String(x.expiresDate || (x.expiresAtMs ? formatLocalISO(new Date(Number(x.expiresAtMs))) : '')).slice(0, 10),
         status: x.status || 'active',
         who: x.who || x.openedBy || ''
       }));
@@ -1090,7 +1147,17 @@
       const s = (st.staff || []).find((x) => x.name === nm);
       if (s) {
         enqueueOp('save_staff', { id: s.id, name: s.name, role: s.role, shop: s.shop || st.location || 'ILLY', active: s.active === false ? 'нет' : 'да', tgId: s.tgId || '' });
-        if (s.pin) enqueueOp('save_staff_pins', { pins: [{ name: s.name, pin: s.pin }] });
+        if (s.pin) {
+      enqueueOp('save_staff_pins', { pins: [{ name: s.name, pin: s.pin }] });
+      s.pin = '';
+      try {
+        const curSt = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+        if (curSt && Array.isArray(curSt.staff)) {
+          curSt.staff.forEach((x) => { if (x && x.pin) x.pin = ''; });
+          localStorage.setItem(STORE_KEY, JSON.stringify(curSt));
+        }
+      } catch (_) {}
+    }
       }
     } else if (desc.indexOf('Обновлена ТТК') === 0) {
       const nm = desc.replace('Обновлена ТТК ', '').trim();
@@ -1627,11 +1694,6 @@
     enqueueOp('extend_deadline', p);
     return { ok: true, queued: true };
   }
-  async function changeAdminPin(newPin) {
-    const clean = String(newPin || '').trim();
-    if (!/^\d{4,12}$/.test(clean)) return { ok: false, error: 'PIN должен содержать от 4 до 12 цифр' };
-    return gasPost('save_setting', { id: 'ADMIN_PIN', value: clean });
-  }
   async function grantPhotoReaderAccess() {
     return gasPost('grant_photo_reader_access', {});
   }
@@ -1644,6 +1706,32 @@
       if (res && res.error && /AUTH_REQUIRED|FORBIDDEN/i.test(String(res.error))) return res;
     } catch (_) {}
     enqueueOp('reorder_tasks', payload);
+    return { ok: true, queued: true };
+  }
+  async function saveTasksBatch(block, tasks, deleteIds) {
+    const blk = String(block || '').trim();
+    if (!blk) return { ok: false, error: 'INVALID_BATCH_PAYLOAD' };
+    const payload = {
+      block: blk,
+      tasks: Array.isArray(tasks) ? tasks : [],
+      deleteIds: Array.isArray(deleteIds) ? deleteIds.map(String) : []
+    };
+    markLocalMutation();
+    _activeMutations++;
+    try {
+      const res = await gasPost('save_tasks_batch', payload);
+      if (res && res.ok) {
+        markLocalMutation();
+        if (res.rev != null) _lastServerRev = String(res.rev);
+        else _lastServerRev = '';
+        notifyOtherTabs(res.rev || '');
+        return res;
+      }
+      if (res && res.ok === false) return res;
+    } catch (_) {} finally {
+      _activeMutations = Math.max(0, _activeMutations - 1);
+    }
+    enqueueOp('save_tasks_batch', payload);
     return { ok: true, queued: true };
   }
   async function saveDailyPlans(plansObj, rosterObj) {
@@ -1733,9 +1821,12 @@
 
   const API_OBJ = {
     localISO: localISO,
+    formatLocalISO: formatLocalISO,
     localHHMM: localHHMM,
     authLogin: authLogin,
-    authLogout: authLogout,
+    changeAdminPin: changeAdminPin,
+    scrubSensitiveState,
+    authLogout,
     changeStaffPin: changeStaffPin,
     resolveTokenForAction: resolveTokenForAction,
     enqueueOp: enqueueOp,
@@ -1763,7 +1854,8 @@
         'extensions.open': 'extend_deadline',
         'extensions.clear': 'clear_deadline_extension',
         'announcement.create': 'save_announcement',
-        'tasks.reorder': 'reorder_tasks'
+        'tasks.reorder': 'reorder_tasks',
+        'tasks.batchSave': 'save_tasks_batch'
       };
       const act = TYPE_TO_ACTION[op && op.type];
       if (!act) return { ok: false, error: 'UNKNOWN_OPERATION_TYPE: ' + String(op && op.type) };
@@ -1842,13 +1934,13 @@
     sendTelegramAlert: sendTelegramAlert,
     saveDailyPlans: saveDailyPlans,
     reorderTasks: reorderTasks,
+    saveTasksBatch: saveTasksBatch,
     saveStaff: saveStaff,
     deleteStaff: deleteStaff,
     deleteTtk: deleteTtk,
     saveChecklistBlocks: saveChecklistBlocks,
     extendDeadline: extendDeadline,
     grantPhotoReaderAccess: grantPhotoReaderAccess,
-    changeAdminPin: changeAdminPin,
     setupTriggers: setupTriggers,
     runChecklistNotificationsNow: runChecklistNotificationsNow,
     sendDailyDigest: sendDailyDigest,

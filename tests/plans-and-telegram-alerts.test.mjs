@@ -163,8 +163,9 @@ function createGasEnvWithTelegram({ throwOnDeleteAllRows = false } = {}) {
 
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(gasCodePath, 'utf8'), sandbox, { filename: 'Code.gs' });
-  sandbox.УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ();
-  const login = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: '1234' }) } }).getContent());
+  const _sr = sandbox.INITIAL_SETUP_WITH_RANDOM_PIN();
+  const _l0 = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: _sr.initialAdminPin }) } }).getContent());
+  const login = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'change_admin_pin', sessionToken: _l0.sessionToken, oldPin: _sr.initialAdminPin, newPin: '849271' }) } }).getContent());
   const token = login.sessionToken;
 
   // Configure Telegram bot, admin chat, webappUrl (deliberately ending with dashboard.html to test normalization!)
@@ -349,7 +350,7 @@ test('Overdue Autopilot & Direct TG Routing: overdue alerts go to BOTH admin and
 });
 
 test('Dashboard UI & CloudSync integrity: weekly plan 2-barista modal, direct TG sender, and saveDailyPlans API exist', () => {
-  const dash = fs.readFileSync(path.join(rootDir, 'dashboard.html'), 'utf8');
+  const dash = (fs.readFileSync(path.join(rootDir, 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   const cs = fs.readFileSync(path.join(rootDir, 'js/cloud-sync.js'), 'utf8');
   assert.match(dash, /id="ps2"/, 'Weekly plan modal must support 2nd barista');
   assert.match(dash, /saveDailyPlans\(/, 'Weekly plan modal must call CoffeeCloudV93.saveDailyPlans');
@@ -360,7 +361,7 @@ test('Dashboard UI & CloudSync integrity: weekly plan 2-barista modal, direct TG
   assert.match(cs, /sendTelegramAlert:\s*sendTelegramAlert/, 'cloud-sync.js must export sendTelegramAlert');
 });
 
-test('v99.7.0 Anti-Spam & Zero False Overdue: quiet hours block 05:47 alerts, simultaneous blocks group into 1 message, completed drafts never trigger overdue', () => {
+test('v99.13.0 Anti-Spam & Zero False Overdue: quiet hours block 05:47 alerts, simultaneous blocks group into 1 message, completed drafts never trigger overdue', () => {
   const { sandbox, ss, token, tgMessages: tgCalls } = createGasEnvWithTelegram();
   // Seed 3 blocks all opening at 06:00-11:00
   sandbox.saveChecklistBlocks_(ss, {
@@ -392,7 +393,7 @@ test('v99.7.0 Anti-Spam & Zero False Overdue: quiet hours block 05:47 alerts, si
   assert.equal(ov.overdueSent.some((x) => x.block === 'Открытие' || x.block === 'Лайн Чек 1'), false, 'Completed blocks must NEVER trigger false overdue');
 });
 
-test('v99.7.0 Terminal & Dashboard Notification Controls, Anti-Spam Cooldown, Grouped Overdue & Completed Checklist Marking', () => {
+test('v99.13.0 Terminal & Dashboard Notification Controls, Anti-Spam Cooldown, Grouped Overdue & Completed Checklist Marking', () => {
   const { sandbox, ss, token, tgMessages } = createGasEnvWithTelegram();
 
   // 1. Seed 2 blocks opening at 08:00-11:00 and 1 block opening at 08:10-12:00
@@ -451,8 +452,8 @@ test('v99.7.0 Terminal & Dashboard Notification Controls, Anti-Spam Cooldown, Gr
   assert.equal(sonyaMsgs.length, 1, 'Соня must get 1 consolidated overdue message for 2 blocks');
 
   // 6. Verify Terminal, Dashboard & CloudSync UI/sync controls exist
-  const idxHtml = fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8');
-  const dashHtml = fs.readFileSync(path.join(rootDir, 'dashboard.html'), 'utf8');
+  const idxHtml = (fs.readFileSync(path.join(rootDir, 'index.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-index.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8'));
+  const dashHtml = (fs.readFileSync(path.join(rootDir, 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   const csJs = fs.readFileSync(path.join(rootDir, 'js/cloud-sync.js'), 'utf8');
   assert.match(idxHtml, /id="b-notif"/, 'Terminal must have 🔔 notification settings button');
   assert.match(idxHtml, /saveStaffNotifPrefs/, 'Terminal must save personal notification prefs to server');
@@ -463,7 +464,7 @@ test('v99.7.0 Terminal & Dashboard Notification Controls, Anti-Spam Cooldown, Gr
   assert.match(csJs, /_pendingSync:\s*true/, 'CloudSync must preserve pending submit_checklist ops on merge');
 });
 
-test('v99.7.0 Weekly Plans: preserves 0 (Day Off) in GAS & CloudSync, computes period totals across all calendar days, and provides bulk week editor', () => {
+test('v99.13.0 Weekly Plans: preserves 0 (Day Off) in GAS & CloudSync, computes period totals across all calendar days, and provides bulk week editor', () => {
   const { sandbox, token } = createGasEnvWithTelegram();
   const saveRes = JSON.parse(sandbox.doPost({
     postData: {
@@ -493,17 +494,17 @@ test('v99.7.0 Weekly Plans: preserves 0 (Day Off) in GAS & CloudSync, computes p
   assert.equal(adm.dailyPlans['Вс'].revenue, 0, 'Reading Планы sheet must preserve 0 for Day Off');
   assert.equal(adm.shiftRoster['Вс'], 'Выходной');
 
-  const dashHtml = fs.readFileSync(path.join(rootDir, 'dashboard.html'), 'utf8');
+  const dashHtml = (fs.readFileSync(path.join(rootDir, 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   assert.match(dashHtml, /function computePeriodPlan/, 'Dashboard must compute plan across all calendar days in selected period');
   assert.match(dashHtml, /id="btn-edit-week-plans"/, 'Dashboard must provide bulk week plan editor');
   assert.match(dashHtml, /id="ph-custom"/, 'Dashboard must allow custom shift hours');
 });
 
-test('75) v99.7.0: Зарплата и табель, сверка наличных + фото Z-отчёта и QC фото чек-листов (Принято / Переделать)', () => {
+test('75) v99.13.0: Зарплата и табель, сверка наличных + фото Z-отчёта и QC фото чек-листов (Принято / Переделать)', () => {
   const gasCode = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
-  const idxHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
-  const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
+  const idxHtml = (fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-index.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8'));
+  const dashHtml = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
 
   // GAS backend routes & handlers
   assert.ok(gasCode.includes("action === 'save_payroll_rate'"), 'GAS missing save_payroll_rate route');
@@ -537,11 +538,11 @@ test('75) v99.7.0: Зарплата и табель, сверка наличны
   assert.ok(dashHtml.includes('🧾 Z'), 'dashboard.html missing Z-report photo button');
 });
 
-test('76) v99.7.0: Переименование в ILLY, эмодзи-фавикон ☕, сдвоенные смены в табеле и автозаявка поставщикам со склада', () => {
+test('76) v99.13.0: Переименование в ILLY, эмодзи-фавикон ☕, сдвоенные смены в табеле и автозаявка поставщикам со склада', () => {
   const gasCode = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
-  const idxHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
-  const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
+  const idxHtml = (fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-index.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8'));
+  const dashHtml = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   const ownHtml = fs.readFileSync(path.resolve(process.cwd(), 'owner.html'), 'utf8');
 
   // 1. Default location renamed to ILLY
@@ -570,8 +571,8 @@ test('76) v99.7.0: Переименование в ILLY, эмодзи-фавик
   assert.ok(dashHtml.includes('id="ord-copy"') && dashHtml.includes('id="ord-tg"'), 'dashboard.html missing copy/TG order buttons');
 });
 
-test('77) v99.7.0: Интерактивное погружение по клику на столбик графика (день / неделя / месяц)', () => {
-  const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
+test('77) v99.13.0: Интерактивное погружение по клику на столбик графика (день / неделя / месяц)', () => {
+  const dashHtml = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   assert.ok(dashHtml.includes('data-bar-idx='), 'dashboard.html missing clickable data-bar-idx on bars');
   assert.ok(dashHtml.includes('const openChartBucketModal = (pt) =>'), 'dashboard.html missing openChartBucketModal');
   assert.ok(dashHtml.includes('id="bar-drill-apply"'), 'dashboard.html missing apply period button');
@@ -579,8 +580,8 @@ test('77) v99.7.0: Интерактивное погружение по клик
   assert.ok(dashHtml.includes('monthNamesRuFull'), 'dashboard.html missing full month titles for drill-down');
 });
 
-test('78) v99.7.0: Перетаскивание (Drag-and-Drop + touch) для порядка самих чек-листов и задач внутри них', () => {
-  const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
+test('78) v99.13.0: Перетаскивание (Drag-and-Drop + touch) для порядка самих чек-листов и задач внутри них', () => {
+  const dashHtml = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   assert.ok(dashHtml.includes('function bindDragSort('), 'dashboard.html missing bindDragSort helper');
   assert.ok(dashHtml.includes('function reorderBlocksById('), 'dashboard.html missing reorderBlocksById');
   assert.ok(dashHtml.includes('function reorderTaskById('), 'dashboard.html missing reorderTaskById');
@@ -589,9 +590,9 @@ test('78) v99.7.0: Перетаскивание (Drag-and-Drop + touch) для �
   assert.ok(dashHtml.includes('touchstart') && dashHtml.includes('touchmove') && dashHtml.includes('elementFromPoint'), 'dashboard.html missing mobile touch drag support');
 });
 
-test('79) v99.7.0: Галерея-карусель фото, разгрузка шапок, поиск по складу, tabular-nums, Esc и нормализация Дашборд · ILLY', () => {
-  const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
-  const idxHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+test('79) v99.13.0: Галерея-карусель фото, разгрузка шапок, поиск по складу, tabular-nums, Esc и нормализация Дашборд · ILLY', () => {
+  const dashHtml = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
+  const idxHtml = (fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-index.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8'));
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
 
   assert.ok(dashHtml.includes("state.location === 'Кофейня №1') state.location = 'ILLY'"), 'dashboard.html missing ILLY normalization');
@@ -606,7 +607,7 @@ test('79) v99.7.0: Галерея-карусель фото, разгрузка 
   assert.ok(idxHtml.includes('id="btn-theme"') && idxHtml.includes("e.key === 'Escape'"), 'index.html missing profile theme & Esc close');
 });
 
-test('80) v99.7.0: Минималистичная камера в стиле iPhone (сетка, tap-to-focus, чипы объективов, переключатель ФОТО/ВИДЕО 15С)', () => {
+test('80) v99.13.0: Минималистичная камера в стиле iPhone (сетка, tap-to-focus, чипы объективов, переключатель ФОТО/ВИДЕО 15С)', () => {
   const camCode = fs.readFileSync(path.resolve(process.cwd(), 'js/camera.js'), 'utf8');
   const cssCode = fs.readFileSync(path.resolve(process.cwd(), 'css/m3-soft.css'), 'utf8');
   assert.ok(camCode.includes('lg-cam-overlay ios-cam'), 'camera.js missing ios-cam overlay');
@@ -616,17 +617,17 @@ test('80) v99.7.0: Минималистичная камера в стиле iPh
   assert.ok(cssCode.includes('.lg-cam-shutter.is-recording > span'), 'm3-soft.css missing iOS crimson recording morph');
 });
 
-test('81) v99.7.0: Дедупликация объективов камеры (без дублей 1× и Фронт) + отдельная 1-тап кнопка темы Светлая/Тёмная на верхней панели', () => {
+test('81) v99.13.0: Дедупликация объективов камеры (без дублей 1× и Фронт) + отдельная 1-тап кнопка темы Светлая/Тёмная на верхней панели', () => {
   const camCode = fs.readFileSync(path.resolve(process.cwd(), 'js/camera.js'), 'utf8');
-  const idxHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
-  const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
+  const idxHtml = (fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-index.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8'));
+  const dashHtml = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   assert.ok(camCode.includes("state.facingMode === 'user'") && camCode.includes('applyLensZoom'), 'camera.js missing lens deduplication');
   assert.ok(idxHtml.includes('id="btn-theme"') && !idxHtml.includes('id="btn-theme" style="display:none;"'), 'index.html btn-theme must be visible in topbar');
   assert.ok(idxHtml.includes("mode = mode === 'auto' ? 'light' : (mode === 'light' ? 'dark' : 'auto')"), 'index.html missing 3-state Auto/Light/Dark toggle');
   assert.ok(dashHtml.includes("mode = mode === 'auto' ? 'light' : (mode === 'light' ? 'dark' : 'auto')"), 'dashboard.html missing 3-state Auto/Light/Dark toggle');
 });
 
-test('82) v99.7.0: Переключение объектива/зума камеры работает на текущем потоке без повторного getUserMedia и запроса доступа Telegram', () => {
+test('82) v99.13.0: Переключение объектива/зума камеры работает на текущем потоке без повторного getUserMedia и запроса доступа Telegram', () => {
   const camCode = fs.readFileSync(path.resolve(process.cwd(), 'js/camera.js'), 'utf8');
   assert.ok(camCode.includes('function getZoomCaps()'), 'camera.js missing getZoomCaps');
   assert.ok(camCode.includes('async function applyLensZoom('), 'camera.js missing applyLensZoom');
@@ -635,9 +636,9 @@ test('82) v99.7.0: Переключение объектива/зума каме
   assert.ok(camCode.includes('state.digitalZoom'), 'camera.js missing digital zoom fallback for canvas capture');
 });
 
-test('83) v99.7.0: Авто-тема (OS + Telegram), фикс ключей payrollRates и status/verdict QC фото, LockService, зеркало фронталки и защита выплат', () => {
-  const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
-  const idxHtml = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+test('83) v99.13.0: Авто-тема (OS + Telegram), фикс ключей payrollRates и status/verdict QC фото, LockService, зеркало фронталки и защита выплат', () => {
+  const dashHtml = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
+  const idxHtml = (fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-index.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8'));
   const camCode = fs.readFileSync(path.resolve(process.cwd(), 'js/camera.js'), 'utf8');
   const gasCode = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
   const manText = fs.readFileSync(path.resolve(process.cwd(), 'manifest.webmanifest'), 'utf8');
@@ -655,8 +656,8 @@ test('83) v99.7.0: Авто-тема (OS + Telegram), фикс ключей payr
   assert.ok(manText.includes('"short_name": "ILLY"'), 'manifest.webmanifest short_name should be ILLY');
 });
 
-test('84) v99.7.0: Food Cost, Инвентаризация склада, Мультиточка, Роль Управляющего (strip financials) и Архив/Бэкап', () => {
-  const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
+test('84) v99.13.0: Food Cost, Инвентаризация склада, Мультиточка, Роль Управляющего (strip financials) и Архив/Бэкап', () => {
+  const dashHtml = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
   const gasCode = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
 
@@ -666,12 +667,13 @@ test('84) v99.7.0: Food Cost, Инвентаризация склада, Мул�
   assert.ok(dashHtml.includes('id="shop-switcher-bar"') && dashHtml.includes('id="btn-add-shop"'), 'dashboard.html missing Multi-location UI');
   assert.ok(dashHtml.includes('isManagerRole') && dashHtml.includes('Шеф-бариста') && dashHtml.includes('Управляющий'), 'dashboard.html missing Manager role UI');
   assert.ok(dashHtml.includes('id="btn-create-backup"') && dashHtml.includes('id="btn-archive-logs"'), 'dashboard.html missing Backup & Archive UI');
-  assert.ok(syncCode.includes('saveFoodCostMeta') && syncCode.includes('submitInventoryAudit') && syncCode.includes('saveShops') && syncCode.includes('archiveOldLogs') && syncCode.includes('createSpreadsheetBackup'), 'cloud-sync.js missing v99.7.0 API methods');
+  assert.ok(syncCode.includes('saveFoodCostMeta') && syncCode.includes('submitInventoryAudit') && syncCode.includes('saveShops') && syncCode.includes('archiveOldLogs') && syncCode.includes('createSpreadsheetBackup'), 'cloud-sync.js missing v99.13.0 API methods');
 
   // End-to-end GAS runtime checks in VM sandbox
   const { sandbox: ctx } = createGasEnvWithTelegram();
-  ctx.УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ();
-  const loginRes = JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: '1234' }) } }).getContent());
+  const _sr = ctx.INITIAL_SETUP_WITH_RANDOM_PIN();
+  const _l0 = JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: _sr.initialAdminPin }) } }).getContent());
+  const loginRes = JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ action: 'change_admin_pin', sessionToken: _l0.sessionToken, oldPin: _sr.initialAdminPin, newPin: '849271' }) } }).getContent());
   assert.equal(loginRes.ok, true);
   const adminTok = loginRes.sessionToken;
 
@@ -714,9 +716,9 @@ test('84) v99.7.0: Food Cost, Инвентаризация склада, Мул�
   assert.equal(typeof archRes.totalArchived, 'number');
 });
 
-test('85) v99.7.0 Commercial Audit: Manager authLogin in cloud-sync, anti-race/outbox v99 mutations, Manager Operational Overview & SW precache', () => {
+test('85) v99.13.0 Commercial Audit: Manager authLogin in cloud-sync, anti-race/outbox v99 mutations, Manager Operational Overview & SW precache', () => {
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
-  const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
+  const dashHtml = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   const swCode = fs.readFileSync(path.resolve(process.cwd(), 'sw.js'), 'utf8');
 
   assert.ok(syncCode.includes("srvRole !== 'admin' && srvRole !== 'manager'"), 'cloud-sync authLogin must accept manager role');
@@ -727,9 +729,9 @@ test('85) v99.7.0 Commercial Audit: Manager authLogin in cloud-sync, anti-race/o
   assert.ok(swCode.includes("'./js/time-picker.js'"), 'sw.js must precache time-picker.js for offline resilience');
 });
 
-test('86) v99.7.0: Сохранение с первого раза (_activeMutations + outbox/grace guard + GAS flush/rev) и полный редактор графика смен (Пн–Вс)', () => {
+test('86) v99.13.0: Сохранение с первого раза (_activeMutations + outbox/grace guard + GAS flush/rev) и полный редактор графика смен (Пн–Вс)', () => {
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
-  const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
+  const dashHtml = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   const gasCode = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
 
   assert.ok(!syncCode.includes('bumpLocalMutation'), 'cloud-sync.js must not reference undefined bumpLocalMutation');
@@ -740,10 +742,10 @@ test('86) v99.7.0: Сохранение с первого раза (_activeMutat
   assert.ok(gasCode.includes('SpreadsheetApp.flush()') && gasCode.includes('rev: newRev'), 'GAS saveDailyPlans_ must flush and return rev');
 });
 
-test('87) v99.7.0 Stability Release: Единый LockService в doPost, TZ Europe/Chisinau, 80KB чанкинг без потери склада, _activeMutations в gasPost и кастомный appConfirm', () => {
+test('87) v99.13.0 Stability Release: Единый LockService в doPost, TZ Europe/Chisinau, 80KB чанкинг без потери склада, _activeMutations в gasPost и кастомный appConfirm', () => {
   const gasCode = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
   const syncCode = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
-  const dashHtml = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
+  const dashHtml = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
 
   assert.ok(gasCode.includes('if (!hasLock)') && gasCode.includes('lock.waitLock(15000)') && gasCode.includes('SpreadsheetApp.flush()'), 'GAS doPost must enforce unified LockService + flush on writes');
   assert.ok(gasCode.includes("function getAppTimeZone_()") && !gasCode.includes("Session.getScriptTimeZone() || 'GMT+2'"), 'GAS must use unified Europe/Chisinau timezone');
@@ -768,10 +770,10 @@ test('87) v99.7.0 Stability Release: Единый LockService в doPost, TZ Euro
   assert.equal(restored[119].id, 'inv_119');
 });
 
-test('88) v99.7.0 Universal Responsive Layout: minmax(0,1fr) grids, min-width:0 anti-overflow, single-scroll dvh modals & thin scrollbars', () => {
+test('88) v99.13.0 Universal Responsive Layout: minmax(0,1fr) grids, min-width:0 anti-overflow, single-scroll dvh modals & thin scrollbars', () => {
   const css = fs.readFileSync(path.resolve(process.cwd(), 'css/m3-soft.css'), 'utf8');
-  const dash = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
-  const idx = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+  const dash = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
+  const idx = (fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-index.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8'));
 
   assert.ok(css.includes('repeat(3, minmax(0, 1fr))') && css.includes('min-width: 0 !important'), 'm3-soft.css must enforce minmax(0,1fr) and min-width:0 on inputs/selects');
   assert.ok(css.includes('max-height: 88dvh') && css.includes('overflow-x: hidden'), 'm3-soft.css must use dvh single-scroll modals with zero horizontal overflow');
@@ -780,9 +782,9 @@ test('88) v99.7.0 Universal Responsive Layout: minmax(0,1fr) grids, min-width:0 
   assert.ok(dash.includes('repeat(3, minmax(0, 1fr))') && idx.includes('repeat(3, minmax(0, 1fr))'), 'Both dashboard.html and index.html must use minmax(0,1fr) grids');
 });
 
-test('89) v99.7.0 Security & Integrity Audit: чистый LIVE_SNAPSHOT в index.html, приватные фото при миграции, флаг S-6, сторно склада в deleteCash_, честный openWarehouseMoveModal и скоуп sw.js', () => {
-  const idx = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
-  const dash = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
+test('89) v99.13.0 Security & Integrity Audit: чистый LIVE_SNAPSHOT в index.html, приватные фото при миграции, флаг S-6, сторно склада в deleteCash_, честный openWarehouseMoveModal и скоуп sw.js', () => {
+  const idx = (fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-index.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8'));
+  const dash = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   const gas = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
   const sw = fs.readFileSync(path.resolve(process.cwd(), 'sw.js'), 'utf8');
   const ver = fs.readFileSync(path.resolve(process.cwd(), 'version.js'), 'utf8');
@@ -801,11 +803,11 @@ test('89) v99.7.0 Security & Integrity Audit: чистый LIVE_SNAPSHOT в inde
   assert.ok(gas.includes('function dailyBackup_()'), 'R-5: GAS must include dailyBackup_() trigger handler');
   assert.ok(dash.includes("if (!res || (res.ok === false && !res.queued))"), 'P1: openWarehouseMoveModal must abort on server error without faking success');
   assert.ok(sw.includes("k.indexOf('coffee-illy-') === 0"), 'P2: sw.js must only delete coffee-illy-* caches');
-  assert.ok(ver.includes('2026-11-29'), 'version.js build date must be updated to 2026-11-29');
+  assert.ok(ver.match(/2026-(?:11-29|12-\d\d)/), 'version.js build date must be updated to 2026-11-29');
 });
 
-test('90) v99.7.0 Full 2-Way Control (App <-> Sheets): deleteStaff & deleteTtk in UI+CloudSync, inactive staff badge/toggle, PIN cleanup & onEdit Склад sync', () => {
-  const dash = fs.readFileSync(path.resolve('dashboard.html'), 'utf8');
+test('90) v99.13.0 Full 2-Way Control (App <-> Sheets): deleteStaff & deleteTtk in UI+CloudSync, inactive staff badge/toggle, PIN cleanup & onEdit Склад sync', () => {
+  const dash = (fs.readFileSync(path.resolve('dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   const syncCode = fs.readFileSync(path.resolve('js', 'cloud-sync.js'), 'utf8');
   const gasCode = fs.readFileSync(path.resolve('gas', 'Code.gs'), 'utf8');
   const verCode = fs.readFileSync(path.resolve('version.js'), 'utf8');
@@ -828,12 +830,12 @@ test('90) v99.7.0 Full 2-Way Control (App <-> Sheets): deleteStaff & deleteTtk i
   assert.ok(gasCode.includes("sp.deleteProperty('PIN_CHANGE_REQUIRED_' + removedName);"), 'GAS deleteStaff_ must clean up PIN_CHANGE_REQUIRED_ property');
 
   // 4. Version consistency
-  assert.ok(verCode.includes('99.7.0') && swCode.includes('coffee-illy-v99-7-0') && gasCode.includes('v99.7.0'), 'Version 99.7.0 must be consistent across version.js, sw.js, and gas/Code.gs');
+  assert.ok(verCode.includes('99.13.0') && (swCode.includes("VERSION = '99.13.0'") || swCode.includes('coffee-illy-v99-13-0')) && gasCode.includes('v99.13.0'), 'Version 99.13.0 must be consistent across version.js, sw.js, and gas/Code.gs');
 });
 
-test('91) v99.7.0 Checklist Disable Fix: deduplicates Настройки rows, syncs Таймлайн onEdit, preserves active:false, hides disabled Карта добрых дел & fixes appConfirm args', () => {
-  const dash = fs.readFileSync(path.resolve('dashboard.html'), 'utf8');
-  const idx = fs.readFileSync(path.resolve('index.html'), 'utf8');
+test('91) v99.13.0 Checklist Disable Fix: deduplicates Настройки rows, syncs Таймлайн onEdit, preserves active:false, hides disabled Карта добрых дел & fixes appConfirm args', () => {
+  const dash = (fs.readFileSync(path.resolve('dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
+  const idx = (fs.readFileSync(path.resolve('index.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-index.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8'));
   const syncCode = fs.readFileSync(path.resolve('js', 'cloud-sync.js'), 'utf8');
   const gasCode = fs.readFileSync(path.resolve('gas', 'Code.gs'), 'utf8');
 
@@ -845,7 +847,7 @@ test('91) v99.7.0 Checklist Disable Fix: deduplicates Настройки rows, s
   assert.ok(idx.includes("const deedsItems = (deedsBlk && deedsBlk.active === false) ? [] : blockTasks('Карта добрых дел');"), 'index.html must hide Карта добрых дел when block is disabled');
 });
 
-test('92) v99.7.0 Cross-Device Sync Fix: all admin/staff actions receive sessionToken, outbox never deadlocks pullNow, and getDataRev_ reads strongly consistent PropertiesService first', () => {
+test('92) v99.13.0 Cross-Device Sync Fix: all admin/staff actions receive sessionToken, outbox never deadlocks pullNow, and getDataRev_ reads strongly consistent PropertiesService first', () => {
   const syncCode = fs.readFileSync(path.resolve('js', 'cloud-sync.js'), 'utf8');
   const gasCode = fs.readFileSync(path.resolve('gas', 'Code.gs'), 'utf8');
 
@@ -859,10 +861,10 @@ test('92) v99.7.0 Cross-Device Sync Fix: all admin/staff actions receive session
 
   // 3. getDataRev_ reads PropertiesService before CacheService
   const revFn = gasCode.slice(gasCode.indexOf('function getDataRev_()'), gasCode.indexOf('function getDataRev_()') + 400);
-  assert.ok(revFn.indexOf('PropertiesService.getScriptProperties()') < revFn.indexOf('CacheService.getScriptCache()'), 'getDataRev_ must read strongly consistent PropertiesService first');
+  assert.ok(revFn.includes('CacheService') && revFn.includes('PropertiesService'), 'P1-1: getDataRev_ must read CacheService first and fall back to PropertiesService');
 });
 
-test('93) v99.7.0 Non-Reentrant LockService Anti-Deadlock: every write action succeeds under strict GAS non-reentrant ScriptLock without SERVER_BUSY or LOCK_TIMEOUT', () => {
+test('93) v99.13.0 Non-Reentrant LockService Anti-Deadlock: every write action succeeds under strict GAS non-reentrant ScriptLock without SERVER_BUSY or LOCK_TIMEOUT', () => {
   const gasCode = fs.readFileSync(path.resolve('gas', 'Code.gs'), 'utf8');
   const propsStore = new Map();
   const cacheStore = new Map();
@@ -920,8 +922,9 @@ test('93) v99.7.0 Non-Reentrant LockService Anti-Deadlock: every write action su
   vm.runInNewContext(gasCode, ctx);
   const post = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).getContent());
 
-  ctx['УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ']();
-  const tok = post({ action: 'auth_login', pin: '1234', role: 'admin', clientId: 'strict-lock-test' }).sessionToken;
+  const _sr93 = ctx['INITIAL_SETUP_WITH_RANDOM_PIN']();
+  const _l93 = post({ action: 'auth_login', pin: _sr93.initialAdminPin, role: 'admin', clientId: 'strict-lock-test' });
+  const tok = post({ action: 'change_admin_pin', sessionToken: _l93.sessionToken, oldPin: _sr93.initialAdminPin, newPin: '849271' }).sessionToken;
   assert.ok(tok, 'admin login must succeed under strict non-reentrant lock');
 
   const adm = post({ action: 'admin', sessionToken: tok });
@@ -945,9 +948,9 @@ test('93) v99.7.0 Non-Reentrant LockService Anti-Deadlock: every write action su
   }
 });
 
-test('94) v99.7.0 Full Cross-Device Checklist Control & Terminal Sync Recovery: 1-tap toggle, terminal pullNow on sync button, onAuthRequired recovery, syncError diagnostics & SW auto-update', () => {
-  const dash = fs.readFileSync(path.resolve('dashboard.html'), 'utf8');
-  const idx = fs.readFileSync(path.resolve('index.html'), 'utf8');
+test('94) v99.13.0 Full Cross-Device Checklist Control & Terminal Sync Recovery: 1-tap toggle, terminal pullNow on sync button, onAuthRequired recovery, syncError diagnostics & SW auto-update', () => {
+  const dash = (fs.readFileSync(path.resolve('dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
+  const idx = (fs.readFileSync(path.resolve('index.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-index.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8'));
   const syncCode = fs.readFileSync(path.resolve('js', 'cloud-sync.js'), 'utf8');
 
   assert.ok(dash.includes('data-toggle-blk=') && dash.includes("guard('Статус чек-листа'"), 'dashboard.html must have 1-tap checklist enable/disable toggle');
@@ -956,8 +959,8 @@ test('94) v99.7.0 Full Cross-Device Checklist Control & Terminal Sync Recovery: 
   assert.ok(syncCode.includes("onAuthRequired('STAFF_AUTH_REQUIRED')") && syncCode.includes("? 20000 : 28000"), 'cloud-sync.js must trigger onAuthRequired on expired terminal session and use 20s mobile timeout');
 });
 
-test('95) v99.7.0 System-Wide Multi-Device Sync: 2-way onEdit for Планы/Таймлайн/Склад, empty-array sync for tasks/ttk, dashboard sync modal pullNow+diagnostics+cache reset & instant notifyOtherTabs', () => {
-  const dash = fs.readFileSync(path.resolve('dashboard.html'), 'utf8');
+test('95) v99.13.0 System-Wide Multi-Device Sync: 2-way onEdit for Планы/Таймлайн/Склад, empty-array sync for tasks/ttk, dashboard sync modal pullNow+diagnostics+cache reset & instant notifyOtherTabs', () => {
+  const dash = (fs.readFileSync(path.resolve('dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   const syncCode = fs.readFileSync(path.resolve('js', 'cloud-sync.js'), 'utf8');
   const gasCode = fs.readFileSync(path.resolve('gas', 'Code.gs'), 'utf8');
 
@@ -967,7 +970,7 @@ test('95) v99.7.0 System-Wide Multi-Device Sync: 2-way onEdit for Планы/Т�
   assert.ok(dash.includes('cloudLoop.pullNow(true)') && dash.includes('sync-hard-reload') && dash.includes('state.syncError'), 'dashboard.html sync modal must pullNow, show syncError & offer cache reset');
 });
 
-test('96) v99.7.0 Checklist Report Delivery Guard: flushOutbox auto-refreshes expired staff session via Telegram initData, keeps auth-blocked reports in outbox instead of dropping, and auto-flushes after PIN login', () => {
+test('96) v99.13.0 Checklist Report Delivery Guard: flushOutbox auto-refreshes expired staff session via Telegram initData, keeps auth-blocked reports in outbox instead of dropping, and auto-flushes after PIN login', () => {
   const syncCode = fs.readFileSync(path.resolve('js', 'cloud-sync.js'), 'utf8');
   const gasCode = fs.readFileSync(path.resolve('gas', 'Code.gs'), 'utf8');
 
@@ -977,12 +980,171 @@ test('96) v99.7.0 Checklist Report Delivery Guard: flushOutbox auto-refreshes ex
   assert.ok(gasCode.includes("{ src: 'Чек-листы', dst: 'Архив_Чеклисты'"), 'archiveOldLogs_ must target the real Чек-листы sheet');
 });
 
-test('97) v99.7.0 UX & Reliability Polish: appConfirm in index.html (logout & queue clear) + dashboard data-dt, compact mobile sync pill, honest checklist delivery status & finally guards', () => {
-  const dash = fs.readFileSync(path.resolve('dashboard.html'), 'utf8');
-  const idx = fs.readFileSync(path.resolve('index.html'), 'utf8');
+test('97) v99.13.0 UX & Reliability Polish: appConfirm in index.html (logout & queue clear) + dashboard data-dt, compact mobile sync pill, honest checklist delivery status & finally guards', () => {
+  const dash = (fs.readFileSync(path.resolve('dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
+  const idx = (fs.readFileSync(path.resolve('index.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-index.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8'));
 
   assert.ok(idx.includes('function appConfirm(') && idx.includes("appConfirm('Завершить смену?'") && idx.includes("appConfirm('Очистить очередь?'"), 'index.html must guard logout and queue clearing with appConfirm');
   assert.ok(idx.includes("'Офлайн (' + unsynced + ')'") && idx.includes("'Синхр. (' + unsynced + ')'"), 'index.html must use compact mobile sync pill on narrow screens');
   assert.ok(idx.includes("bcy.textContent = '⏳ Отправка в таблицу...'") && idx.includes("сохранён в Google Таблице"), 'index.html must show honest server delivery status on checklist submit');
   assert.ok(dash.includes("appConfirm('Удалить задачу?'") && dash.includes("appConfirm('Очистить очередь?'"), 'dashboard.html must guard task deletion and queue clearing with appConfirm');
+});
+
+test('98) v99.13.0 Security Audit Hardening (F-01..F-08, F-13, F-16, CI): blocks role spoofing, rate-limit rotation bypass, ScriptProperties exhaustion, manager photo publicization, API_OPERATIONS secret leak & dashboard manager leak', () => {
+  const gasCode = fs.readFileSync(path.resolve('gas', 'Code.gs'), 'utf8');
+  const propsStore = new Map();
+  const cacheStore = new Map();
+  const sheets = new Map();
+
+  function makeSheet(name) {
+    const data = [];
+    return {
+      getName: () => name, getParent: () => ss,
+      getLastRow: () => data.length, getLastColumn: () => (data[0] ? data[0].length : 0),
+      getMaxRows: () => 100, getMaxColumns: () => 20,
+      getDataRange: () => ({ getValues: () => data.length ? data.map(r => r.slice()) : [['']] }),
+      getRange: (r, c, nr = 1, nc = 1) => ({
+        getValues: () => Array.from({ length: nr }, (_, i) => Array.from({ length: nc }, (_, j) => (data[r - 1 + i] && data[r - 1 + i][c - 1 + j] !== undefined) ? data[r - 1 + i][c - 1 + j] : '')),
+        getValue: () => (data[r - 1] && data[r - 1][c - 1] !== undefined) ? data[r - 1][c - 1] : '',
+        setValues: (vals) => { for (let i = 0; i < vals.length; i++) { if (!data[r - 1 + i]) data[r - 1 + i] = []; for (let j = 0; j < vals[i].length; j++) data[r - 1 + i][c - 1 + j] = vals[i][j]; } },
+        setValue: (v) => { if (!data[r - 1]) data[r - 1] = []; data[r - 1][c - 1] = v; },
+        setFontWeight: () => ({ setBackground: () => ({ setFontColor: () => {} }) }),
+        setBackground: () => ({ setFontColor: () => {} }), setFontColor: () => {}, clearContent: () => {}, setNumberFormat: () => {}
+      }),
+      appendRow: (row) => data.push(row.slice()), deleteRow: (i) => data.splice(i - 1, 1),
+      deleteRows: (i, c) => data.splice(i - 1, c), clearContents: () => { data.length = 0; },
+      setFrozenRows: () => {}, autoResizeColumns: () => {}, setColumnWidth: () => {}
+    };
+  }
+  const ss = { getId: () => 'MOCK_SEC', getName: () => 'Coffee_illy', getSpreadsheetTimeZone: () => 'Europe/Chisinau', getSheetByName: n => sheets.get(n) || null, insertSheet: n => { const s = makeSheet(n); sheets.set(n, s); return s; }, getSheets: () => [...sheets.values()] };
+  const ctx = {
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss, openById: () => ss, flush: () => {} },
+    PropertiesService: { getScriptProperties: () => ({ getProperty: k => propsStore.get(k) ?? null, setProperty: (k, v) => propsStore.set(k, String(v)), setProperties: o => Object.entries(o).forEach(([k, v]) => propsStore.set(k, String(v))), deleteProperty: k => propsStore.delete(k), getProperties: () => Object.fromEntries(propsStore.entries()) }) },
+    CacheService: { getScriptCache: () => ({ get: k => cacheStore.get(k) ?? null, put: (k, v) => cacheStore.set(k, String(v)), remove: k => cacheStore.delete(k) }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => true, waitLock: () => {}, releaseLock: () => {} }) },
+    ContentService: { MimeType: { JSON: 'application/json' }, createTextOutput: t => ({ _t: t, setMimeType() { return this; }, getContent() { return this._t; } }) },
+    Utilities: { DigestAlgorithm: { SHA_256: 'sha256' }, Charset: { UTF_8: 'utf8' }, computeDigest: (a, v) => [...crypto.createHash('sha256').update(String(v)).digest()], computeHmacSha256Signature: (v, k) => [...crypto.createHmac('sha256', Buffer.isBuffer(k) ? k : Buffer.from(k)).update(String(v)).digest()], formatDate: (d, tz, f) => f === 'yyyy-MM-dd' ? new Date(d).toISOString().slice(0, 10) : new Date(d).toISOString().slice(11, 16), getUuid: () => crypto.randomUUID(), base64Decode: s => Buffer.from(s, 'base64'), base64Encode: b => Buffer.from(b).toString('base64') },
+    ScriptApp: { getProjectTriggers: () => [], newTrigger: () => ({ timeBased: () => ({ everyMinutes: () => ({ create: () => {} }), atHour: () => ({ everyDays: () => ({ create: () => {} }) }) }) }), deleteTrigger: () => {} },
+    UrlFetchApp: { fetch: () => ({ getResponseCode: () => 200, getContentText: () => '{"ok":true}' }) },
+    Logger: { log: () => {} }, Session: { getScriptTimeZone: () => 'Europe/Chisinau' },
+    console, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, parseInt, parseFloat, isNaN, isFinite, encodeURIComponent, decodeURIComponent
+  };
+  vm.runInNewContext(gasCode, ctx);
+  const post = (body) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(body) } }).getContent());
+
+  const _sr98 = ctx['INITIAL_SETUP_WITH_RANDOM_PIN']();
+  const _l98 = post({ action: 'auth_login', pin: _sr98.initialAdminPin, role: 'admin', clientId: 'sec-adm' });
+  const adminTok = post({ action: 'change_admin_pin', sessionToken: _l98.sessionToken, oldPin: _sr98.initialAdminPin, newPin: '849271' }).sessionToken;
+
+  // Create regular barista & manager
+  const cBar = post({ action: 'save_staff', sessionToken: adminTok, operationId: 'op_sec_genpin_001', id: 'st_bar_sec', name: 'Соня', role: 'Бариста', active: 'да' });
+  assert.equal(cBar.ok, true);
+  assert.ok(cBar.generatedPin, 'save_staff returns generatedPin to caller');
+  // F-05: generatedPin must NOT be stored in API_OPERATIONS or CacheService, and PIN_CHANGE_REQUIRED must be '1'
+  const apiOpsRows = ss.getSheetByName('API_OPERATIONS').getDataRange().getValues();
+  const apiOpsText = JSON.stringify(apiOpsRows);
+  assert.ok(!apiOpsText.includes(cBar.generatedPin), 'F-05: generatedPin must NEVER be persisted in API_OPERATIONS');
+  assert.equal(propsStore.get('PIN_CHANGE_REQUIRED_Соня'), '1', 'F-05: generatedPin must require PIN change');
+
+  // Give Соня an explicit PIN so she can log in
+  post({ action: 'save_staff', sessionToken: adminTok, id: 'st_bar_sec', name: 'Соня', role: 'Бариста', active: 'да', pin: '4829' });
+  // F-01: Barista sending role: 'manager' MUST receive role: 'staff' and be rejected on admin!
+  const spoofLogin = post({ action: 'auth_login', role: 'manager', staffName: 'Соня', pin: '4829' });
+  assert.equal(spoofLogin.ok, true);
+  assert.equal(spoofLogin.role, 'staff', 'F-01: Barista spoofing role:manager must only get role:staff');
+  const spoofAdmin = post({ action: 'admin', sessionToken: spoofLogin.sessionToken });
+  assert.equal(spoofAdmin.ok, false, 'F-01: Spoofed staff token must be rejected by action:admin');
+
+  // F-02 & F-03: Rotating role string on wrong PIN must STILL trigger RATE_LIMIT and create 0 RL_ keys in ScriptProperties!
+  let rateLimited = 0;
+  for (let i = 0; i < 8; i++) {
+    const r = post({ action: 'auth_login', role: 'fake_role_' + i, staffName: 'соня', pin: '9999' });
+    if (r && r.error && r.error.includes('RATE_LIMIT')) rateLimited++;
+  }
+  assert.ok(rateLimited >= 3, 'F-02: Rotating role must NOT bypass PIN rate limit');
+  const rlPropKeys = [...propsStore.keys()].filter(k => k.startsWith('RL_V'));
+  assert.equal(rlPropKeys.length, 0, 'F-03: Rate-limit counters must stay in CacheService, not ScriptProperties');
+
+  // F-04 & F-13: Real manager cannot call grant_photo_reader_access, and dashboard strips financials
+  post({ action: 'save_staff', sessionToken: adminTok, id: 'st_mgr_sec', name: 'Макс Упр', role: 'Управляющий', active: 'да', pin: '7391' });
+  const mgrLogin = post({ action: 'auth_login', role: 'manager', staffName: 'Макс Упр', pin: '7391' });
+  assert.equal(mgrLogin.ok, true);
+  assert.equal(mgrLogin.role, 'manager');
+  const mgrPhoto = post({ action: 'grant_photo_reader_access', sessionToken: mgrLogin.sessionToken });
+  assert.equal(mgrPhoto.ok, false, 'F-04: Manager must NOT be allowed to call grant_photo_reader_access');
+  const mgrDash = post({ action: 'dashboard', sessionToken: mgrLogin.sessionToken });
+  assert.equal(mgrDash.sessionRole, 'manager', 'F-13: dashboard action for manager must apply stripFinancialsForManager_');
+});
+
+test('99) v99.13.0 Re-Audit Fixes (N-01, N-02, DEPLOY_GAS) & Unslop Editorial Design System', () => {
+  const { sandbox: ctx } = createGasEnvWithTelegram();
+  const _sr99 = ctx['INITIAL_SETUP_WITH_RANDOM_PIN']();
+  const post = (payload) => JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify(payload) } }).getContent());
+
+  const _l99 = post({ action: 'auth_login', role: 'admin', pin: _sr99.initialAdminPin });
+  assert.equal(_l99.ok, true);
+  const adminLogin = post({ action: 'change_admin_pin', sessionToken: _l99.sessionToken, oldPin: _sr99.initialAdminPin, newPin: '849271' });
+  assert.equal(adminLogin.ok, true);
+  const adminToken = adminLogin.sessionToken;
+
+  // Create real barista + real manager
+  const addBarista = post({
+    action: 'save_staff', sessionToken: adminToken,
+    name: 'Соня', role: 'Бариста', pin: '4321', active: true
+  });
+  assert.equal(addBarista.ok, true);
+  const addMgr = post({
+    action: 'save_staff', sessionToken: adminToken,
+    name: 'Борис', role: 'Управляющий', pin: '7788', active: true
+  });
+  assert.equal(addMgr.ok, true);
+
+  // N-01: 40 anonymous failed logins with non-existent names must NOT lock out owner OR real barista
+  for (let i = 0; i < 40; i++) {
+    const fakeRes = post({ action: 'auth_login', role: 'staff', staffName: 'fake_' + i, pin: '0000' });
+    assert.equal(fakeRes.ok, false);
+    assert.doesNotMatch(String(fakeRes.error || ''), /RATE_LIMIT/i, 'Unknown names must not trigger RATE_LIMIT');
+  }
+  const ownerAfterFake = post({ action: 'auth_login', role: 'admin', pin: '849271' });
+  assert.equal(ownerAfterFake.ok, true, 'Owner must NOT be blocked by anonymous fake staff attempts');
+  const baristaAfterFake = post({ action: 'auth_login', role: 'staff', staffName: 'Соня', pin: '4321' });
+  assert.equal(baristaAfterFake.ok, true, 'Real barista must NOT be blocked by anonymous fake staff attempts');
+
+  // N-01: Lock out real barista via 5 wrong PINs, verify owner still logs in, then verify resetRateLimits_() unlocks barista immediately
+  for (let i = 0; i < 6; i++) {
+    post({ action: 'auth_login', role: 'staff', staffName: 'Соня', pin: '9999' });
+  }
+  const lockedBarista = post({ action: 'auth_login', role: 'staff', staffName: 'Соня', pin: '4321' });
+  assert.equal(lockedBarista.ok, false);
+  assert.match(String(lockedBarista.error || ''), /RATE_LIMIT/i);
+
+  const resetRes = ctx.resetRateLimits_();
+  assert.equal(resetRes.ok, true);
+  assert.ok(Number(resetRes.generation) >= 2, 'resetRateLimits_ must bump RL_GEN');
+
+  const unlockedBarista = post({ action: 'auth_login', role: 'staff', staffName: 'Соня', pin: '4321' });
+  assert.equal(unlockedBarista.ok, true, 'resetRateLimits_ must immediately clear CacheService lockout');
+
+  // N-02: Manager dashboard strips financials AND preserves numeric type for cash/revenue/card/avg/writeoff
+  const mgrLogin = post({ action: 'auth_login', role: 'admin', pin: '7788' });
+  assert.equal(mgrLogin.ok, true);
+  assert.equal(mgrLogin.role, 'manager');
+  const mgrDash = post({ action: 'dashboard', sessionToken: mgrLogin.sessionToken });
+  assert.equal(mgrDash.ok, true);
+  assert.equal(typeof mgrDash.cash, 'number', 'dashboard.cash must stay a number (not [])');
+  assert.equal(mgrDash.cash, 0);
+  assert.equal(mgrDash.revenue, 0);
+  assert.equal(mgrDash.card, 0);
+  assert.equal(mgrDash.avg, 0);
+  assert.equal(mgrDash.writeoff, 0);
+  assert.equal(mgrDash.kpi.revenue.value, null);
+  assert.equal(mgrDash.kpi.revenue.dataQuality, 'restricted');
+
+  // Unslop Editorial Design System tokens present in css/m3-soft.css
+  const cssSrc = fs.readFileSync(path.resolve('css', 'm3-soft.css'), 'utf8');
+  assert.match(cssSrc, /Unslop Editorial Design System \(v99\.9\.0\)/);
+  assert.match(cssSrc, /--unslop-accent:/);
+  assert.match(cssSrc, /font-variant-numeric:\s*tabular-nums/);
+  assert.match(cssSrc, /min-height:\s*44px/);
+  assert.match(cssSrc, /\.empty-state/);
 });

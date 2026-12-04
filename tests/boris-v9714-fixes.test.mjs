@@ -156,9 +156,10 @@ function createBorisGasEnv({ throwOnDeleteAllRows = true } = {}) {
 
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(gasCodePath, 'utf8'), sandbox, { filename: 'Code.gs' });
-  sandbox.УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ();
-  const login = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: '1234' }) } }).getContent());
-  return { sandbox, ss, token: login.sessionToken, tgMessages, driveSharingCalls };
+  const setupRes = sandbox.INITIAL_SETUP_WITH_RANDOM_PIN();
+  const login0 = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: setupRes.initialAdminPin }) } }).getContent());
+  const chPin = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'change_admin_pin', sessionToken: login0.sessionToken, oldPin: setupRes.initialAdminPin, newPin: '849271' }) } }).getContent());
+  return { sandbox, ss, token: chPin.sessionToken, tgMessages, driveSharingCalls };
 }
 
 test('Boris Fix #2: save_checklist_blocks renames block + updates deadlines atomically without deleteRows crash and cascades rename to Задачи', () => {
@@ -288,7 +289,7 @@ test('Boris Fix #5 & #6: Global plan inputs removed from Параметры ко
     }
   });
 
-  // Enable pre_start_15 (off by default in v99.7.0)
+  // Enable pre_start_15 (off by default in v99.13.0)
   sandbox.saveSetting_(ss, { id: 'TG_NOTIFY_PRE_START', value: 'да' });
 
   // On Ср (not scheduled) -> 0 messages
@@ -302,7 +303,7 @@ test('Boris Fix #5 & #6: Global plan inputs removed from Параметры ко
   assert.equal(tgMessages[tgMessages.length - 1].body.chat_id, '2000003');
 
   // Verify dashboard.html removed duplicate global plan dropdowns and added assignee + schedule controls
-  const dash = fs.readFileSync(path.join(rootDir, 'dashboard.html'), 'utf8');
+  const dash = (fs.readFileSync(path.join(rootDir, 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   assert.ok(!dash.includes('id="sp"'), 'Duplicate global revenue plan dropdown must be removed');
   assert.ok(!dash.includes('id="sc"'), 'Duplicate global checks plan dropdown must be removed');
   assert.ok(!dash.includes('id="sa"'), 'Duplicate global avgCheck plan dropdown must be removed');
@@ -323,8 +324,8 @@ test('Deep Audit Regression: zero corrupted control chars in HTML/JS/GAS, valid 
     const bad = content.match(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g);
     assert.equal(bad, null, `Corrupted control char found in ${path.basename(fp)}`);
   }
-  const dash = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
-  const idx = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+  const dash = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
+  const idx = (fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-index.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8'));
   const gas = fs.readFileSync(path.resolve(process.cwd(), 'gas/Code.gs'), 'utf8');
   assert.ok(dash.includes('/^(\\d)\\1{3,}$/'), 'dashboard.html must use valid \\1 backreference for PIN validation');
   assert.ok(idx.includes('/^(\\d)\\1{3,}$/'), 'index.html must use valid \\1 backreference for PIN validation');
@@ -353,7 +354,7 @@ test('Zero-Data-Loss Auto-Migration: upgrading legacy 6-col sheets preserves all
   const res = sandbox.autoMigrateSchemaIfNeeded_(ss, false);
   assert.equal(res.ok, true);
   assert.equal(res.migrated, true);
-  assert.equal(props.getProperty('SCHEMA_MIGRATED_VERSION'), 'v99.7.0');
+  assert.equal(props.getProperty('SCHEMA_MIGRATED_VERSION'), 'v99.13.0');
 
   assert.equal(shTl._data[0].length, 9);
   assert.equal(shTl._data[0][6], 'Сотрудник');
@@ -377,9 +378,9 @@ test('Zero-Data-Loss Auto-Migration: upgrading legacy 6-col sheets preserves all
   assert.equal(res2.skipped, true);
 });
 
-test('v99.7.0 Production Hardening (F1-F7): try/finally + rollback on async modals, quota-safe polling, pagination, no pin:1234, revokeObjectURL & beforeunload', () => {
-  const dash = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
-  const idx = fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8');
+test('v99.13.0 Production Hardening (F1-F7): try/finally + rollback on async modals, quota-safe polling, pagination, no pin:1234, revokeObjectURL & beforeunload', () => {
+  const dash = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
+  const idx = (fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-index.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8'));
   const cs = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
   const cfg = fs.readFileSync(path.resolve(process.cwd(), 'config.js'), 'utf8');
 
@@ -421,18 +422,18 @@ test('P0-2 Hardening: Uninitialized server rejects anonymous 1234 login (SETUP_R
   sandbox.autoMigrateSchemaIfNeeded_(ss, false);
   assert.equal(sandbox.verifyPinStored_(props.getProperty('ADMIN_PIN_HASH'), '5839'), true, 'Custom admin PIN must be preserved on migration');
 
-  const dash = fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8');
+  const dash = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   const cs = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
   assert.ok(dash.includes('id="s-change-pin"') && dash.includes('changeAdminPin'), 'dashboard.html must provide admin PIN change UI');
   assert.ok(cs.includes('async function changeAdminPin'), 'cloud-sync.js must export changeAdminPin');
 });
 
-test('v99.7.0 Photo Reader Access: grantPhotoFolderReaderAccess_ persists ALLOW_PUBLIC_LINK_DRIVE_PHOTOS=1 so future photos stay readable too', () => {
+test('v99.13.0 Photo Reader Access: grantPhotoFolderReaderAccess_ persists ALLOW_PUBLIC_LINK_DRIVE_PHOTOS=1 so future photos stay readable too', () => {
   const { sandbox, ss } = createBorisGasEnv();
   const res = sandbox.grantPhotoFolderReaderAccess_(ss);
   assert.equal(res.ok, true);
   assert.equal(res.allowPublicLinks, true);
   assert.equal(sandbox.PropertiesService.getScriptProperties().getProperty('ALLOW_PUBLIC_LINK_DRIVE_PHOTOS'), '1', 'Must persist ALLOW_PUBLIC_LINK_DRIVE_PHOTOS=1 for all future uploads');
-  const dash = fs.readFileSync(path.join(rootDir, 'dashboard.html'), 'utf8');
+  const dash = (fs.readFileSync(path.join(rootDir, 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   assert.match(dash, /id="chk-grant-photos"/, 'Checklist History must expose 1-click reader access button');
 });

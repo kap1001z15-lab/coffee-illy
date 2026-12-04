@@ -340,7 +340,7 @@
     // Aggregate by date -> shifts by barista
     const daysMap = {};
     function ensureDay(dt) {
-      const key = dt || new Date().toISOString().slice(0, 10);
+        const _now = new Date(); const _todayLocal = _now.getFullYear() + '-' + String(_now.getMonth() + 1).padStart(2, '0') + '-' + String(_now.getDate()).padStart(2, '0'); const key = dt || _todayLocal;
       if (!daysMap[key]) {
         daysMap[key] = {
           date: key,

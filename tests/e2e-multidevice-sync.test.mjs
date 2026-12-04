@@ -106,7 +106,9 @@ function createLiveGasCluster() {
 
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(gasPath, 'utf8'), sandbox, { filename: 'Code.gs' });
-  sandbox.УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ('TEST_SHEET_ID');
+  const _sr = sandbox.INITIAL_SETUP_WITH_RANDOM_PIN('TEST_SHEET_ID');
+  const _l0 = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: _sr.initialAdminPin }) } }).getContent());
+  JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'change_admin_pin', sessionToken: _l0.sessionToken, oldPin: _sr.initialAdminPin, newPin: '849271' }) } }).getContent());
   return { sandbox, sheets };
 }
 
@@ -155,11 +157,11 @@ test('E2E Multi-Device Sync: Owner unlocks block -> Barista phone receives unloc
   const barista = createDeviceClient(sandbox, 'terminal');
 
   // 1. Both devices log in
-  const ownerAuth = await owner.api.authLogin('admin', { pin: '1234' });
+  const ownerAuth = await owner.api.authLogin('admin', { pin: '849271' });
   assert.equal(ownerAuth.ok, true);
   // Seed a staff member via owner
-  sandbox.saveStaff_(sandbox.getTargetSpreadsheet_(), { name: 'Соня', role: 'Бариста', pin: '1234', active: 'да' });
-  const staffAuth = await barista.api.authLogin('staff', { name: 'Соня', pin: '1234' });
+  sandbox.saveStaff_(sandbox.getTargetSpreadsheet_(), { name: 'Соня', role: 'Бариста', pin: '849271', active: 'да' });
+  const staffAuth = await barista.api.authLogin('staff', { name: 'Соня', pin: '849271' });
   assert.equal(staffAuth.ok, true);
 
   // 2. Owner unlocks "Лайн Чек 1"
@@ -202,7 +204,7 @@ test('E2E Multi-Device Sync: Owner unlocks block -> Barista phone receives unloc
 test('E2E Multi-Device Sync: POS CSV batch import updates salesLog, auto-deducts warehouse stock, and prevents duplicate import', { skip: !hasGas }, async () => {
   const { sandbox } = createLiveGasCluster();
   const owner = createDeviceClient(sandbox, 'owner');
-  await owner.api.authLogin('admin', { pin: '1234' });
+  await owner.api.authLogin('admin', { pin: '849271' });
   await new Promise((r) => setImmediate(r));
   await owner.loop.pullNow(true);
 
@@ -230,10 +232,10 @@ test('E2E Full Bidirectional Sync (Windows Dashboard <-> GAS <-> Android Termina
   const phone = createDeviceClient(sandbox, 'terminal');
 
   // 1. Both devices authenticate
-  const ownerAuth = await owner.api.authLogin('admin', { pin: '1234' });
+  const ownerAuth = await owner.api.authLogin('admin', { pin: '849271' });
   assert.equal(ownerAuth.ok, true, 'Owner must login');
-  sandbox.saveStaff_(sandbox.getTargetSpreadsheet_(), { name: 'Соня', role: 'Бариста', pin: '1234', active: 'да' });
-  const staffAuth = await phone.api.authLogin('staff', { name: 'Соня', pin: '1234' });
+  sandbox.saveStaff_(sandbox.getTargetSpreadsheet_(), { name: 'Соня', role: 'Бариста', pin: '849271', active: 'да' });
+  const staffAuth = await phone.api.authLogin('staff', { name: 'Соня', pin: '849271' });
   assert.equal(staffAuth.ok, true, 'Barista must login');
 
   // 2. Initial sync on both devices
@@ -280,10 +282,10 @@ test('E2E 3-Device Cross-OS Sync (Windows PC Dashboard #1 <-> macOS Dashboard #2
   const mobilePhone = createDeviceClient(sandbox, 'terminal');
 
   // 1. All 3 devices authenticate
-  assert.equal((await winDash.api.authLogin('admin', { pin: '1234' })).ok, true);
-  assert.equal((await macDash.api.authLogin('admin', { pin: '1234' })).ok, true);
-  sandbox.saveStaff_(sandbox.getTargetSpreadsheet_(), { name: 'Соня', role: 'Бариста', pin: '1234', active: 'да' });
-  assert.equal((await mobilePhone.api.authLogin('staff', { name: 'Соня', pin: '1234' })).ok, true);
+  assert.equal((await winDash.api.authLogin('admin', { pin: '849271' })).ok, true);
+  assert.equal((await macDash.api.authLogin('admin', { pin: '849271' })).ok, true);
+  sandbox.saveStaff_(sandbox.getTargetSpreadsheet_(), { name: 'Соня', role: 'Бариста', pin: '849271', active: 'да' });
+  assert.equal((await mobilePhone.api.authLogin('staff', { name: 'Соня', pin: '849271' })).ok, true);
 
   await winDash.loop.pullNow(true);
   await macDash.loop.pullNow(true);
@@ -381,7 +383,7 @@ test('E2E PC Web Dashboard <-> GAS <-> Telegram Web App (signed HMAC initData): 
   const tgApp = createDeviceClient(sandbox, 'terminal');
 
   // 1. PC Web logs in as Owner; Telegram Web App logs in via signed HMAC initData (zero PIN needed!)
-  assert.equal((await pcWeb.api.authLogin('admin', { pin: '1234' })).ok, true);
+  assert.equal((await pcWeb.api.authLogin('admin', { pin: '849271' })).ok, true);
   const tgAuth = await tgApp.api.authLogin('staff', { autoLogin: true, tgId: 'TG-555444333', initData: signedInitData });
   assert.equal(tgAuth.ok, true, 'Telegram Web App must authenticate via valid HMAC initData');
   assert.equal(tgAuth.staffName, 'Соня');

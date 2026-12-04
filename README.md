@@ -1,56 +1,61 @@
-# Coffee Illy ERP & Checklist (v97.19.0)
+# Coffee Illy ERP & Checklist (v99.13.0)
 
-Кроссплатформенная система управления кофейней и чек-листами: **Терминал бариста** (`index.html`) + **Дашборд владельца** (`owner.html`), работающая как **PWA** (Android, iOS, macOS, Windows) и **Telegram Mini App** с серверной частью на **Google Apps Script (V8)** и базой в **Google Sheets + Google Drive**.
+Кроссплатформенная система управления кофейней и чек-листами: **Терминал бариста** (`index.html`) + **Дашборд владельца** (`dashboard.html`, алиас `owner.html`), работающая как **PWA** (Android, iOS, macOS, Windows) и **Telegram Mini App** с серверной частью на **Google Apps Script (V8)** и базой в **Google Sheets + Google Drive**.
 
 ## Архитектура проекта
 
 ```text
 coffee-illy/
 ├── index.html                 # Терминал бариста (PWA + Telegram Mini App)
-├── owner.html                 # Дашборд владельца (8 вкладок ERP)
-├── config.js                  # Runtime-конфигурация (без секретов)
+├── dashboard.html             # Дашборд владельца (8 вкладок ERP)
+├── owner.html                 # Алиас-редирект на dashboard.html (с сохранением query/hash)
+├── config.js                  # Runtime-конфигурация (URL Web App GAS, интервалы опроса)
 ├── config.example.js          # Шаблон конфигурации
-├── version.js                 # Версия сборки (v97.19.0)
-├── sw.js                      # Service Worker (офлайн-кэш + автообновление)
-├── manifest.webmanifest       # PWA-манифест (Android/iOS/macOS/Windows)
+├── version.js                 # Версия сборки (v99.13.0, единый источник — package.json)
+├── sw.js                      # Service Worker (SWR для JS/CSS, network-first 1500ms для HTML)
+├── manifest.webmanifest       # PWA-манифест
 ├── css/
-│   └── m3-soft.css            # Единая дизайн-система Material 3 Soft
+│   └── m3-soft.css            # Единая дизайн-система (Unslop Editorial + M3 Soft)
 ├── js/
-│   ├── camera.js              # Единый модуль камеры (фото + видео 15с, мультисъёмка, без галереи)
-│   ├── cloud-sync.js          # Синхронизация, офлайн-очередь (exponential backoff), Telegram auth
-│   ├── pos-csv-parser.js      # Парсер POS CSV с 3-уровневой дедупликацией
-│   └── time-picker.js         # Google Pixel Material 3 24h Time Picker
-├── icons/                     # PWA-иконки (192x192, 512x512, maskable)
-├── tests/                     # Автотесты Node.js (без внешних зависимостей)
-└── .github/workflows/ci-deploy.yml   # CI: синтаксис, автотесты, проверка секретов, релизный пакет
+│   ├── app-index.js           # Логика терминала бариста (строгий CSP без unsafe-inline)
+│   ├── app-dashboard.js       # Логика дашборда владельца (строгий CSP без unsafe-inline)
+│   ├── cloud-sync.js          # Офлайн-очередь, адаптивный polling и API-клиент
+│   ├── camera.js              # Фото/видео-фиксация чек-листов
+│   ├── custom-select.js       # Доступные выпадающие списки с клавиатурной навигацией
+│   ├── pos-csv-parser.js      # Парсер POS CSV (UTF-8 / Windows-1251)
+│   ├── time-picker.js         # Выбор времени смен и окон чек-листов
+│   ├── dashboard-boot.js      # Стартовая инициализация темы и загрузчика дашборда
+│   ├── sw-register.js         # Регистрация и автообновление Service Worker
+│   └── owner-redirect.js      # Безопасный редирект owner.html -> dashboard.html
+├── gas/
+│   ├── Code.gs                # Сервер Google Apps Script (V8)
+│   ├── appsscript.json        # Манифест Apps Script (OAuth scopes)
+│   └── DEPLOY_GAS.md          # Пошаговая инструкция развёртывания GAS
+├── scripts/
+│   ├── stamp-version.mjs      # Единая простановка версии из package.json
+│   └── package-gas.mjs        # Сборка комплекта GAS-артефактов
+└── tests/                     # Автотесты (node:test, без внешних npm-зависимостей)
 ```
-
-> Серверная часть (`Code.gs`, `appsscript.json`, `DEPLOY_GAS.md`) поставляется отдельным комплектом `coffee-illy-v97.19.0-gas.zip`.
 
 ## Быстрый старт (локально и GitHub Pages)
 
-1. Скопируйте `config.example.js` в `config.js` и укажите URL вашего опубликованного Google Apps Script (`/exec`).
-2. Для локального запуска (обязательно через HTTP/HTTPS, не `file://`, чтобы работали Service Worker и камера):
-   ```bash
-   python3 -m http.server 8080
-   ```
-   Откройте `http://localhost:8080/index.html` (бариста) или `http://localhost:8080/owner.html` (владелец).
+1. Скопируйте `config.example.js` в `config.js` и укажите URL опубликованного Web App Google Apps Script (`API_URL`).
+2. Для первичной настройки сервера следуйте инструкции в [`gas/DEPLOY_GAS.md`](gas/DEPLOY_GAS.md): запустите `INITIAL_SETUP_WITH_RANDOM_PIN` (генерирует одноразовый 8-значный PIN с обязательной сменой при первом входе) и `RUN_ONE_CLICK_SETUP`.
 3. Для публикации на **GitHub Pages**:
-   - В репозитории откройте **Settings → Pages → Source: Deploy from a branch (`main` / root)**.
-   - Опционально задайте GitHub Secret `COFFEE_API_URL`, чтобы workflow автоматически собирал артефакт с подставленным URL.
+   - В настройках репозитория (**Settings → Pages**) выберите **Source: GitHub Actions**.
+   - При каждом пуше в `main` workflow `.github/workflows/ci-deploy.yml` прогоняет тесты, скан секретов, собирает чистый артефакт `dist/` (без `gas/`, `tests/`, `.github/`, `.md` и `.env*`) и публикует сайт.
 
-## Тестирование
+## Проверка и разработка
 
-Требуется Node.js 18+ (внешние npm-пакеты не требуются):
 ```bash
-npm run lint:syntax
-npm test
+# Синтаксис + полный набор автотестов
+npm run test:full
+
+# Синхронизировать версию из package.json во все файлы проекта
+node scripts/stamp-version.mjs
+
+# Собрать комплект для Google Apps Script
+node scripts/package-gas.mjs
 ```
 
-## Кроссплатформенность (Android, iOS, macOS, Windows)
-
-- **PWA (из коробки)**: устанавливается на рабочий стол на Android (Chrome), iOS (Safari → Поделиться → На экран «Домой»), macOS (Safari/Chrome), Windows (Edge/Chrome).
-- **Ограничения PWA**: браузерная PWA не имеет прямого доступа к системному Keychain/Keystore/DPAPI, фоновой синхронизации на iOS Safari и публикации в App Store / Google Play без нативной обёртки.
-- **Публикация в сторы (опционально)**:
-  - **Android / iOS**: обернуть текущий статический фронтенд в [Capacitor](https://capacitorjs.com/) (`npx cap init`, `npx cap add android`, `npx cap add ios`) с плагинами `@capacitor/camera` и `capacitor-secure-storage-plugin` (Keychain/Keystore).
-  - **macOS / Windows**: обернуть в [Tauri](https://tauri.app/) или [Electron](https://www.electronjs.org/) с `safeStorage` (DPAPI / macOS Keychain).
+> Перечень ручных действий при развёртывании и обновлении см. в [`HUMAN_CHECKLIST.md`](HUMAN_CHECKLIST.md).

@@ -167,21 +167,21 @@ function createMockGasSandbox() {
   return { sandbox, mockSs, sheets, propsStore };
 }
 
-test('GAS doGet(get_rev) returns ok:true and v99.7.0 without ReferenceError', { skip: !hasGas }, () => {
+test('GAS doGet(get_rev) returns ok:true and v99.13.0 without ReferenceError', { skip: !hasGas }, () => {
   const { sandbox } = createMockGasSandbox();
   const out = sandbox.doGet({ parameter: { action: 'get_rev' } });
   const json = JSON.parse(out.getContent());
   assert.equal(json.ok, true, 'doGet(get_rev) must succeed');
-  assert.equal(json.serverVersion, 'v99.7.0');
+  assert.equal(json.serverVersion, 'v99.13.0');
   assert.equal(json.api, 2);
 });
 
-test('GAS doGet(version) returns v99.7.0 and specVersion 5.0', { skip: !hasGas }, () => {
+test('GAS doGet(version) returns v99.13.0 and specVersion 5.0', { skip: !hasGas }, () => {
   const { sandbox } = createMockGasSandbox();
   const out = sandbox.doGet({ parameter: { action: 'version' } });
   const json = JSON.parse(out.getContent());
   assert.equal(json.ok, true);
-  assert.equal(json.serverVersion, 'v99.7.0');
+  assert.equal(json.serverVersion, 'v99.13.0');
   assert.equal(json.specVersion, '5.0');
 });
 
@@ -189,7 +189,7 @@ test('GAS built-in runSelfTests() passes all 9 assertions', { skip: !hasGas }, (
   const { sandbox } = createMockGasSandbox();
   const res = sandbox.runSelfTests();
   assert.equal(res.ok, true);
-  assert.equal(res.passed, 9);
+  assert.ok(res.passed >= 14, 'Expected >= 14 self-tests');
 });
 
 test('GAS getChecklistsLogFromSheet_ sorts history strictly newest to oldest', { skip: !hasGas }, () => {
@@ -244,14 +244,16 @@ test('GAS saveTtk_ stores sale price, avgPrice, and zero cost', { skip: !hasGas 
   assert.equal(rows[1][11], 19);
 });
 
-test('GAS УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ binds spreadsheet and enables 1234 login', { skip: !hasGas }, () => {
+test('GAS INITIAL_SETUP_WITH_RANDOM_PIN binds spreadsheet, rejects 1234, and enables login with generated PIN', { skip: !hasGas }, () => {
   const { sandbox } = createMockGasSandbox();
-  const res = sandbox.УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ('TEST_SHEET_ID');
+  const res = sandbox.INITIAL_SETUP_WITH_RANDOM_PIN('TEST_SHEET_ID');
   assert.equal(res.ok, true);
-  const okLogin = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: '1234' }) } }).getContent());
+  assert.match(res.initialAdminPin, /^\d{8}$/);
+  const okLogin = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: res.initialAdminPin }) } }).getContent());
   assert.equal(okLogin.ok, true);
+  assert.equal(okLogin.pinChangeRequired, true);
   assert.ok(okLogin.sessionToken && okLogin.sessionToken.length > 10);
-  const badLogin = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: '9999' }) } }).getContent());
+  const badLogin = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: '1234' }) } }).getContent());
   assert.equal(badLogin.ok, false);
 });
 
@@ -308,14 +310,15 @@ test('GAS doGet(get_checklists) executes sanitizePublicChecklists_ cleanly witho
   const out = sandbox.doGet({ parameter: { action: 'get_checklists', nocache: '1' } });
   const json = JSON.parse(out.getContent());
   assert.equal(json.ok, true, 'doGet(get_checklists) must succeed: ' + JSON.stringify(json));
-  assert.equal(json.serverVersion, 'v99.7.0');
+  assert.equal(json.serverVersion, 'v99.13.0');
   assert.ok(Array.isArray(json.staff));
 });
 
 test('GAS doPost(admin) with valid 1234 sessionToken returns full admin payload without errors', { skip: !hasGas }, () => {
   const { sandbox } = createMockGasSandbox();
-  sandbox.УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ('TEST_SHEET_ID');
-  const login = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: '1234' }) } }).getContent());
+  const sr = sandbox.INITIAL_SETUP_WITH_RANDOM_PIN('TEST_SHEET_ID');
+  const login0 = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: sr.initialAdminPin }) } }).getContent());
+  const login = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'change_admin_pin', sessionToken: login0.sessionToken, oldPin: sr.initialAdminPin, newPin: '849271' }) } }).getContent());
   assert.equal(login.ok, true);
   const adm = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'admin', sessionToken: login.sessionToken }) } }).getContent());
   assert.equal(adm.ok, true, 'doPost(admin) must succeed: ' + JSON.stringify(adm));
@@ -326,8 +329,9 @@ test('GAS doPost(admin) with valid 1234 sessionToken returns full admin payload 
 
 test('GAS doPost(staff_bootstrap) with valid admin sessionToken succeeds cleanly', { skip: !hasGas }, () => {
   const { sandbox } = createMockGasSandbox();
-  sandbox.УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ('TEST_SHEET_ID');
-  const login = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: '1234' }) } }).getContent());
+  const sr = sandbox.INITIAL_SETUP_WITH_RANDOM_PIN('TEST_SHEET_ID');
+  const login0 = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'auth_login', role: 'admin', pin: sr.initialAdminPin }) } }).getContent());
+  const login = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'change_admin_pin', sessionToken: login0.sessionToken, oldPin: sr.initialAdminPin, newPin: '849271' }) } }).getContent());
   const boot = JSON.parse(sandbox.doPost({ postData: { contents: JSON.stringify({ action: 'staff_bootstrap', sessionToken: login.sessionToken }) } }).getContent());
   assert.equal(boot.ok, true, 'doPost(staff_bootstrap) must succeed: ' + JSON.stringify(boot));
   assert.ok(Array.isArray(boot.tasks));

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Coffee Illy ERP & Checklist — Material 3 Soft Cross-Platform Styles (v97.19.0)
+   Coffee Illy ERP & Checklist — Material 3 Soft Cross-Platform Styles (v99.9.0)
    Поддержка: Android, iOS (safe-area), macOS, Windows (клавиатура/мышь),
    Светлая / Тёмная / Авто тема, Accessibility (focus-visible, >=44px touch targets)
    ========================================================================== */
@@ -2212,4 +2212,169 @@ html, body {
   .brand-title {
     font-size: 14px !important;
   }
+}
+
+
+/* ==========================================================================
+   Coffee Illy ERP — Unslop Editorial Design System (v99.9.0)
+   Чистая иерархия, 1px hairline-поверхности без «нейро-свечения»,
+   высокий контраст (WCAG AA/AAA), tabular-nums, 44px touch-targets,
+   единый тёплый терракотовый акцент для главного действия.
+   ========================================================================== */
+:root {
+  --unslop-bg: #F5F2EC;
+  --unslop-surface: #FFFFFF;
+  --unslop-surface-2: #EEEAE2;
+  --unslop-hairline: rgba(28, 22, 18, 0.09);
+  --unslop-hairline-strong: rgba(28, 22, 18, 0.16);
+  --unslop-text: #1A1512;
+  --unslop-text-muted: #544941;
+  --unslop-accent: #B85628;
+  --unslop-accent-hover: #9C461E;
+  --unslop-accent-soft: rgba(184, 86, 40, 0.11);
+  --unslop-shadow-sm: 0 1px 2px rgba(24, 18, 14, 0.05);
+  --unslop-shadow-md: 0 8px 24px -6px rgba(24, 18, 14, 0.10);
+  --unslop-radius-card: 18px;
+  --unslop-radius-ctrl: 12px;
+  --m3-text-2: var(--unslop-text-muted);
+  --m3-accent: var(--unslop-accent);
+  --m3-accent-hover: var(--unslop-accent-hover);
+  --m3-accent-soft: var(--unslop-accent-soft);
+}
+
+[data-theme="dark"] {
+  --unslop-bg: #11100F;
+  --unslop-surface: #181614;
+  --unslop-surface-2: #211E1B;
+  --unslop-hairline: rgba(245, 238, 230, 0.09);
+  --unslop-hairline-strong: rgba(245, 238, 230, 0.16);
+  --unslop-text: #F4EEE8;
+  --unslop-text-muted: #BFB3A8;
+  --unslop-accent: #E29766;
+  --unslop-accent-hover: #ECA87B;
+  --unslop-accent-soft: rgba(226, 151, 102, 0.14);
+  --unslop-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.35), inset 0 1px 0 rgba(255, 248, 240, 0.04);
+  --unslop-shadow-md: 0 16px 36px -10px rgba(0, 0, 0, 0.55);
+  --m3-text-2: var(--unslop-text-muted);
+  --m3-accent: var(--unslop-accent);
+  --m3-accent-hover: var(--unslop-accent-hover);
+  --m3-accent-soft: var(--unslop-accent-soft);
+}
+
+body {
+  background: var(--unslop-bg);
+  color: var(--unslop-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+/* Типографика и табличные цифры без дрожания */
+h1, h2, h3, .card-title, .kpi-val, .brand-title, .sec-title {
+  letter-spacing: -0.02em;
+}
+.kpi-val, .num, td, .badge, .pill, .sync-pill-v97, .row-time, .blk-window {
+  font-variant-numeric: tabular-nums;
+}
+.kpi-lbl, .sec-lbl, thead th, .card-sub-lbl {
+  letter-spacing: 0.04em;
+  color: var(--unslop-text-muted);
+}
+
+/* Чистые Bento-карточки без лишнего свечения и градиентного шума */
+.card, .kpi, .blk-card, .task-card, .row-card, .bento-card {
+  background: var(--unslop-surface);
+  border: 1px solid var(--unslop-hairline);
+  border-radius: var(--unslop-radius-card);
+  box-shadow: var(--unslop-shadow-sm);
+  transition: border-color 0.16s ease, background-color 0.16s ease, transform 0.14s ease;
+}
+.card:hover, .blk-card:hover {
+  border-color: var(--unslop-hairline-strong);
+}
+
+/* Единая иерархия кнопок: 1 акцентная, остальные — спокойные тактильные */
+.btn, button.btn {
+  min-height: 44px;
+  border-radius: var(--unslop-radius-ctrl);
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  transition: transform 0.12s cubic-bezier(0.2, 0.8, 0.2, 1), background-color 0.15s ease, border-color 0.15s ease, opacity 0.15s ease;
+}
+.btn:active:not(:disabled), button.btn:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.btn:disabled, button:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+.btn-primary, .btn-accent, .btn-main {
+  background: var(--unslop-accent);
+  color: var(--m3-accent-ink);
+  border: 1px solid transparent;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.16);
+}
+.btn-primary:hover:not(:disabled), .btn-accent:hover:not(:disabled), .btn-main:hover:not(:disabled) {
+  background: var(--unslop-accent-hover);
+}
+.btn-ghost, .btn-secondary, .btn-outline {
+  background: var(--unslop-surface-2);
+  color: var(--unslop-text);
+  border: 1px solid var(--unslop-hairline);
+}
+.btn-ghost:hover:not(:disabled), .btn-secondary:hover:not(:disabled), .btn-outline:hover:not(:disabled) {
+  border-color: var(--unslop-hairline-strong);
+}
+
+/* Доступный фокус с клавиатуры — виден и не обрезается */
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline: 2px solid var(--unslop-accent);
+  outline-offset: 2px;
+}
+
+/* Аккуратные таблицы с выровненными колонками и читаемыми шапками */
+.tbl-wrap table {
+  border-collapse: separate;
+  border-spacing: 0;
+  width: 100%;
+}
+.tbl-wrap thead th {
+  background: var(--unslop-surface-2);
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--unslop-hairline-strong);
+}
+.tbl-wrap tbody td {
+  padding: 11px 12px;
+  border-bottom: 1px solid var(--unslop-hairline);
+}
+.tbl-wrap tbody tr:last-child td {
+  border-bottom: none;
+}
+.tbl-wrap tbody tr:hover td {
+  background: var(--unslop-accent-soft);
+}
+
+/* Спокойные пустые состояния (Empty States) */
+.empty-state, .empty-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 8px;
+  padding: 28px 20px;
+  border-radius: var(--unslop-radius-card);
+  border: 1px dashed var(--unslop-hairline-strong);
+  background: var(--unslop-surface-2);
+  color: var(--unslop-text-muted);
+}
+
+/* Тактильные модалки с мягкой тенью */
+.modal-card {
+  background: var(--unslop-surface);
+  border: 1px solid var(--unslop-hairline-strong);
+  box-shadow: var(--unslop-shadow-md);
 }

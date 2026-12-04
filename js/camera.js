@@ -1,5 +1,5 @@
 /**
- * Coffee Illy — Cross-Platform Apple Liquid Glass Camera Module (v99.7.0)
+ * Coffee Illy — Cross-Platform Apple Liquid Glass Camera Module (v99.8.0)
  * Единый модуль камеры с однократным запросом разрешения при входе в терминал:
  * - prewarm({ keepAlive: true }) запрашивает доступ 1 раз при входе и держит поток
  *   в энергосберегающей паузе (track.enabled = false) без повторных запросов getUserMedia
@@ -631,8 +631,39 @@
     });
   }
 
+  function compressDataUrl(dataUrl, opts) {
+    opts = opts || {};
+    var maxDim = Math.max(320, Math.min(2560, Number(opts.maxDim) || MAX_PHOTO_DIM));
+    var quality = Math.max(0.4, Math.min(0.95, Number(opts.quality) || JPEG_QUALITY));
+    if (typeof dataUrl !== 'string' || !/^data:image\//i.test(dataUrl)) return Promise.resolve(dataUrl || '');
+    if (typeof document === 'undefined' || typeof Image === 'undefined') return Promise.resolve(dataUrl);
+    return new Promise(function (resolve) {
+      var img = new Image();
+      img.onload = function () {
+        try {
+          var w = img.naturalWidth || img.width || maxDim;
+          var h = img.naturalHeight || img.height || maxDim;
+          var scale = Math.min(1, maxDim / Math.max(w, h));
+          var cw = Math.max(1, Math.round(w * scale));
+          var ch = Math.max(1, Math.round(h * scale));
+          var canvas = document.createElement('canvas');
+          canvas.width = cw;
+          canvas.height = ch;
+          var ctx = canvas.getContext('2d');
+          if (!ctx) { resolve(dataUrl); return; }
+          ctx.drawImage(img, 0, 0, cw, ch);
+          var out = canvas.toDataURL('image/jpeg', quality);
+          resolve(out && out.length < dataUrl.length ? out : dataUrl);
+        } catch (_) { resolve(dataUrl); }
+      };
+      img.onerror = function () { resolve(dataUrl); };
+      img.src = dataUrl;
+    });
+  }
+
   var api = {
-    version: 'v99.7.0',
+    version: 'v99.13.0',
+    compressDataUrl: compressDataUrl,
     MAX_VIDEO_SEC: MAX_VIDEO_SEC,
     prewarm: prewarm,
     open: open,

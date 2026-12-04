@@ -265,4 +265,32 @@
       Haptic.tap('light');
     }
   }, { passive: true });
+
+  // P3-1 A11y keyboard navigation for open custom-select listbox
+  document.addEventListener('keydown', function (e) {
+    var openList = document.querySelector('.csel-list.open, .csel-menu.open, [role="listbox"].open');
+    if (!openList) return;
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End' && e.key !== 'Enter') return;
+    var items = Array.prototype.slice.call(openList.querySelectorAll('[role="option"], .csel-opt, .csel-item'));
+    if (!items.length) return;
+    var activeIdx = items.findIndex(function (el) { return el === document.activeElement || el.classList.contains('active') || el.getAttribute('aria-selected') === 'true'; });
+    if (e.key === 'ArrowDown') {
+      e.preventDefault();
+      var next = items[(activeIdx + 1) % items.length];
+      if (next && next.focus) next.focus();
+    } else if (e.key === 'ArrowUp') {
+      e.preventDefault();
+      var prev = items[(activeIdx - 1 + items.length) % items.length];
+      if (prev && prev.focus) prev.focus();
+    } else if (e.key === 'Home') {
+      e.preventDefault();
+      if (items[0] && items[0].focus) items[0].focus();
+    } else if (e.key === 'End') {
+      e.preventDefault();
+      if (items[items.length - 1] && items[items.length - 1].focus) items[items.length - 1].focus();
+    } else if (e.key === 'Enter' && document.activeElement && openList.contains(document.activeElement)) {
+      e.preventDefault();
+      document.activeElement.click();
+    }
+  });
 })();

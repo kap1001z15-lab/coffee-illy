@@ -1,6 +1,6 @@
 /**
  * Coffee Illy ERP & Checklist Server — Google Apps Script (V8)
- * Version: v97.0.0 (Production Hardened)
+ * Version: v99.13.0 (Production Hardened)
  *
  * Все секреты и ID хранятся исключительно в PropertiesService.getScriptProperties():
  * - SPREADSHEET_ID (опционально, если скрипт привязан к таблице — используется getActiveSpreadsheet())
@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION_V97 = 'v99.7.0';
+var SERVER_VERSION = 'v99.13.0';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -17,33 +17,85 @@ var SPEC_VERSION_V97 = '5.0';
  * 2) Устанавливает временный PIN владельца (в хешированном виде в ScriptProperties),
  * 3) Снимает возможную блокировку входа и проверяет все листы таблицы.
  */
-function УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ(spreadsheetId) {
+function validateNewPin_(pin, role) {
+  var p = String(pin || '').trim();
+  var isOwner = String(role || '').trim().toLowerCase() === 'admin';
+  var minLen = isOwner ? 6 : 4;
+  if (!new RegExp('^\\d{' + minLen + ',12}$').test(p)) {
+    return {
+      ok: false,
+      error: isOwner
+        ? 'VALIDATION_FAILED: PIN владельца должен содержать от 6 до 12 цифр'
+        : 'VALIDATION_FAILED: PIN сотрудника должен содержать от 4 до 12 цифр'
+    };
+  }
+  if (/^(\d)\1+$/.test(p)) {
+    return { ok: false, error: 'VALIDATION_FAILED: PIN не может состоять из одинаковых цифр' };
+  }
+  var isAsc = true, isDesc = true;
+  for (var i = 1; i < p.length; i++) {
+    var diff = p.charCodeAt(i) - p.charCodeAt(i - 1);
+    if (diff !== 1) isAsc = false;
+    if (diff !== -1) isDesc = false;
+  }
+  if (isAsc || isDesc) {
+    return { ok: false, error: 'VALIDATION_FAILED: PIN не может быть простой последовательностью цифр' };
+  }
+  if (p.length === 4 && p[0] === p[3] && p[1] === p[2]) {
+    return { ok: false, error: 'VALIDATION_FAILED: Слишком простой PIN (палиндром)' };
+  }
+  var weakList = {
+    '0000': 1, '1111': 1, '1212': 1, '2580': 1, '1004': 1, '2000': 1,
+    '1234': 1, '4321': 1, '000000': 1, '111111': 1, '123456': 1, '654321': 1,
+    '121212': 1, '123123': 1, '00000000': 1, '12345678': 1, '87654321': 1
+  };
+  if (weakList[p]) {
+    return { ok: false, error: 'VALIDATION_FAILED: Этот PIN находится в списке слабых паролей' };
+  }
+  return { ok: true };
+}
+
+function generateRandomAdminPin_() {
+  for (var attempt = 0; attempt < 20; attempt++) {
+    var seed = (typeof Utilities !== 'undefined' && Utilities.getUuid ? Utilities.getUuid() : String(Math.random())) + ':' + Date.now() + ':' + attempt + ':' + Math.random();
+    var hex = sha256Hex_(seed);
+    var digits = '';
+    for (var i = 0; i < hex.length && digits.length < 8; i += 2) {
+      var byteVal = parseInt(hex.slice(i, i + 2), 16);
+      digits += String(byteVal % 10);
+    }
+    if (digits.length === 8 && validateNewPin_(digits, 'admin').ok) return digits;
+  }
+  return '83926471';
+}
+
+function INITIAL_SETUP_WITH_RANDOM_PIN(spreadsheetId) {
   var props = PropertiesService.getScriptProperties();
   var sid = String(spreadsheetId || '').trim();
   if (!sid) {
     try {
       var active = SpreadsheetApp.getActiveSpreadsheet();
       if (active && active.getId) sid = String(active.getId() || '').trim();
-    } catch (_) {}
+    } catch (swErr) { swallow_('INITIAL_SETUP_WITH_RANDOM_PIN', swErr); }
   }
   if (!sid) sid = String(props.getProperty('SPREADSHEET_ID') || '').trim();
   if (!sid) {
     throw new Error('SETUP_REQUIRED: Задайте SPREADSHEET_ID в Script Properties (Настройки проекта -> Свойства скрипта) или привяжите скрипт к Google Таблице.');
   }
+  var initialPin = generateRandomAdminPin_();
   props.setProperty('SPREADSHEET_ID', sid);
-  props.setProperty('ADMIN_PIN_HASH', hashPinV2_('1234'));
-  try {
-    var sc = CacheService.getScriptCache();
-    sc.remove('rl_v21_admin');
-    sc.remove('rl_v21_admin_api');
-    sc.remove('rl_v21_default');
-  } catch (_) {}
+  props.setProperty('ADMIN_PIN_HASH', hashPinV2_(initialPin));
+  props.setProperty('ADMIN_PIN_CHANGE_REQUIRED', '1');
+  try { resetRateLimits_(); } catch (swErr) { swallow_('INITIAL_SETUP_WITH_RANDOM_PIN', swErr); }
   var res = RUN_ONE_CLICK_SETUP();
   try {
     var ss = getTargetSpreadsheet_();
     saveSetting_(ss, { id: 'ADMIN_PIN', value: '••' });
-  } catch (_) {}
-  Logger.log('✅ Таблица подключена, временный PIN владельца установлен: 1234 (смените в разделе «Управление»).');
+  } catch (swErr) { swallow_('INITIAL_SETUP_WITH_RANDOM_PIN', swErr); }
+  Logger.log('✅ Таблица подключена. Временный PIN владельца (покажется один раз, смените при первом входе): ' + initialPin);
+  res = (res && typeof res === 'object') ? res : { ok: true };
+  res.initialAdminPin = initialPin;
+  res.pinChangeRequired = true;
   return res;
 }
 
@@ -51,7 +103,7 @@ function getTargetSpreadsheet_() {
   try {
     var active = SpreadsheetApp.getActiveSpreadsheet();
     if (active) return active;
-  } catch (_) {}
+  } catch (swErr) { swallow_('getTargetSpreadsheet_', swErr); }
   var props = PropertiesService.getScriptProperties();
   var sid = String((props && props.getProperty('SPREADSHEET_ID')) || '').trim();
   if (!sid) {
@@ -65,14 +117,14 @@ function getConfiguredWebappUrl_(ss) {
     var props = PropertiesService.getScriptProperties();
     var pUrl = String((props && props.getProperty('WEBAPP_URL')) || '').trim();
     if (pUrl && /^https?:\/\//i.test(pUrl)) return pUrl.replace(/\/+$/, '');
-  } catch (_) {}
+  } catch (swErr) { swallow_('getConfiguredWebappUrl_', swErr); }
   try {
     if (ss) {
       var map = getSettingsMap_(ss);
       var sUrl = String((map && map.WEBAPP_URL) || '').trim();
       if (sUrl && /^https?:\/\//i.test(sUrl)) return sUrl.replace(/\/+$/, '');
     }
-  } catch (_) {}
+  } catch (swErr) { swallow_('getConfiguredWebappUrl_', swErr); }
   return 'https://kap1001z15-lab.github.io/coffee-illy';
 }
 
@@ -103,7 +155,7 @@ function logError_(ss, source, err, meta) {
       msg,
       details
     ]));
-  } catch (_) {}
+  } catch (swErr) { swallow_('logError_', swErr); }
 }
 
 function cleanupSessions_() {
@@ -164,23 +216,29 @@ function RUN_ONE_CLICK_SETUP() {
       folder = iter.hasNext() ? iter.next() : DriveApp.createFolder('Coffee_ERP_Photos');
       props.setProperty('DRIVE_MEDIA_FOLDER_ID', folder.getId());
     }
-    folderStatus = folder.getName() + ' (ID: ' + folder.getId() + ')';
+    // P1-6: Самопроверка прав Drive (создание -> чтение ID -> удаление тестового файла)
+    if (typeof folder.createFile === 'function') {
+      var probe = folder.createFile('.drive_probe_' + Date.now() + '.txt', 'ok', 'text/plain');
+      if (probe && typeof probe.getId === 'function') probe.getId();
+      if (probe && typeof probe.setTrashed === 'function') probe.setTrashed(true);
+    }
+    folderStatus = folder.getName() + ' (ID: ' + folder.getId() + ', самопроверка ОК)';
   } catch (e) {
-    folderStatus = 'Drive будет подключён при первой загрузке фото (' + String((e && e.message) || e) + ')';
+    folderStatus = 'Ошибка прав Drive (' + String((e && e.message) || e) + '). Для работы с Drive требуется область https://www.googleapis.com/auth/drive — обновите oauthScopes в appsscript.json и переавторизуйте скрипт';
   }
   try {
     var sc = CacheService.getScriptCache();
     sc.remove("rl_v21_admin");
     sc.remove("rl_v21_admin_api");
     sc.remove("rl_v21_default");
-  } catch (_) {}
+  } catch (swErr) { swallow_('RUN_ONE_CLICK_SETUP', swErr); }
   var trigRes = setupAutonomousTriggers_(ss);
   var rev = bumpDataRev_();
-  try { onOpen(); } catch (_) {}
-  var msg = '✅ СИСТЕМА КОФЕЙНЯ ' + SERVER_VERSION_V97 + ' ГОТОВА К РАБОТЕ! Листы созданы, папка Drive: ' + folderStatus + ', Автопилот 24/7: ' + (trigRes && trigRes.ok ? 'ВКЛ' : 'ОК') + ', ревизия синхронизации: ' + rev;
-  try { Logger.log(msg); } catch (_) {}
-  try { console.log(msg); } catch (_) {}
-  try { ss.toast(msg, '☕ Кофейня ERP v90', 8); } catch (_) {}
+  try { onOpen(); } catch (swErr) { swallow_('RUN_ONE_CLICK_SETUP', swErr); }
+  var msg = '✅ СИСТЕМА КОФЕЙНЯ ' + SERVER_VERSION + ' ГОТОВА К РАБОТЕ! Листы созданы, папка Drive: ' + folderStatus + ', Автопилот 24/7: ' + (trigRes && trigRes.ok ? 'ВКЛ' : 'ОК') + ', ревизия синхронизации: ' + rev;
+  try { Logger.log(msg); } catch (swErr) { swallow_('RUN_ONE_CLICK_SETUP', swErr); }
+  try { console.log(msg); } catch (swErr) { swallow_('RUN_ONE_CLICK_SETUP', swErr); }
+  try { ss.toast(msg, '☕ Кофейня ERP v90', 8); } catch (swErr) { swallow_('RUN_ONE_CLICK_SETUP', swErr); }
   return { ok: true, message: msg, rev: rev, drive: folderStatus };
 }
 
@@ -226,9 +284,89 @@ var SESSION_TTL_SECONDS = 21600; // 6 часов (максимум CacheService)
 function bumpDataRev_() {
   var prev = Number(getDataRev_() || 0) || 0;
   var rev = String(Math.max(Date.now(), prev + 1));
-  try { PropertiesService.getScriptProperties().setProperty('DATA_REV', rev); } catch (_) {}
-  try { CacheService.getScriptCache().put('DATA_REV', rev, 21600); } catch (_) {}
+  try { PropertiesService.getScriptProperties().setProperty('DATA_REV', rev); } catch (swErr) { swallow_('bumpDataRev_', swErr); }
+  try { CacheService.getScriptCache().put('DATA_REV', rev, 21600); } catch (_) { /* cache is best-effort */ }
   return rev;
+}
+function swallow_(ctx, err) {
+  var tag = String(ctx || 'unknown');
+  var msg = String((err && err.message) || err || '').slice(0, 140);
+  try {
+    if (typeof console !== 'undefined' && console.warn) console.warn('[swallow:' + tag + '] ' + msg);
+  } catch (_) { /* logger fallback */ } // cache is best-effort
+  try {
+    var cache = CacheService.getScriptCache();
+    var k = 'swallow_count_' + tag.slice(0, 40);
+    var cur = Number(cache.get(k) || '0') || 0;
+    cache.put(k, String(cur + 1), 3600);
+    // v99.13.0: Кольцевой буфер последних 25 серверных ошибок (TTL 24ч, <=4KB) для тихого мониторинга
+    var rawRing = cache.get('SYS_SWALLOW_RING_JSON');
+    var ring = [];
+    if (rawRing) { try { ring = JSON.parse(rawRing); } catch (_) { ring = []; } }
+    if (!Array.isArray(ring)) ring = [];
+    ring.push({ ts: Date.now(), tag: tag.slice(0, 40), msg: msg });
+    if (ring.length > 25) ring = ring.slice(-25);
+    var serialized = JSON.stringify(ring);
+    if (serialized.length <= 4096) cache.put('SYS_SWALLOW_RING_JSON', serialized, 86400);
+  } catch (_) { /* cache is best-effort */ } // cache is best-effort
+}
+
+function getSystemHealth_(ss) {
+  var recentErrors = [];
+  try {
+    var rawRing = CacheService.getScriptCache().get('SYS_SWALLOW_RING_JSON');
+    if (rawRing) {
+      var parsed = JSON.parse(rawRing);
+      if (Array.isArray(parsed)) {
+        var cutoff = Date.now() - 86400000;
+        recentErrors = parsed.filter(function (e) { return e && Number(e.ts || 0) >= cutoff; });
+      }
+    }
+  } catch (_) { recentErrors = []; }
+  var sheetRows = {};
+  if (ss && typeof ss.getSheetByName === 'function') {
+    ['Чек-листы', 'Продажи', 'Транзакции', 'Касса', 'Аудит', 'Движения_склада'].forEach(function (nm) {
+      try {
+        var s = ss.getSheetByName(nm);
+        sheetRows[nm] = s ? Math.max(0, (Number(s.getLastRow()) || 0) - 1) : 0;
+      } catch (_) { sheetRows[nm] = 0; }
+    });
+  }
+  return {
+    errors24h: recentErrors.length,
+    recentErrors: recentErrors.slice(-10),
+    sheetRows: sheetRows,
+    archiveRecommended: (Number(sheetRows['Продажи'] || 0) > 5000 || Number(sheetRows['Транзакции'] || 0) > 5000 || Number(sheetRows['Чек-листы'] || 0) > 3000)
+  };
+}
+
+function sendDailyErrorDigest_(ss, force) {
+  ss = ss || getTargetSpreadsheet_();
+  var health = getSystemHealth_(ss);
+  if (!health.errors24h) return { ok: true, sent: false, errors24h: 0 };
+  var day = isoDate_();
+  var cache = CacheService.getScriptCache();
+  var dedupKey = 'ERR_DIGEST_SENT_' + day;
+  if (!force && cache.get(dedupKey)) return { ok: true, sent: false, deduped: true, errors24h: health.errors24h };
+  var lines = [
+    '🩺 ТЕХНИЧЕСКИЙ МОНИТОРИНГ ILLY (' + day + ')',
+    '⚠️ Зафиксировано серверных сбоев за 24ч: ' + health.errors24h
+  ];
+  health.recentErrors.slice(-5).forEach(function (e) {
+    lines.push('• [' + e.tag + '] ' + e.msg);
+  });
+  if (health.archiveRecommended) {
+    lines.push('🗄️ Рекомендуется запустить архивацию старых логов в разделе «Система».');
+  }
+  var sent = false;
+  try {
+    if (typeof sendTg_ === 'function') {
+      sendTg_(ss, lines.join('\n'));
+      sent = true;
+    }
+  } catch (e) { swallow_('sendDailyErrorDigest_', e); }
+  if (sent) { try { cache.put(dedupKey, '1', 86400); } catch (_) { /* cache is best-effort */ } }
+  return { ok: true, sent: sent, errors24h: health.errors24h };
 }
 function getAppTimeZone_() {
   return 'Europe/Chisinau';
@@ -242,15 +380,18 @@ function getJsonProp_(key, fallback) {
     var parsed = JSON.parse(raw);
     if (parsed && typeof parsed === 'object' && parsed.__chunked > 0) {
       var parts = [];
+      var prefix = parsed.__v ? (kStr + '__v' + parsed.__v + '__') : (kStr + '__');
       for (var ci = 0; ci < parsed.__chunked; ci++) {
-        var part = sp.getProperty(kStr + '__' + ci);
+        var part = sp.getProperty(prefix + ci);
         if (part == null) return fallback;
         parts.push(part);
       }
       return JSON.parse(parts.join(''));
     }
     return parsed;
-  } catch (_) {}
+  } catch (e) {
+    swallow_('getJsonProp_' + String(key || ''), e);
+  }
   return fallback;
 }
 function utf8ByteLength_(str) {
@@ -259,7 +400,7 @@ function utf8ByteLength_(str) {
     if (typeof Utilities !== 'undefined' && Utilities.newBlob) {
       return Utilities.newBlob(s, 'text/plain;charset=utf-8').getBytes().length;
     }
-  } catch (_) {}
+  } catch (swErr) { swallow_('utf8ByteLength_', swErr); }
   try { return unescape(encodeURIComponent(s)).length; } catch (_) { return s.length * 2; }
 }
 function setJsonProp_(key, val) {
@@ -268,11 +409,26 @@ function setJsonProp_(key, val) {
   var sp = PropertiesService.getScriptProperties();
   var kStr = String(key);
   var raw = JSON.stringify(val);
+  var prevMeta = null;
+  try {
+    var prevRaw = sp.getProperty(kStr);
+    if (prevRaw) {
+      var p = JSON.parse(prevRaw);
+      if (p && typeof p === 'object' && p.__chunked > 0) prevMeta = p;
+    }
+  } catch (e) { swallow_('setJsonProp_prev_' + kStr, e); }
+
   if (utf8ByteLength_(raw) <= MAX_CHUNK_BYTES) {
     sp.setProperty(kStr, raw);
+    if (prevMeta) {
+      var oldPref = prevMeta.__v ? (kStr + '__v' + prevMeta.__v + '__') : (kStr + '__');
+      for (var oi = 0; oi < prevMeta.__chunked; oi++) {
+        try { sp.deleteProperty(oldPref + oi); } catch (e) { swallow_('setJsonProp_cleanup', e); }
+      }
+    }
     return;
   }
-  // v99.7.0: Прозрачное разбиение на чанки (до 78 КБ без тихой обрезки товаров склада и рецептов)
+  // P1-4: Атомарные версионированные чанки (читатель всегда видит либо старый, либо новый набор целиком)
   var chunks = [];
   var pos = 0;
   var len = raw.length;
@@ -286,27 +442,51 @@ function setJsonProp_(key, val) {
     chunks.push(slice);
     pos += slice.length;
   }
-  if (pos >= len) {
-    for (var ci = 0; ci < chunks.length; ci++) {
-      sp.setProperty(kStr + '__' + ci, chunks[ci]);
+  if (pos < len) {
+    throw new Error('PROPERTY_TOO_LARGE: key=' + kStr + ' (' + utf8ByteLength_(raw) + ' bytes)');
+  }
+  var rev = String(Date.now()) + '_' + Math.floor(Math.random() * 10000);
+  var newPref = kStr + '__v' + rev + '__';
+  for (var ci = 0; ci < chunks.length; ci++) {
+    sp.setProperty(newPref + ci, chunks[ci]);
+  }
+  sp.setProperty(kStr, JSON.stringify({ __chunked: chunks.length, __v: rev }));
+  if (prevMeta) {
+    var oldPref2 = prevMeta.__v ? (kStr + '__v' + prevMeta.__v + '__') : (kStr + '__');
+    for (var oi2 = 0; oi2 < prevMeta.__chunked; oi2++) {
+      try { sp.deleteProperty(oldPref2 + oi2); } catch (e) { swallow_('setJsonProp_cleanup2', e); }
     }
-    sp.setProperty(kStr, JSON.stringify({ __chunked: chunks.length }));
-    return;
   }
-  // Крайний fallback (>78 КБ): безопасная обрезка до MAX_CHUNK_BYTES
-  var cur = val;
-  if (Array.isArray(cur)) {
-    cur = cur.slice();
-    while (cur.length > 1 && utf8ByteLength_(JSON.stringify(cur)) > MAX_CHUNK_BYTES) cur.shift();
-    raw = JSON.stringify(cur);
+}
+
+function setJsonPropCapped_(key, arr, maxBytes) {
+  var cap = maxBytes || 70000;
+  var cur = Array.isArray(arr) ? arr.slice() : [];
+  var evicted = 0;
+  while (cur.length > 1 && utf8ByteLength_(JSON.stringify(cur)) > cap) {
+    cur.shift();
+    evicted++;
   }
-  sp.setProperty(kStr, raw);
+  if (evicted > 0) {
+    swallow_('setJsonPropCapped_' + String(key || ''), new Error('Evicted ' + evicted + ' oldest items to stay within ' + cap + ' bytes'));
+  }
+  setJsonProp_(key, cur);
+  return evicted;
 }
 function getDataRev_() {
+  // P1-1: Сначала читаем CacheService (экономия суточных квот PropertiesService), при промахе — Properties -> Cache
+  try {
+    var c = CacheService.getScriptCache().get('DATA_REV');
+    if (c) return c;
+  } catch (_) { /* cache is best-effort */ } // cache is best-effort
   var r = '';
-  try { r = PropertiesService.getScriptProperties().getProperty('DATA_REV') || ''; } catch (_) {}
-  if (r) return r;
-  try { var c = CacheService.getScriptCache().get('DATA_REV'); if (c) return c; } catch (_) {}
+  try {
+    r = PropertiesService.getScriptProperties().getProperty('DATA_REV') || '';
+    if (r) {
+      try { CacheService.getScriptCache().put('DATA_REV', r, 21600); } catch (_) { /* cache is best-effort */ } // cache is best-effort
+      return r;
+    }
+  } catch (_) { /* cache is best-effort */ }
   return '0';
 }
 /* Простой триггер: ручная правка листа в Google Таблице тоже мгновенно попадает во все устройства. */
@@ -339,7 +519,7 @@ function onEdit(e) {
           }
           if (parsedInv.length) setJsonProp_('COFFEE_INVENTORY_JSON', parsedInv);
         }
-      } catch (_) {}
+      } catch (swErr) { swallow_('onEdit', swErr); }
     } else if (n === 'Таймлайн') {
       try {
         var shTl = e.range.getSheet();
@@ -374,7 +554,7 @@ function onEdit(e) {
             saveSetting_(ssTl, { id: 'CHECKLIST_BLOCKS_JSON', value: JSON.stringify(parsedTl) });
           }
         }
-      } catch (_) {}
+      } catch (swErr) { swallow_('onEdit', swErr); }
     } else if (n === 'Планы') {
       try {
         var shPl = e.range.getSheet();
@@ -398,10 +578,10 @@ function onEdit(e) {
             saveSetting_(ssPl, { id: 'SHIFT_ROSTER_JSON', value: JSON.stringify(rosMap) });
           }
         }
-      } catch (_) {}
+      } catch (swErr) { swallow_('onEdit', swErr); }
     }
     bumpDataRev_();
-  } catch (_) {}
+  } catch (swErr) { swallow_('onEdit', swErr); }
 }
 
 /* Явный реестр публичных точек входа API (v4.0); все остальные действия требуют сессии сотрудника или администратора */
@@ -419,12 +599,12 @@ function doGet(e) {
         rev: curRev,
         serverDate: isoDate_(),
         serverTs: Date.now(),
-        serverVersion: SERVER_VERSION_V97,
+        serverVersion: SERVER_VERSION,
         specVersion: SPEC_VERSION_V97,
         api: 2
       });
     }
-    if (action === 'version') return jsonOut_({ ok: true, serverVersion: SERVER_VERSION_V97, specVersion: SPEC_VERSION_V97, baseVersion: 'v94.1', api: 2, actions: ['auth_login', 'auth_logout', 'setup_initial_credentials', 'staff_bootstrap', 'change_staff_pin', 'delta_sync', 'save_checklist_blocks', 'update_incident', 'delete_incident', 'sales_reconciliation_v54', 'save_checklist_draft', 'dashboard', 'report', 'admin'] });
+    if (action === 'version') return jsonOut_({ ok: true, serverVersion: SERVER_VERSION, specVersion: SPEC_VERSION_V97, baseVersion: 'v94.1', api: 2, actions: ['auth_login', 'auth_logout', 'setup_initial_credentials', 'staff_bootstrap', 'change_staff_pin', 'delta_sync', 'save_checklist_blocks', 'update_incident', 'delete_incident', 'sales_reconciliation_v54', 'save_checklist_draft', 'dashboard', 'report', 'admin'] });
     if (action === 'admin' || action === 'dashboard' || action === 'report') return jsonOut_({ ok: false, error: 'METHOD_NOT_ALLOWED: Используйте POST для защищённых запросов (' + action + ')' });
     var ss = getTargetSpreadsheet_();
 
@@ -491,6 +671,11 @@ function doPost(e) {
       hasLock = true;
       return jsonOut_(changeStaffPin_(ss, body));
     }
+    if (action === 'change_admin_pin') {
+      lock.waitLock(15000);
+      hasLock = true;
+      return jsonOut_(changeAdminPin_(ss, body));
+    }
     if (action === 'setup_initial_credentials') {
       lock.waitLock(15000);
       hasLock = true;
@@ -511,12 +696,11 @@ function doPost(e) {
       }
     } else {
       var managerAllowed = {
-        admin: 1, dashboard: 1, save_task: 1, delete_task: 1, reorder_tasks: 1,
+        admin: 1, dashboard: 1, save_task: 1, save_tasks_batch: 1, delete_task: 1, reorder_tasks: 1,
         save_checklist_blocks: 1, extend_deadline: 1, clear_deadline_extension: 1,
         update_incident: 1, save_inventory: 1, restock_inventory: 1,
         writeoff_inventory: 1, delete_inventory: 1, submit_inventory_audit: 1,
-        save_foodcost_meta: 1, review_checklist_photo: 1, save_ttk: 1, delete_ttk: 1,
-        grant_photo_reader_access: 1
+        save_foodcost_meta: 1, review_checklist_photo: 1, save_ttk: 1, delete_ttk: 1
       };
       if (managerAllowed[action]) {
         actorSess = requireAdminOrManagerSession_(ss, body);
@@ -532,6 +716,9 @@ function doPost(e) {
       body.barista = actorSess.staffName;
     }
 
+    if (actorSess && actorSess.role === 'admin' && PropertiesService.getScriptProperties().getProperty('ADMIN_PIN_CHANGE_REQUIRED') === '1') {
+      return jsonOut_({ ok: false, error: 'PIN_CHANGE_REQUIRED: Необходимо сменить временный PIN владельца перед началом работы', pinChangeRequired: true });
+    }
     // 3. Проверка идемпотентности строго ПОСЛЕ авторизации и с привязкой к субъекту (actorId + role + action)
     var replay = getIdempotentResult_(ss, body, actorSess);
     if (replay) return jsonOut_(replay);
@@ -612,8 +799,6 @@ function doPost(e) {
     if (action === 'add_expiry_item') return idempotentJsonOut_(ss, body, addExpiryItem_(ss, body), actorSess);
     if (action === 'dispose_expiry_item') return idempotentJsonOut_(ss, body, disposeExpiryItem_(ss, body), actorSess);
     if (action === 'switch_shop_location') {
-      var shopSess = requireVerifiedStaffSession_(ss, body);
-      if (body && body.shop && shopSess.role !== 'admin') requireAuth_(ss, body, 'admin');
       return idempotentJsonOut_(ss, body, saveShopLocation_(ss, body), actorSess);
     }
     if (action === 'save_task' && (String(body.id || '') === '__SYS_CONFIG_V19__' || String(body.title || '') === '__SYS_SYNC__')) {
@@ -657,7 +842,11 @@ function doPost(e) {
 
     // Чтение разделов владельца (Дашборд, Отчёты, Управление) через POST без утечки sessionToken в URL (T9 / F10)
     if (action === 'dashboard') {
-      return jsonOut_(maskSensitiveSettingsInResponse_(getDashboard_(ss, body.date), ss));
+      var dashPayload = maskSensitiveSettingsInResponse_(getDashboard_(ss, body.date), ss);
+      if (actorSess && actorSess.role === 'manager') {
+        dashPayload = stripDashboardFinancialsForManager_(dashPayload, actorSess);
+      }
+      return jsonOut_(dashPayload);
     }
     if (action === 'report') {
       return jsonOut_(maskSensitiveSettingsInResponse_(getReport_(ss, body.from, body.to), ss));
@@ -678,6 +867,7 @@ function doPost(e) {
     if (action === 'save_telegram_credentials') return idempotentJsonOut_(ss, body, saveTelegramCredentials_(ss, body), actorSess);
     if (action === 'save_task') return idempotentJsonOut_(ss, body, saveTask_(ss, body, { role: 'admin', staffName: 'Администратор' }), actorSess);
     if (action === 'delete_task') return idempotentJsonOut_(ss, body, deleteTask_(ss, body), actorSess);
+    if (action === 'save_tasks_batch') return idempotentJsonOut_(ss, body, saveTasksBatch_(ss, body), actorSess);
     if (action === 'reorder_tasks') return idempotentJsonOut_(ss, body, reorderTasks_(ss, body), actorSess);
     if (action === 'admin_cash') return idempotentJsonOut_(ss, body, submitCash_(ss, body), actorSess);
     if (action === 'delete_cash') return idempotentJsonOut_(ss, body, deleteCash_(ss, body), actorSess);
@@ -689,8 +879,7 @@ function doPost(e) {
     if (action === 'delete_incident') return idempotentJsonOut_(ss, body, deleteIncident_(ss, body), actorSess);
     if (action === 'save_setting') return idempotentJsonOut_(ss, body, saveSettingSecure_(ss, body), actorSess);
     if (action === 'save_all_settings' && body.items) {
-      body.items.forEach(function(it) { saveSettingSecure_(ss, it); });
-      return idempotentJsonOut_(ss, body, { ok: true }, actorSess);
+      return idempotentJsonOut_(ss, body, saveAllSettings_(ss, body.items), actorSess);
     }
     if (action === 'extend_deadline') return idempotentJsonOut_(ss, body, extendDeadline_(ss, body), actorSess);
     if (action === 'clear_deadline_extension') return idempotentJsonOut_(ss, body, extendDeadline_(ss, Object.assign({}, body, { clear: true })), actorSess);
@@ -740,12 +929,12 @@ function doPost(e) {
     return idempotentJsonOut_(ss, body, { ok: false, error: String((err && err.message) || err) }, actorSess);
   } finally {
     if (hasLock) {
-      try { SpreadsheetApp.flush(); } catch (_) {}
-      try { lock.releaseLock(); } catch (_) {}
+      try { SpreadsheetApp.flush(); } catch (swErr) { swallow_('doPost', swErr); }
+      try { lock.releaseLock(); } catch (swErr) { swallow_('doPost', swErr); }
     }
     if (pendingAlerts.length && ss) {
       for (var aIdx = 0; aIdx < pendingAlerts.length; aIdx++) {
-        try { sendTelegramServerAlert_(ss, pendingAlerts[aIdx]); } catch (_) {}
+        try { sendTelegramServerAlert_(ss, pendingAlerts[aIdx]); } catch (swErr) { swallow_('doPost', swErr); }
       }
     }
   }
@@ -793,7 +982,7 @@ function resolveVerifiedStaffSession_(ss, body) {
   }
   var tgId = String((body && (body.tgUserId || body.tgId)) || '').trim();
   if (tgId && body && body.tgInitData) {
-    var hmacCheckSession = verifyTelegramInitDataHmac_(body.tgInitData, false);
+    var hmacCheckSession = verifyTelegramInitDataHmac_(body.tgInitData, false, TG_LOGIN_MAX_AGE_SEC);
     if (hmacCheckSession && hmacCheckSession.ok && String(hmacCheckSession.tgUserId || '') === tgId) {
       var bindings = getJsonProp_('COFFEE_TG_USER_BINDINGS_JSON', {});
       if (bindings && bindings[tgId] && bindings[tgId].staffName) {
@@ -806,31 +995,9 @@ function resolveVerifiedStaffSession_(ss, body) {
       }
     }
   }
-  var staffName = String((body && (body.userName || body.barista)) || '').trim();
-  var pinCandRaw = (body && (body.staffPinHash || body.pinHash || body.staffPin || body.pin)) || '';
-  if (staffName && PropertiesService.getScriptProperties().getProperty('PIN_CHANGE_REQUIRED_' + staffName) === '1') {
-    throw new Error('PIN_CHANGE_REQUIRED: Сотруднику «' + staffName + '» необходимо сменить временный PIN-код');
-  }
-  if (staffName && pinCandRaw) {
-    var actorKey = 'staff_' + staffName;
-    checkRateLimit_(actorKey);
-    var expectedHash = getStaffPinHash_(ss, staffName);
-    if (!expectedHash) {
-      throw new Error('STAFF_NOT_FOUND: Сотрудник «' + staffName + '» не зарегистрирован в штатном расписании');
-    }
-    if (verifyPinStored_(expectedHash, pinCandRaw)) {
-      clearFailedAttempts_(actorKey);
-      body.userName = staffName;
-      if (!body.barista) body.barista = staffName;
-      return { role: 'staff', staffName: staffName, verifiedByPin: true };
-    }
-    var left = recordFailedAttempt_(ss, actorKey);
-    throw new Error('PIN_INVALID: Подпись персонального PIN сотрудника «' + staffName + '» не прошла серверную проверку (осталось попыток: ' + left + ')');
-  }
-  return null;
+  // P0-2: Сырой PIN в обычных действиях запрещён — требуется подтверждённая сессия сотрудника
+  throw new Error('STAFF_AUTH_REQUIRED: Операция отклонена — требуется подтверждённая серверная сессия сотрудника (sessionToken)');
 }
-
-
 function requireAdminOrStaffSession_(ss, body) {
   var tok = String((body && body.sessionToken) || '').trim();
   if (tok && tok.indexOf('st_') === 0 && tok.indexOf('st_local_') !== 0) {
@@ -914,7 +1081,10 @@ function uploadPhotoToDrive_(ss, body, lockOpt) {
   }
   var mimeType = m[1];
   var b64Data = String(m[2] || '').replace(/\s+/g, '');
-  if (b64Data.length > 10 * 1024 * 1024) {
+  var MAX_MEDIA_BYTES = 8 * 1024 * 1024;
+  var b64Pad = (b64Data.slice(-2) === '==') ? 2 : (b64Data.slice(-1) === '=' ? 1 : 0);
+  var approxMediaBytes = Math.floor(b64Data.length * 3 / 4) - b64Pad;
+  if (approxMediaBytes > MAX_MEDIA_BYTES) {
     return { ok: false, error: 'VALIDATION_FAILED: Размер медиафайла превышает лимит 8 МБ' };
   }
   try {
@@ -935,9 +1105,12 @@ function uploadPhotoToDrive_(ss, body, lockOpt) {
     var blk = String((body && body.block) || 'Смена').replace(/[^a-zA-Zа-яА-Я0-9_-]/g, '_');
     var fname = isoDate_() + '_' + blk + '_' + staff + '_' + Date.now() + '.' + ext;
     var decoded = Utilities.base64Decode(b64Data);
+    if (decoded && decoded.length > MAX_MEDIA_BYTES) {
+      return { ok: false, error: 'VALIDATION_FAILED: Размер медиафайла превышает лимит 8 МБ' };
+    }
     var blob = Utilities.newBlob(decoded, mimeType, fname);
     var file = folder.createFile(blob);
-    try { applySecureDriveFileSharingV82_(file); } catch (_) {}
+    try { applySecureDriveFileSharingV82_(file); } catch (swErr) { swallow_('uploadPhotoToDrive_', swErr); }
     var retentionDays = Number(props.getProperty('MEDIA_RETENTION_DAYS') || 90);
     var expiresAt = isoDate_(new Date(Date.now() + retentionDays * 86400000));
     var isVideoMedia = /^video\//i.test(mimeType);
@@ -947,7 +1120,7 @@ function uploadPhotoToDrive_(ss, body, lockOpt) {
       : ('https://drive.google.com/thumbnail?id=' + file.getId() + '&sz=w1200');
     var lockedHere = false;
     if (lockOpt) {
-      try { lockOpt.waitLock(15000); lockedHere = true; } catch (_) {}
+      try { lockOpt.waitLock(15000); lockedHere = true; } catch (swErr) { swallow_('uploadPhotoToDrive_', swErr); }
     }
     try {
       var shM = ss.getSheetByName('Медиафайлы');
@@ -958,7 +1131,7 @@ function uploadPhotoToDrive_(ss, body, lockOpt) {
       shM.appendRow(safeRow_([file.getId(), isoDate_(), body.userName || 'Бариста', body.block || '', decoded.length, expiresAt, directMediaUrl]));
     } finally {
       if (lockedHere && lockOpt) {
-        try { lockOpt.releaseLock(); } catch (_) {}
+        try { lockOpt.releaseLock(); } catch (swErr) { swallow_('uploadPhotoToDrive_', swErr); }
       }
     }
     return { ok: true, mediaId: file.getId(), fileId: file.getId(), mediaType: isVideoMedia ? 'video' : 'image', url: directMediaUrl, previewUrl: previewUrl, viewUrl: file.getUrl(), expiresAt: expiresAt };
@@ -977,7 +1150,7 @@ function setupInitialCredentials_(ss, body) {
     var expectedSetupCode = String(props.getProperty('INITIAL_SETUP_CODE') || '').trim();
     var providedSetupCode = String((body && body.setupCode) || '').trim();
     if (!expectedSetupCode || !providedSetupCode || providedSetupCode !== expectedSetupCode) {
-      throw new Error('SETUP_CODE_REQUIRED: Первичная настройка через API требует одноразовый INITIAL_SETUP_CODE в ScriptProperties (или запустите УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ в редакторе Apps Script)');
+      throw new Error('SETUP_CODE_REQUIRED: Первичная настройка через API требует одноразовый INITIAL_SETUP_CODE в ScriptProperties (или запустите INITIAL_SETUP_WITH_RANDOM_PIN в редакторе Apps Script)');
     }
   }
   var rawAdminInput = String((body && body.newAdminPin) || '').trim();
@@ -985,13 +1158,15 @@ function setupInitialCredentials_(ss, body) {
     throw new Error('VALIDATION_FAILED: Необходимо задать PIN владельца (4–12 цифр)');
   }
   if (rawAdminInput) {
-    if (!/^\d{4,12}$/.test(rawAdminInput)) {
-      throw new Error('VALIDATION_FAILED: PIN владельца должен содержать только 4–12 цифр (сырой хеш запрещён)');
+    var adminPinCheck = validateNewPin_(rawAdminInput, 'admin');
+    if (!adminPinCheck.ok) {
+      throw new Error(adminPinCheck.error);
     }
     var newAdminHash = hashPinV2_(rawAdminInput);
     props.setProperty('ADMIN_PIN_HASH', newAdminHash);
+    props.setProperty('ADMIN_PIN_CHANGE_REQUIRED', '0');
     if (!existingAdminHash) {
-      try { props.deleteProperty('INITIAL_SETUP_CODE'); } catch (_) {}
+      try { props.deleteProperty('INITIAL_SETUP_CODE'); } catch (swErr) { swallow_('setupInitialCredentials_', swErr); }
     }
     saveSetting_(ss, { id: 'ADMIN_PIN', value: '••' });
   }
@@ -1083,28 +1258,84 @@ function consumeStaffResetCode_(name, code) {
   try {
     var rec = JSON.parse(raw);
     if (!rec || rec.used || Date.now() > Number(rec.exp || 0)) {
-      try { props.deleteProperty('RESET_' + name); } catch (_) {}
+      try { props.deleteProperty('RESET_' + name); } catch (swErr) { swallow_('consumeStaffResetCode_', swErr); }
       return false;
     }
     if (sha256Hex_(SALT_V21 + String(code).trim()) !== rec.h) return false;
-    try { props.deleteProperty('RESET_' + name); } catch (_) {}
+    try { props.deleteProperty('RESET_' + name); } catch (swErr) { swallow_('consumeStaffResetCode_', swErr); }
     return true;
   } catch (_) { return false; }
 }
 
-function bumpSessionEpoch_(name) {
+function changeAdminPin_(ss, body) {
+  var sess = requireAuth_(ss, body, 'admin');
+  var oldPin = String((body && (body.oldPin || body.currentPin || body.pin)) || '').trim();
+  var newPin = String((body && body.newPin) || '').trim();
+  if (!oldPin) {
+    throw new Error('PIN_REQUIRED: Укажите текущий PIN владельца');
+  }
+  verifyOwnerPinServer_(ss, oldPin, 'admin');
+  var pinCheck = validateNewPin_(newPin, 'admin');
+  if (!pinCheck.ok) {
+    throw new Error(pinCheck.error);
+  }
+  if (newPin === oldPin) {
+    throw new Error('VALIDATION_FAILED: Новый PIN должен отличаться от текущего');
+  }
+  var props = PropertiesService.getScriptProperties();
+  props.setProperty('ADMIN_PIN_HASH', hashPinV2_(newPin));
+  props.setProperty('ADMIN_PIN_CHANGE_REQUIRED', '0');
+  bumpSessionEpoch_('Администратор');
+  try { saveSetting_(ss, { id: 'ADMIN_PIN', value: '••' }); } catch (swErr) { swallow_('changeAdminPin_', swErr); }
+  var newToken = 'st_' + Utilities.getUuid().replace(/-/g, '') + '_' + sha256Hex_(Utilities.getUuid()).slice(0, 16);
+  var newExpiresAt = Date.now() + (SESSION_TTL_SECONDS * 1000);
+  saveServerSession_({
+    token: newToken,
+    role: 'admin',
+    staffName: 'Администратор',
+    issuedAt: Date.now(),
+    expiresAt: newExpiresAt
+  });
+  appendAudit_(ss, (sess && sess.staffName) || 'Администратор', '🔐 Смена PIN владельца', 'PIN владельца обновлён, предыдущие сессии отозваны');
+  return { ok: true, sessionToken: newToken, expiresAt: newExpiresAt, pinChangeRequired: false };
+}
+
+function getSessionEpoch_(name) {
+  var keyName = String(name || '');
+  var cacheKey = 'epoch_' + keyName;
   try {
-    var props = PropertiesService.getScriptProperties();
-    var cur = Number(props.getProperty('EPOCH_' + name) || '1') || 1;
-    props.setProperty('EPOCH_' + name, String(cur + 1));
-  } catch (_) {}
+    var c = CacheService.getScriptCache().get(cacheKey);
+    if (c) return Number(c) || 1;
+  } catch (_) { /* cache is best-effort */ } // cache is best-effort
+  var val = 1;
+  try {
+    val = Number(PropertiesService.getScriptProperties().getProperty('EPOCH_' + keyName) || '1') || 1;
+    try { CacheService.getScriptCache().put(cacheKey, String(val), 300); } catch (_) { /* cache is best-effort */ } // cache is best-effort
+  } catch (_) { /* cache is best-effort */ }
+  return val;
+}
+
+function bumpSessionEpoch_(name) {
+  var keyName = String(name || '');
+  var props = PropertiesService.getScriptProperties();
+  var cur = Number(props.getProperty('EPOCH_' + keyName) || '1') || 1;
+  var next = cur + 1;
+  props.setProperty('EPOCH_' + keyName, String(next));
+  try {
+    CacheService.getScriptCache().put('epoch_' + keyName, String(next), 300);
+  } catch (_) { /* cache is best-effort */ } // cache is best-effort
+  return next;
 }
 
 function changeStaffPin_(ss, body) {
   var staffName = String((body && (body.staffName || body.userName)) || '').trim();
   var newPin = String((body && body.newPin) || '').trim();
-  if (!staffName || !newPin || !/^\d{4,12}$/.test(newPin) || /^(\d)\1{3,}$/.test(newPin)) {
-    throw new Error('VALIDATION_FAILED: Новый персональный PIN должен содержать от 4 до 12 цифр и не состоять из одинаковых цифр');
+  if (!staffName) {
+    throw new Error('VALIDATION_FAILED: Укажите имя сотрудника');
+  }
+  var staffPinCheck = validateNewPin_(newPin, 'staff');
+  if (!staffPinCheck.ok) {
+    throw new Error(staffPinCheck.error);
   }
   var rateKey = 'pinchg_' + staffName;
   checkRateLimit_(rateKey);
@@ -1118,7 +1349,7 @@ function changeStaffPin_(ss, body) {
   if (oldPin && verifyPinStored_(expHash, oldPin)) verified = true;
   if (!verified && resetCode && consumeStaffResetCode_(staffName, resetCode)) verified = true;
   if (!verified) {
-    try { requireAuth_(ss, body, 'admin'); verified = true; } catch (_) {}
+    try { requireAuth_(ss, body, 'admin'); verified = true; } catch (swErr) { swallow_('changeStaffPin_', swErr); }
   }
   if (!verified) {
     var left = recordFailedAttempt_(ss, rateKey);
@@ -1225,17 +1456,67 @@ function normalizePinHash_(val) {
   return sha256Hex_(s);
 }
 
+function getRateLimitGeneration_() {
+  try {
+    var gen = PropertiesService.getScriptProperties().getProperty('RL_GEN');
+    return gen ? String(gen) : '1';
+  } catch (_) {
+    return '1';
+  }
+}
+
 function rateLimitPropKey_(actorKey) {
-  return 'RL_V97_' + String(actorKey || 'default').replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 64);
+  var norm = String(actorKey || 'default').trim().toLowerCase();
+  return 'RL_V99_' + getRateLimitGeneration_() + '_' + sha256Hex_(norm).slice(0, 24);
+}
+
+function rateLimitGlobalKey_() {
+  return 'RL_V99_' + getRateLimitGeneration_() + '_GLOBAL';
+}
+
+function staffExistsInSheet_(ss, rawName) {
+  var clean = String(rawName || '').trim();
+  if (!clean || !ss) return false;
+  var low = clean.toLowerCase();
+  try {
+    var list = getStaffList_(ss) || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && String(list[i].name || '').trim().toLowerCase() === low) {
+        return true;
+      }
+    }
+  } catch (swErr) { swallow_('staffExistsInSheet_', swErr); }
+  return false;
+}
+
+function canonicalStaffName_(ss, rawName) {
+  var clean = String(rawName || '').trim();
+  if (!clean || !ss) return clean;
+  var low = clean.toLowerCase();
+  try {
+    var list = getStaffList_(ss) || [];
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && String(list[i].name || '').trim().toLowerCase() === low) {
+        return String(list[i].name).trim();
+      }
+    }
+  } catch (swErr) { swallow_('canonicalStaffName_', swErr); }
+  return clean;
+}
+
+function isManagerRoleName_(roleStr) {
+  var rLow = String(roleStr || '').trim().toLowerCase();
+  return rLow.indexOf('управляющ') >= 0 || rLow.indexOf('шеф') >= 0 || rLow === 'manager';
 }
 
 function checkRateLimit_(actorKey) {
-  var props = PropertiesService.getScriptProperties();
+  var cache = CacheService.getScriptCache();
   var key = rateLimitPropKey_(actorKey);
-  var raw = props.getProperty(key);
+  var raw = null;
+  try { raw = cache.get(key); } catch (_) { /* cache is best-effort */ }
   var state = { count: 0, strikes: 0, lockedUntil: 0 };
   if (raw) {
-    try { state = JSON.parse(raw) || state; } catch (_) {}
+    try { state = JSON.parse(raw) || state; } catch (_) { /* cache is best-effort */ }
   }
   var now = Date.now();
   if (state.lockedUntil && now < state.lockedUntil) {
@@ -1246,36 +1527,71 @@ function checkRateLimit_(actorKey) {
     state.lockedUntil = 0;
     state.count = 0;
   }
-  return { props: props, key: key, state: state };
+  // N-01: Глобальный лимит применяется только к входу персонала (владелец admin не блокируется анонимным перебором)
+  var isOwnerActor = String(actorKey || '').trim().toLowerCase() === 'admin';
+  if (!isOwnerActor) {
+    try {
+      var gRaw = cache.get(rateLimitGlobalKey_());
+      if (gRaw) {
+        var gSt = JSON.parse(gRaw);
+        if (gSt && gSt.lockedUntil && now < gSt.lockedUntil) {
+          var gSec = Math.ceil((gSt.lockedUntil - now) / 1000);
+          throw new Error('RATE_LIMIT: Превышен общий лимит попыток входа. Подождите ' + gSec + ' сек.');
+        }
+      }
+    } catch (gErr) {
+      if (String(gErr && gErr.message || gErr).indexOf('RATE_LIMIT') >= 0) throw gErr;
+    }
+  }
+  return { cache: cache, key: key, state: state };
 }
 
 function recordFailedAttempt_(ss, actorKey) {
   var rl = checkRateLimit_(actorKey);
   rl.state.count = (rl.state.count || 0) + 1;
-  var maxAtt = (typeof MAX_PIN_ATTEMPTS !== 'undefined' && MAX_PIN_ATTEMPTS) ? MAX_PIN_ATTEMPTS : 5;
+  var isOwnerActor = String(actorKey || '').trim().toLowerCase() === 'admin';
+  // P1-2: Владелец защищён длинным PIN (6–12 цифр, P2-1) и блокировкой до 15 мин (10 попыток), чтобы анонимный DoS не закрывал вход на час
+  var ADMIN_MAX_PIN_ATTEMPTS = 10;
+  var ADMIN_ESCALATIONS_SEC = [60, 300, 900];
+  var STAFF_ESCALATIONS_SEC = [60, 300, 900, 3600];
+  var maxAtt = isOwnerActor ? ADMIN_MAX_PIN_ATTEMPTS : ((typeof MAX_PIN_ATTEMPTS !== 'undefined' && MAX_PIN_ATTEMPTS) ? MAX_PIN_ATTEMPTS : 5);
+  // N-01: Глобальный счётчик считает только существующих сотрудников (порог 60 неудач за 10 мин -> блок 5 мин)
+  if (!isOwnerActor) {
+    try {
+      var gKey = rateLimitGlobalKey_();
+      var gRaw = rl.cache.get(gKey);
+      var gSt = gRaw ? (JSON.parse(gRaw) || { count: 0, lockedUntil: 0 }) : { count: 0, lockedUntil: 0 };
+      if (gSt.lockedUntil && Date.now() >= gSt.lockedUntil) { gSt.count = 0; gSt.lockedUntil = 0; }
+      gSt.count = (gSt.count || 0) + 1;
+      if (gSt.count >= 60) gSt.lockedUntil = Date.now() + 300000;
+      rl.cache.put(gKey, JSON.stringify(gSt), 600);
+    } catch (_) { /* cache is best-effort */ }
+  }
+
   if (rl.state.count >= maxAtt) {
     rl.state.strikes = (rl.state.strikes || 0) + 1;
-    var escalations = [60, 300, 900, 3600]; // 1, 5, 15, 60 минут
+    var escalations = isOwnerActor ? ADMIN_ESCALATIONS_SEC : STAFF_ESCALATIONS_SEC;
     var lockSec = escalations[Math.min(rl.state.strikes - 1, escalations.length - 1)];
     rl.state.lockedUntil = Date.now() + (lockSec * 1000);
-    rl.props.setProperty(rl.key, JSON.stringify(rl.state));
+    try { rl.cache.put(rl.key, JSON.stringify(rl.state), Math.max(lockSec + 300, 3600)); } catch (_) { /* cache is best-effort */ }
     appendAudit_(ss, String(actorKey || 'Неизвестный'), '🚨 Блокировка входа (Brute-Force)', 'Попыток: ' + rl.state.count + ', блокировка на ' + Math.round(lockSec / 60) + ' мин. (уровень ' + rl.state.strikes + ')');
     try {
       sendTelegramServerAlert_(ss, {
         type: 'security',
         text: '🚨 <b>Попытка перебора PIN</b>\nСубъект: ' + escapeTgHtml_(String(actorKey || 'unknown')) + '\nБлокировка: ' + Math.round(lockSec / 60) + ' мин. (активные сессии владельца не затронуты)'
       });
-    } catch (_) {}
+    } catch (swErr) { swallow_('recordFailedAttempt_', swErr); }
     throw new Error('RATE_LIMIT: Введено ' + maxAtt + ' неверных PIN подряд. Вход заблокирован на ' + Math.round(lockSec / 60) + ' мин.');
+  } else {
+    try { rl.cache.put(rl.key, JSON.stringify(rl.state), 3600); } catch (_) { /* cache is best-effort */ }
+    return Math.max(0, maxAtt - rl.state.count);
   }
-  rl.props.setProperty(rl.key, JSON.stringify(rl.state));
-  return maxAtt - rl.state.count;
 }
 
 function clearFailedAttempts_(actorKey) {
   try {
-    PropertiesService.getScriptProperties().deleteProperty(rateLimitPropKey_(actorKey));
-  } catch (_) {}
+    CacheService.getScriptCache().remove(rateLimitPropKey_(actorKey));
+  } catch (_) { /* cache is best-effort */ }
 }
 
 function resetRateLimits_() {
@@ -1288,7 +1604,12 @@ function resetRateLimits_() {
       cleared++;
     }
   });
-  return { ok: true, cleared: cleared };
+  // N-01: Инкрементируем поколение RL_GEN — мгновенно сбрасывает все кэш-ключи лимитов и глобальную блокировку
+  var curGen = parseInt(props.getProperty('RL_GEN') || '1', 10);
+  if (isNaN(curGen) || curGen < 1) curGen = 1;
+  var nextGen = String(curGen + 1);
+  props.setProperty('RL_GEN', nextGen);
+  return { ok: true, cleared: cleared, generation: nextGen };
 }
 
 function getConfiguredOwnerPinHash_(ss) {
@@ -1314,7 +1635,7 @@ function verifyOwnerPinServer_(ss, candidatePinOrHash, actorKey) {
   }
   var isMatch = !!candidatePinOrHash && verifyPinStored_(expectedHash, candidatePinOrHash);
   if (isMatch && String(expectedHash).indexOf('v2$') !== 0 && /^\d{4,12}$/.test(String(candidatePinOrHash).trim())) {
-    try { PropertiesService.getScriptProperties().setProperty('ADMIN_PIN_HASH', hashPinV2_(String(candidatePinOrHash).trim())); } catch (_) {}
+    try { PropertiesService.getScriptProperties().setProperty('ADMIN_PIN_HASH', hashPinV2_(String(candidatePinOrHash).trim())); } catch (swErr) { swallow_('verifyOwnerPinServer_', swErr); }
   }
 
   if (!isMatch) {
@@ -1356,26 +1677,35 @@ function findStaffByTelegramId_(ss, tgIdRaw) {
 }
 
 function handleAuthLogin_(ss, body) {
-  var role = String(body.role || 'admin').trim();
+  var reqIntent = String(body.role || 'admin').trim().toLowerCase();
+  var role = (reqIntent === 'admin') ? 'admin' : 'staff';
   var staffName = String(body.staffName || body.name || (role === 'admin' ? 'Администратор' : '')).trim();
   var tgCand = String(body.tgId || body.rawTgId || '').trim();
-  var clientTag = String(body.clientId || body.deviceId || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 24);
   var autoLoggedIn = false;
   var matchedTgId = tgCand;
 
+  // F-06: Проверяем результат authLock.tryLock(5000) — без захвата не продолжаем
   var authLock = null;
-  try {
-    if (typeof LockService !== 'undefined' && LockService.getScriptLock) {
-      authLock = LockService.getScriptLock();
-      authLock.tryLock(5000);
+  var gotAuthLock = false;
+  if (typeof LockService !== 'undefined' && LockService.getScriptLock) {
+    authLock = LockService.getScriptLock();
+    if (authLock && typeof authLock.tryLock === 'function') {
+      try { gotAuthLock = !!authLock.tryLock(5000); } catch (_) { gotAuthLock = false; }
+    } else if (authLock && typeof authLock.waitLock === 'function') {
+      try { authLock.waitLock(5000); gotAuthLock = true; } catch (_) { gotAuthLock = false; }
     }
-  } catch (_) {}
+    if (!gotAuthLock) {
+      return { ok: false, error: 'SERVER_BUSY', retryable: true, message: 'Сервер занят, повторите вход через пару секунд.' };
+    }
+  }
 
   try {
-    if (role === 'admin') {
+    if (reqIntent === 'admin') {
       var adminKey = 'admin';
       try {
         verifyOwnerPinServer_(ss, body.pin || '', adminKey);
+        role = 'admin';
+        staffName = 'Администратор';
       } catch (adminErr) {
         var errStr = String((adminErr && adminErr.message) || adminErr);
         var mgrMatch = ((errStr.indexOf('PIN_REQUIRED') >= 0 || errStr.indexOf('AUTH_INVALID_PIN') >= 0) && body.pin) ? findManagerByPin_(ss, String(body.pin)) : null;
@@ -1388,10 +1718,11 @@ function handleAuthLogin_(ss, body) {
         }
       }
     } else {
-      // P0-1: Автоматический вход сотрудника по Telegram требует криптографической проверки HMAC initData
+      // F-01: В ветке сотрудника роль определяется ТОЛЬКО сервером (никогда не берётся из body.role!)
+      role = 'staff';
       if ((body.autoLogin || (!body.pin && !body.pinHash)) && tgCand) {
         var rawInitData = String(body.initData || body.tgInitData || '').trim();
-        var hmacRes = verifyTelegramInitDataHmac_(rawInitData, false);
+        var hmacRes = verifyTelegramInitDataHmac_(rawInitData, false, TG_LOGIN_MAX_AGE_SEC);
         if (!hmacRes || !hmacRes.ok) {
           throw new Error('TG_AUTH_INVALID: Подпись Telegram WebApp недействительна (' + String((hmacRes && hmacRes.reason) || 'INVALID') + ')');
         }
@@ -1407,10 +1738,17 @@ function handleAuthLogin_(ss, body) {
         autoLoggedIn = true;
       } else {
         if (!staffName) staffName = 'Бариста';
-        var actorKey = role + '_' + staffName;
+        // N-01: Неизвестные имена сотрудников отклоняем общей ошибкой без записи в CacheService и глобальный лимит
+        if (!staffExistsInSheet_(ss, staffName)) {
+          throw new Error('AUTH_INVALID_PIN: Неверный PIN-код сотрудника');
+        }
+        // F-02 & F-08: Каноническое имя по листу «Сотрудники» + ключ лимита без клиентской роли
+        staffName = canonicalStaffName_(ss, staffName);
+        var actorKey = 'staff_' + staffName.toLowerCase();
         var pinCandidate = body.pin || '';
         checkRateLimit_(actorKey);
-        if (PropertiesService.getScriptProperties().getProperty('PIN_CHANGE_REQUIRED_' + staffName) === '1') {
+        var spAuth = PropertiesService.getScriptProperties();
+        if (spAuth.getProperty('PIN_CHANGE_REQUIRED_' + staffName) === '1') {
           throw new Error('PIN_CHANGE_REQUIRED: Сотруднику «' + staffName + '» необходимо сменить временный PIN-код');
         }
         var expectedStaffHash = getStaffPinHash_(ss, staffName);
@@ -1419,10 +1757,23 @@ function handleAuthLogin_(ss, body) {
           throw new Error('PIN_INVALID: Неверный PIN или сотрудник не найден (осталось попыток: ' + left + ')');
         }
         clearFailedAttempts_(actorKey);
+        // F-07: Прозрачная миграция хеша PIN сотрудника на v2$ при успешном входе
+        if (String(expectedStaffHash).indexOf('v2$') !== 0) {
+          try { spAuth.setProperty('STAFF_PIN_HASH_' + staffName, hashPinV2_(pinCandidate)); } catch (swErr) { swallow_('handleAuthLogin_', swErr); }
+        }
+        // F-01: Если клиент запросил вход управляющего — выдаём manager ТОЛЬКО если в листе «Сотрудники» роль Управляющий/Шеф
+        if (reqIntent === 'manager') {
+          var stRec = (getStaffList_(ss) || []).filter(function(x) { return x && String(x.name || '').trim().toLowerCase() === staffName.toLowerCase(); })[0];
+          if (stRec && isManagerRoleName_(stRec.role)) {
+            role = 'manager';
+          }
+        }
       }
     }
   } finally {
-    try { if (authLock) authLock.releaseLock(); } catch (_) {}
+    if (gotAuthLock && authLock) {
+      try { authLock.releaseLock(); } catch (swErr) { swallow_('handleAuthLogin_', swErr); }
+    }
   }
 
   var token = 'st_' + Utilities.getUuid().replace(/-/g, '') + '_' + sha256Hex_(Utilities.getUuid()).slice(0, 16);
@@ -1431,10 +1782,15 @@ function handleAuthLogin_(ss, body) {
     token: token,
     role: role,
     staffName: staffName,
+    tgUserId: autoLoggedIn ? normTgNumericId_(matchedTgId) : '',
     issuedAt: Date.now(),
     expiresAt: expiresAt
   };
   saveServerSession_(sessionObj);
+  if (autoLoggedIn && matchedTgId) {
+    var adHash = sha256Hex_(String(body.initData || body.tgInitData || matchedTgId)).slice(0, 10);
+    appendAudit_(ss, staffName, '📱 Telegram авто-вход', 'tgId: ' + normTgNumericId_(matchedTgId) + ', пакет #' + adHash);
+  }
   var presence = null;
   if (role !== 'admin' && staffName) {
     presence = markStaffOnShift_(ss, staffName, matchedTgId, autoLoggedIn ? 'Telegram Auto-Login' : 'PIN Login');
@@ -1454,16 +1810,19 @@ function handleAuthLogin_(ss, body) {
       ? ('Добро пожаловать на смену, ' + staffName + '! Вы отмечены на работе с ' + checkedAt + '.')
       : ('Добро пожаловать, ' + staffName + '!'),
     expiresAt: expiresAt
+  ,
+    pinChangeRequired: (role === 'admin' && PropertiesService.getScriptProperties().getProperty('ADMIN_PIN_CHANGE_REQUIRED') === '1')
   };
 }
 
 function saveServerSession_(sessionObj) {
   if (!sessionObj || !sessionObj.token) return;
   var props = PropertiesService.getScriptProperties();
-  var epoch = Number(props.getProperty('EPOCH_' + (sessionObj.staffName || '')) || '1') || 1;
+  var epoch = getSessionEpoch_(sessionObj.staffName || '');
   var stored = {
     role: sessionObj.role,
     staffName: sessionObj.staffName,
+    tgUserId: sessionObj.tgUserId || '',
     issuedAt: sessionObj.issuedAt,
     expiresAt: sessionObj.expiresAt,
     epoch: epoch
@@ -1471,10 +1830,22 @@ function saveServerSession_(sessionObj) {
   var tokHash = sha256Hex_(sessionObj.token);
   try {
     CacheService.getScriptCache().put('sess_' + sessionObj.token, JSON.stringify(stored), SESSION_TTL_SECONDS);
-  } catch (_) {}
-  try {
-    props.setProperty('SESS_' + tokHash, JSON.stringify(stored));
-  } catch (_) {}
+  } catch (_) { /* cache is best-effort */ } // cache is best-effort
+  props.setProperty('SESS_' + tokHash, JSON.stringify(stored));
+  // P1-3: Ограничиваем число одновременных сессий на один tgUserId (максимум 5, старые вытесняются)
+  if (stored.tgUserId) {
+    var listKey = 'TG_SESS_LIST_' + normTgNumericId_(stored.tgUserId);
+    var curList = [];
+    try { curList = JSON.parse(props.getProperty(listKey) || '[]'); } catch (_) { curList = []; }
+    if (!Array.isArray(curList)) curList = [];
+    curList.push(sessionObj.token);
+    var MAX_TG_SESSIONS = 5;
+    while (curList.length > MAX_TG_SESSIONS) {
+      var evictedTok = curList.shift();
+      if (evictedTok) removeServerSession_(evictedTok);
+    }
+    props.setProperty(listKey, JSON.stringify(curList));
+  }
 }
 
 function getServerSession_(token) {
@@ -1485,7 +1856,7 @@ function getServerSession_(token) {
   try {
     var raw = CacheService.getScriptCache().get('sess_' + tok);
     if (raw) rec = JSON.parse(raw);
-  } catch (_) {}
+  } catch (_) { /* cache is best-effort */ }
   if (!rec) {
     try {
       var rawP = props.getProperty('SESS_' + sha256Hex_(tok));
@@ -1496,19 +1867,19 @@ function getServerSession_(token) {
           CacheService.getScriptCache().put('sess_' + tok, JSON.stringify(rec), Math.min(SESSION_TTL_SECONDS, ttlLeft));
         }
       }
-    } catch (_) {}
+    } catch (_) { /* cache is best-effort */ }
   }
   if (!rec || rec.expiresAt <= Date.now()) return null;
-  var curEpoch = Number(props.getProperty('EPOCH_' + (rec.staffName || '')) || '1') || 1;
-  if (rec.epoch && rec.epoch < curEpoch) return null;
+  var curEpoch = getSessionEpoch_(rec.staffName || '');
+  if ((Number(rec.epoch) || 0) < curEpoch) return null;
   return rec;
 }
 
 function removeServerSession_(token) {
   var tok = String(token || '').trim();
   if (!tok) return;
-  try { CacheService.getScriptCache().remove('sess_' + tok); } catch (_) {}
-  try { PropertiesService.getScriptProperties().deleteProperty('SESS_' + sha256Hex_(tok)); } catch (_) {}
+  try { CacheService.getScriptCache().remove('sess_' + tok); } catch (_) { /* cache is best-effort */ }
+  try { PropertiesService.getScriptProperties().deleteProperty('SESS_' + sha256Hex_(tok)); } catch (_) { /* cache is best-effort */ }
 }
 
 function handleAuthLogout_(body) {
@@ -1528,14 +1899,9 @@ function requireAuth_(ss, paramsOrBody, requiredRole) {
     return sess;
   }
   if (!getConfiguredOwnerPinHash_(ss)) {
-    throw new Error('SETUP_REQUIRED: Первичная настройка — задайте PIN владельца (4–8 цифр)');
+    throw new Error('SETUP_REQUIRED: Первичная настройка — задайте PIN владельца (6–12 цифр)');
   }
-  // Резервная проверка по pinHash или pin (с единым ключом Rate-Limiting 'admin')
-  var pinCand = p.pinHash || p.pin || '';
-  if (pinCand) {
-    verifyOwnerPinServer_(ss, pinCand, 'admin');
-    return { role: 'admin', staffName: 'Администратор' };
-  }
+  // P0-2: Сырой PIN вне auth_login запрещён (исключает обход блокировки перебора)
   throw new Error('PIN_REQUIRED: Сессия недействительна или истекла. Пожалуйста, войдите по коду доступа.');
 }
 
@@ -1566,7 +1932,7 @@ function getStaffPinHash_(ss, staffName) {
   if (rowFound && sheetPin && sheetPin.indexOf('••') === -1) {
     var norm = normalizePinHash_(sheetPin);
     props.setProperty('STAFF_PIN_HASH_' + cleanName, norm);
-    try { sh.getRange(rowIndex, 6).setValue('••'); } catch (_) {}
+    try { sh.getRange(rowIndex, 6).setValue('••'); } catch (swErr) { swallow_('getStaffPinHash_', swErr); }
     return norm;
   }
   return null;
@@ -1649,7 +2015,7 @@ function sendTelegramServerAlert_(ss, payload) {
           return { ok: true, deduplicated: true, sentTo: 0, totalChats: chats.length };
         }
         if (cache) cache.put(dedupKey, '1', 1800);
-      } catch (_) {}
+      } catch (_) { /* cache is best-effort */ }
     }
 
     // Автоматически добавляем inline-кнопку перехода в нужный чек-лист или дашборд, если задан WEBAPP_URL (v93.0)
@@ -1741,6 +2107,82 @@ function saveSettingSecure_(ss, body) {
   return saveSetting_(ss, body);
 }
 
+function validateSettingItem_(item) {
+  if (!item || typeof item !== 'object') throw new Error('INVALID_SETTING_ITEM: Пустой элемент настройки');
+  var nk = normSetKey_(item.id || item.key);
+  if (!nk) throw new Error('INVALID_SETTING_KEY: Не указан ключ настройки');
+  var val = String(item.value != null ? item.value : '').trim();
+  var enumLimits = {
+    SYNC_MODE: ['realtime', 'balanced', 'economy'],
+    THEME_DEFAULT: ['auto', 'light', 'dark'],
+    CURRENCY: ['₽', 'MDL', '€', '$'],
+    PIN_POLICY: ['personal', 'pin_only', 'tg_strict'],
+    TG_ALERTS_MODE: ['all', 'critical', 'off']
+  };
+  if (enumLimits[nk] && val !== '' && enumLimits[nk].indexOf(val) === -1) {
+    throw new Error('INVALID_SETTING_VALUE: Недопустимое значение для ' + nk + ' (' + val + ')');
+  }
+  var numLimits = {
+    PLAN: [0, 10000000],
+    MIN_AVG_CHECK: [0, 100000],
+    PLAN_CHECKS: [0, 100000],
+    WO_NORM: [0, 100],
+    INIT_COUNTER: [0, 10000000],
+    CASH_FLOAT: [0, 100000],
+    MEDIA_RETENTION_DAYS: [7, 365]
+  };
+  if (numLimits[nk] && val !== '') {
+    var numVal = Number(val.replace(',', '.'));
+    if (!isFinite(numVal) || numVal < numLimits[nk][0] || numVal > numLimits[nk][1]) {
+      throw new Error('INVALID_SETTING_VALUE: Некорректное значение для ' + nk + ' (' + val + ')');
+    }
+  } else if (/^(OPEN_START|DEADLINE|LC1_START|LC1_DEADLINE|LC2_START|LC2_DEADLINE|DAY_START|DAY_DEADLINE|CLOSE_START|CLOSE_DEADLINE|CASH_START|CASH_DEADLINE)$/.test(nk) && val !== '') {
+    if (!/^([01]?\d|2[0-3]):[0-5]\d(:[0-5]\d)?$/.test(val)) {
+      throw new Error('INVALID_TIME_FORMAT: Ожидается формат ЧЧ:ММ для ' + nk);
+    }
+  }
+  return true;
+}
+
+function saveAllSettings_(ss, items) {
+  if (!Array.isArray(items)) throw new Error('VALIDATION_FAILED: Ожидается массив items');
+  // 1. Предварительная валидация ВСЕХ настроек до начала записи (исключает частичную запись)
+  for (var i = 0; i < items.length; i++) {
+    validateSettingItem_(items[i]);
+  }
+  // 2. Снапшот предыдущего состояния листа «Настройки» и секретных свойств для отката при сбое
+  var sh = ss.getSheetByName('Настройки');
+  var prevRows = sh ? sh.getDataRange().getValues() : null;
+  var props = PropertiesService.getScriptProperties();
+  var prevTg = props.getProperty('TG_BOT_TOKEN_SECRET');
+  var prevPin = props.getProperty('ADMIN_PIN_HASH');
+  try {
+    for (var j = 0; j < items.length; j++) {
+      saveSettingSecure_(ss, items[j]);
+    }
+    var rev = bumpDataRev_();
+    return { ok: true, count: items.length, rev: rev };
+  } catch (err) {
+    // 3. Откат при неожиданной ошибке записи
+    try {
+      if (sh && prevRows && prevRows.length) {
+        var curLast = sh.getLastRow();
+        sh.getRange(1, 1, prevRows.length, prevRows[0].length).setValues(prevRows);
+        if (curLast > prevRows.length) {
+          sh.getRange(prevRows.length + 1, 1, curLast - prevRows.length, prevRows[0].length).clearContent();
+        }
+      }
+      if (prevTg != null) props.setProperty('TG_BOT_TOKEN_SECRET', prevTg);
+      if (prevPin != null) props.setProperty('ADMIN_PIN_HASH', prevPin);
+    } catch (rbErr) {
+      swallow_('saveAllSettings_.rollback', rbErr);
+      throw new Error('SETTINGS_SAVE_AND_ROLLBACK_FAILED: ' + String(err && err.message || err) + ' | rollback: ' + String(rbErr && rbErr.message || rbErr));
+    }
+    throw err;
+  }
+}
+
+
 function sanitizePublicChecklists_(res, ss, sinceTs) {
   // Публичный pre-login ответ (v4.0): строго минимальный набор нефинансовых и неперсональных данных для экрана входа
   var safeStaff = Array.isArray(res.staff) ? res.staff.filter(function(s) {
@@ -1751,7 +2193,7 @@ function sanitizePublicChecklists_(res, ss, sinceTs) {
   return {
     ok: true,
     v: res.v || 55,
-    serverVersion: SERVER_VERSION_V97, specVersion: SPEC_VERSION_V97,
+    serverVersion: SERVER_VERSION, specVersion: SPEC_VERSION_V97,
     location: res.location || 'ILLY',
     staff: safeStaff,
     serverTime: res.serverTime,
@@ -1829,7 +2271,7 @@ function buildStaffBootstrapDto_(ss, sess, sinceTs) {
     ok: true,
     v: full.v || 55,
     rev: getDataRev_(),
-    serverVersion: SERVER_VERSION_V97, specVersion: SPEC_VERSION_V97,
+    serverVersion: SERVER_VERSION, specVersion: SPEC_VERSION_V97,
     profile: { displayName: staffName, role: sess ? sess.role : 'staff', location: full.location || 'ILLY' },
     location: full.location || 'ILLY',
     photoAll: full.photoAll || 'нет',
@@ -1860,7 +2302,7 @@ function buildStaffBootstrapDto_(ss, sess, sinceTs) {
           if (!bName || mapDone[bName]) return;
           mapDone[bName] = { date: todayStr, time: '', who: String(d.userName || ''), status: 'Выполнено', isLate: false };
         });
-      } catch (_) {}
+      } catch (swErr) { swallow_('buildStaffBootstrapDto_', swErr); }
       return mapDone;
     })(),
     globalNotifPrefs: getTgNotifPrefs_(getSettingsMap_(ss)),
@@ -1954,7 +2396,7 @@ function filterDeltaRecordForRole_(col, rec, actor, sess) {
   }
   if (col === 'checklists') {
     var owner = String(rec.who || rec.userName || actor || '').trim();
-    if (staffName && owner && owner !== staffName) return null;
+    if (staffName && (!owner || owner !== staffName)) return null;
     return {
       id: rec.id,
       date: rec.date,
@@ -2058,7 +2500,7 @@ function handleDeltaSync_(ss, body, sessOpt) {
             });
             mergedRecord.acks = Object.keys(mapA).map(function(ak) { return mapA[ak]; });
           }
-        } catch (_) {}
+        } catch (swErr) { swallow_('handleDeltaSync_', swErr); }
       }
       var rowVals = [
         colName,
@@ -2089,7 +2531,7 @@ function handleDeltaSync_(ss, body, sessOpt) {
   if (applied > 0 || prunedCount > 0) {
     sh.getRange(1, 1, finalSheetRows.length, 6).setValues(finalSheetRows);
     if (rawRows.length > finalSheetRows.length && typeof sh.deleteRows === 'function') {
-      try { sh.deleteRows(finalSheetRows.length + 1, rawRows.length - finalSheetRows.length); } catch (_) {}
+      try { sh.deleteRows(finalSheetRows.length + 1, rawRows.length - finalSheetRows.length); } catch (swErr) { swallow_('handleDeltaSync_', swErr); }
     }
   }
 
@@ -2117,7 +2559,7 @@ function getDeltasSince_(ss, sinceTs, roleOpt, preloadedRowsOpt, sessOpt) {
     var ts = Number(rows[i][2]) || 0;
     if (ts >= sinceTs) {
       var rec = null;
-      try { rec = JSON.parse(String(rows[i][5] || '{}')); } catch (_) {}
+      try { rec = JSON.parse(String(rows[i][5] || '{}')); } catch (swErr) { swallow_('getDeltasSince_', swErr); }
       var actor = String(rows[i][4] || '');
       if (!isAdmin) {
         rec = filterDeltaRecordForRole_(col, rec || {}, actor, sessOpt || { role: 'staff', staffName: '' });
@@ -2157,7 +2599,7 @@ function getIdempotentResult_(ss, body, actorSess) {
         return env.result;
       }
     }
-  } catch (_) {}
+  } catch (swErr) { swallow_('getIdempotentResult_', swErr); }
   try {
     var sh = ss.getSheetByName('API_OPERATIONS');
     if (!sh) {
@@ -2186,7 +2628,7 @@ function getIdempotentResult_(ss, body, actorSess) {
         }
         if (raw) {
           var result = JSON.parse(raw);
-          try { cache.put(cacheKey, JSON.stringify({ actorId: actorId, role: actorRole, action: act, result: result }), 21600); } catch (_) {}
+          try { cache.put(cacheKey, JSON.stringify({ actorId: actorId, role: actorRole, action: act, result: result }), 21600); } catch (_) { /* cache is best-effort */ }
           return result;
         }
       }
@@ -2206,9 +2648,13 @@ function idempotentJsonOut_(ss, body, result, actorSess) {
     if (!result.sessionToken && /^[a-zA-Z0-9_-]{12,80}$/.test(id)) {
       var actorId = String((actorSess && actorSess.staffName) || '');
       var actorRole = String((actorSess && actorSess.role) || '');
-      var raw = JSON.stringify(result);
+      var safeResult = Object.assign({}, result);
+      ['generatedPin', 'resetCode', 'pin', 'newPin', 'oldPin', 'sessionToken', 'staffPinHash', 'pinHash'].forEach(function(sk) {
+        if (Object.prototype.hasOwnProperty.call(safeResult, sk)) delete safeResult[sk];
+      });
+      var raw = JSON.stringify(safeResult);
       var cacheKey = 'op_' + actorRole + '_' + actorId + '_' + id;
-      try { CacheService.getScriptCache().put(cacheKey, JSON.stringify({ actorId: actorId, role: actorRole, action: actName, result: result }), 21600); } catch (_) {}
+      try { CacheService.getScriptCache().put(cacheKey, JSON.stringify({ actorId: actorId, role: actorRole, action: actName, result: safeResult }), 21600); } catch (_) { /* cache is best-effort */ }
       if (!isFastSyncAct) try {
         var sh = ss.getSheetByName('API_OPERATIONS');
         if (!sh) {
@@ -2218,7 +2664,7 @@ function idempotentJsonOut_(ss, body, result, actorSess) {
         sh.appendRow(safeRow_([id, Date.now(), raw, actorId, actorRole, actName]));
         var last = sh.getLastRow();
         if (last > 2001) sh.deleteRows(2, last - 1501);
-      } catch (_) {}
+      } catch (swErr) { swallow_('idempotentJsonOut_', swErr); }
     }
   }
   return jsonOut_(result);
@@ -2233,7 +2679,7 @@ function createServerBackup_(ss) {
     var src = DriveApp.getFileById(ss.getId());
     var name = 'Coffee_Illy_Backup_' + isoDate_() + '_' + Utilities.formatDate(new Date(), getAppTimeZone_(), 'HHmm');
     var copy = src.makeCopy(name);
-    try { copy.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (_) {}
+    try { copy.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE); } catch (swErr) { swallow_('createServerBackup_', swErr); }
     appendAudit_(ss, 'Администратор', 'Создана резервная копия таблицы', name);
     return { ok: true, backupId: copy.getId(), name: name, url: copy.getUrl(), timestamp: new Date().toISOString() };
   } catch (e) {
@@ -2243,7 +2689,7 @@ function createServerBackup_(ss) {
 
 function safeCell_(v) {
   if (typeof v !== 'string') return v;
-  return /^[\s]*[=+\-@]/.test(v) ? ("'" + v) : v;
+  return /^[\s\u0000-\u001F\uFEFF]*[=+\-@]/.test(v) ? ("'" + v) : v;
 }
 function safeRow_(arr) {
   return Array.isArray(arr) ? arr.map(safeCell_) : arr;
@@ -2297,7 +2743,7 @@ function parseRubNum_(v) {
 function ensureSheets_(ss) {
   /* Проверка 16 листов на каждый запрос стоила секунды: делаем её не чаще раза в 10 минут. */
   var _sheetsCache = null;
-  try { _sheetsCache = CacheService.getScriptCache(); if (_sheetsCache.get('SHEETS_OK_V54')) return; } catch (_) {}
+  try { _sheetsCache = CacheService.getScriptCache(); if (_sheetsCache.get('SHEETS_OK_V54')) return; } catch (_) { /* cache is best-effort */ }
   var defs = [
     ['Настройки', ['Параметр', 'Значение', 'Описание (можно редактировать столбец «Значение» прямо в таблице)']],
     ['Таймлайн', ['ID', 'Название чек-листа', 'Открытие (ЧЧ:ММ)', 'Дедлайн (ЧЧ:ММ)', 'Касса (да/нет)', 'Активен (да/нет)', 'Сотрудник', 'Периодичность', 'Дни / Дата']],
@@ -2328,8 +2774,8 @@ function ensureSheets_(ss) {
       seedDefaultSheetRows_(ss, sh, d[0]);
     }
   });
-  try { autoMigrateSchemaIfNeeded_(ss, false); } catch (_) {}
-  try { if (_sheetsCache) _sheetsCache.put('SHEETS_OK_V54', '1', 600); } catch (_) {}
+  try { autoMigrateSchemaIfNeeded_(ss, false); } catch (swErr) { swallow_('ensureSheets_', swErr); }
+  try { if (_sheetsCache) _sheetsCache.put('SHEETS_OK_V54', '1', 600); } catch (swErr) { swallow_('ensureSheets_', swErr); }
 }
 
 /**
@@ -2340,16 +2786,16 @@ function ensureSheets_(ss) {
 function autoMigrateSchemaIfNeeded_(ss, forceOpt) {
   if (!ss) return { ok: false, skipped: true };
   var props = null;
-  try { props = PropertiesService.getScriptProperties(); } catch (_) {}
+  try { props = PropertiesService.getScriptProperties(); } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
   var prevVer = props ? String(props.getProperty('SCHEMA_MIGRATED_VERSION') || '') : '';
-  if (!forceOpt && prevVer === SERVER_VERSION_V97) {
-    return { ok: true, skipped: true, version: SERVER_VERSION_V97 };
+  if (!forceOpt && prevVer === SERVER_VERSION) {
+    return { ok: true, skipped: true, version: SERVER_VERSION };
   }
 
   var migratedItems = [];
 
   // 0. P0-2: Не создаём дефолтный PIN 1234 автоматически на непроинициализированной установке.
-  // Первичная настройка выполняется явно через УСТАНОВИТЬ_ПАРОЛЬ_1234_И_ЗАПУСТИТЬ() или setup_initial_credentials.
+  // Первичная настройка выполняется явно через INITIAL_SETUP_WITH_RANDOM_PIN() или setup_initial_credentials.
 
   // 1. Безопасное расширение заголовков «Таймлайн» (6 -> 9 столбцов) без удаления строк пользователя
   try {
@@ -2369,7 +2815,7 @@ function autoMigrateSchemaIfNeeded_(ss, forceOpt) {
         migratedItems.push('Таймлайн (9 колонок)');
       }
     }
-  } catch (_) {}
+  } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
 
   // 2. Безопасное расширение заголовков «Сотрудники» (6 -> 7 столбцов: Telegram ID)
   try {
@@ -2383,7 +2829,7 @@ function autoMigrateSchemaIfNeeded_(ss, forceOpt) {
         migratedItems.push('Сотрудники (+Telegram ID)');
       }
     }
-  } catch (_) {}
+  } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
 
   // 3. Нормализация существующих чек-листов (сохраняет все пользовательские названия/дедлайны, добавляет assignee/schedule)
   try {
@@ -2400,7 +2846,7 @@ function autoMigrateSchemaIfNeeded_(ss, forceOpt) {
         migratedItems.push('Блоки чек-листов (' + normBlocks.length + ')');
       }
     }
-  } catch (_) {}
+  } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
 
   // 4. Синхронизация и сохранение планов по дням (лист «Планы» <-> DAILY_PLANS_JSON)
   try {
@@ -2428,24 +2874,24 @@ function autoMigrateSchemaIfNeeded_(ss, forceOpt) {
         migratedItems.push('Планы по дням');
       }
     }
-  } catch (_) {}
+  } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
 
   // 5. Миграция PIN-кодов сотрудников в хеши ScriptProperties без потери текущих записей
   try {
     var stList = getStaffList_(ss);
     if (stList && stList.length) migratedItems.push('Сотрудники (' + stList.length + ')');
-  } catch (_) {}
+  } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
 
-  // 6. v99.7.0 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
+  // 6. v99.13.0 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
 
   if (props) {
-    try { props.setProperty('SCHEMA_MIGRATED_VERSION', SERVER_VERSION_V97); } catch (_) {}
+    try { props.setProperty('SCHEMA_MIGRATED_VERSION', SERVER_VERSION); } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
   }
-  try { bumpDataRev_(); } catch (_) {}
+  try { bumpDataRev_(); } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
   try {
-    appendAudit_(ss, 'Система', 'Автомиграция на ' + SERVER_VERSION_V97 + ' (данные сохранены)', migratedItems.join(', ') || 'Схема актуальна');
-  } catch (_) {}
-  return { ok: true, migrated: true, from: prevVer || 'legacy', to: SERVER_VERSION_V97, items: migratedItems };
+    appendAudit_(ss, 'Система', 'Автомиграция на ' + SERVER_VERSION + ' (данные сохранены)', migratedItems.join(', ') || 'Схема актуальна');
+  } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
+  return { ok: true, migrated: true, from: prevVer || 'legacy', to: SERVER_VERSION, items: migratedItems };
 }
 
 function МИГРАЦИЯ_БЕЗ_ПОТЕРИ_ДАННЫХ() {
@@ -2651,7 +3097,7 @@ function getChecklistBlocksFromSheet_(ss, map) {
     try {
       var parsed = JSON.parse(map.CHECKLIST_BLOCKS_JSON);
       if (Array.isArray(parsed) && parsed.length) return parsed;
-    } catch (_) {}
+    } catch (swErr) { swallow_('getChecklistBlocksFromSheet_', swErr); }
   }
   var sh = ss.getSheetByName('Таймлайн');
   if (sh && sh.getLastRow() > 1) {
@@ -2711,10 +3157,10 @@ function getDailyPlansAndRosterFromSheet_(ss, map) {
     'Вс': 'Соня (07:30–22:30)'
   };
   if (map && map.DAILY_PLANS_JSON) {
-    try { Object.assign(plans, JSON.parse(map.DAILY_PLANS_JSON)); } catch (_) {}
+    try { Object.assign(plans, JSON.parse(map.DAILY_PLANS_JSON)); } catch (swErr) { swallow_('getDailyPlansAndRosterFromSheet_', swErr); }
   }
   if (map && map.SHIFT_ROSTER_JSON) {
-    try { Object.assign(roster, JSON.parse(map.SHIFT_ROSTER_JSON)); } catch (_) {}
+    try { Object.assign(roster, JSON.parse(map.SHIFT_ROSTER_JSON)); } catch (swErr) { swallow_('getDailyPlansAndRosterFromSheet_', swErr); }
   }
   var sh = ss.getSheetByName('Планы');
   if (sh && sh.getLastRow() > 1) {
@@ -2784,7 +3230,7 @@ function getAnnouncements_(ss) {
     var r = rows[i];
     if (!r[0] && !r[1]) continue;
     var acks = [];
-    try { acks = JSON.parse(String(r[9] || '[]')); } catch (e) {}
+    try { acks = JSON.parse(String(r[9] || '[]')); } catch (swErr) { swallow_('getAnnouncements_', swErr); }
     var targets = [];
     var rawTargets = String(r[8] || '').trim();
     if (rawTargets) targets = rawTargets.split(',').map(function(s){ return s.trim(); }).filter(Boolean);
@@ -2820,7 +3266,7 @@ function getStaffList_(ss) {
     if (!pHash && sheetPin && sheetPin.indexOf('••') === -1) {
       pHash = normalizePinHash_(sheetPin);
       props.setProperty('STAFF_PIN_HASH_' + sName, pHash);
-      try { sh.getRange(i + 1, 6).setValue('••'); } catch (_) {}
+      try { sh.getRange(i + 1, 6).setValue('••'); } catch (swErr) { swallow_('getStaffList_', swErr); }
     }
     var tgBinds = getJsonProp_('COFFEE_TG_USER_BINDINGS_JSON', {});
     var rawBind = tgBinds && tgBinds[sName];
@@ -2872,7 +3318,7 @@ function appendAudit_(ss, actor, action, details) {
     if (!sh) return;
     var tm = Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm');
     sh.appendRow(safeRow_([isoDate_(), tm, actor || 'Система', action || '', details || '']));
-  } catch (e) {}
+  } catch (swErr) { swallow_('appendAudit_', swErr); }
 }
 
 function getChecklists_(ss) {
@@ -2904,7 +3350,7 @@ function getChecklists_(ss) {
   }
 
   var extMap = {};
-  try { extMap = JSON.parse(map.DEADLINE_EXTENSIONS_JSON || '{}'); } catch (e) {}
+  try { extMap = JSON.parse(map.DEADLINE_EXTENSIONS_JSON || '{}'); } catch (swErr) { swallow_('getChecklists_', swErr); }
   var cBlocks = getChecklistBlocksFromSheet_(ss, map);
   var pr = getDailyPlansAndRosterFromSheet_(ss, map);
   var annList = getAnnouncements_(ss);
@@ -2917,9 +3363,9 @@ function getChecklists_(ss) {
   var userDraftsMap = {};
   var userActiveMap = {};
   var personalTasksMap = {};
-  try { userDraftsMap = Object.assign({}, JSON.parse(map.USER_DRAFTS_JSON || '{}'), getJsonProp_('COFFEE_USER_DRAFTS_JSON', {})); } catch (_) {}
-  try { userActiveMap = Object.assign({}, JSON.parse(map.USER_ACTIVE_STATE_JSON || '{}'), getJsonProp_('COFFEE_USER_ACTIVE_STATE_JSON', {})); } catch (_) {}
-  try { personalTasksMap = Object.assign({}, JSON.parse(map.PERSONAL_TASKS_DONE_JSON || '{}'), getJsonProp_('COFFEE_PERSONAL_TASKS_DONE_JSON', {})); } catch (_) {}
+  try { userDraftsMap = Object.assign({}, JSON.parse(map.USER_DRAFTS_JSON || '{}'), getJsonProp_('COFFEE_USER_DRAFTS_JSON', {})); } catch (swErr) { swallow_('getChecklists_', swErr); }
+  try { userActiveMap = Object.assign({}, JSON.parse(map.USER_ACTIVE_STATE_JSON || '{}'), getJsonProp_('COFFEE_USER_ACTIVE_STATE_JSON', {})); } catch (swErr) { swallow_('getChecklists_', swErr); }
+  try { personalTasksMap = Object.assign({}, JSON.parse(map.PERSONAL_TASKS_DONE_JSON || '{}'), getJsonProp_('COFFEE_PERSONAL_TASKS_DONE_JSON', {})); } catch (swErr) { swallow_('getChecklists_', swErr); }
 
   return {
     ok: true,
@@ -3099,7 +3545,7 @@ function getAdmin_(ss) {
           });
         }
       }
-    } catch (_) {}
+    } catch (swErr) { swallow_('getAdmin_', swErr); }
   }
   if (shLegacyCash) {
     var legCashRows = shLegacyCash.getDataRange().getValues();
@@ -3175,7 +3621,7 @@ function getAdmin_(ss) {
       existingCashDates[lDate] = true;
       try {
         ss.getSheetByName('Касса').appendRow(safeRow_([lDate, lCashVal, lCardVal, lChecksVal, lWoVal, lHits, lWho, '', '', 0, lCof, lNonCof, lRevw, 0, '[]', JSON.stringify(legShift)]));
-      } catch (_) {}
+      } catch (swErr) { swallow_('getAdmin_', swErr); }
     }
   }
   cash.sort(function(a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
@@ -3210,7 +3656,7 @@ function getAdmin_(ss) {
       var leId = String(lre[0] || ('EXP-LEG-' + le));
       expenses.push({ id: leId, date: leDate, category: leCat, amount: leAmt, comment: leCom });
       existingExpKeys[eKey] = true;
-      try { ss.getSheetByName('Расходы').appendRow(safeRow_([leId, leDate, leCat, leAmt, leCom])); } catch (_) {}
+      try { ss.getSheetByName('Расходы').appendRow(safeRow_([leId, leDate, leCat, leAmt, leCom])); } catch (swErr) { swallow_('getAdmin_', swErr); }
     }
   }
   expenses.sort(function(a, b) { return String(a.date || '').localeCompare(String(b.date || '')); });
@@ -3220,7 +3666,7 @@ function getAdmin_(ss) {
   for (var m = 1; m < shI.length; m++) {
     var ri = shI[m]; if (!ri[0]) continue;
     var hist = [];
-    try { hist = JSON.parse(String(ri[11] || '[]')); } catch (e) {}
+    try { hist = JSON.parse(String(ri[11] || '[]')); } catch (swErr) { swallow_('getAdmin_', swErr); }
     incidents.push({
       id: String(ri[0]),
       date: fmtIso_(ri[1]),
@@ -3267,7 +3713,7 @@ function getAdmin_(ss) {
   }
 
   var extMap = {};
-  try { extMap = JSON.parse(map.DEADLINE_EXTENSIONS_JSON || '{}'); } catch (e) {}
+  try { extMap = JSON.parse(map.DEADLINE_EXTENSIONS_JSON || '{}'); } catch (swErr) { swallow_('getAdmin_', swErr); }
   var cBlocks = getChecklistBlocksFromSheet_(ss, map);
   var pr = getDailyPlansAndRosterFromSheet_(ss, map);
   var rawCats = String(map.CATEGORIES || '').split(',').map(function(c){ return c.trim(); }).filter(Boolean);
@@ -3275,7 +3721,7 @@ function getAdmin_(ss) {
   return {
     ok: true,
     v: 97,
-    serverVersion: SERVER_VERSION_V97,
+    serverVersion: SERVER_VERSION,
     rev: getDataRev_(),
     today: isoDate_(),
     location: map.LOCATION,
@@ -3344,6 +3790,7 @@ function getAdmin_(ss) {
     foodCostMeta: getFoodCostMetaMap_(),
     inventoryAudits: getInventoryAuditsList_(),
     lastBackup: getJsonProp_('COFFEE_BACKUP_META_JSON', null),
+    systemHealth: getSystemHealth_(ss),
     tgChat: PropertiesService.getScriptProperties().getProperty('TG_CHAT_ID_SECRET') || map.TG_CHAT || '',
     webappUrl: map.WEBAPP_URL || '',
     autopilotEnabled: PropertiesService.getScriptProperties().getProperty('AUTOPILOT_ENABLED') === '1',
@@ -3373,7 +3820,7 @@ function getDashboard_(ss, dateStr) {
       var blk = String(r[2] || '');
       if (blk === 'Открытие' && (!openedAt || tm < openedAt)) openedAt = tm;
       var phs = [];
-      try { phs = JSON.parse(String(r[5] || '[]')); } catch (e) {}
+      try { phs = JSON.parse(String(r[5] || '[]')); } catch (swErr) { swallow_('getDashboard_', swErr); }
       if (phs.length) photoReports.push({ time: tm, block: blk, who: String(r[3] || ''), photos: phs });
     }
   }
@@ -3536,7 +3983,7 @@ function saveSetting_(ss, b) {
         var scPin = CacheService.getScriptCache();
         scPin.remove('rl_v21_admin');
         scPin.remove('rl_v21_admin_api');
-      } catch (_) {}
+      } catch (_) { /* cache is best-effort */ }
       b = { id: 'ADMIN_PIN', value: '••' };
     }
   }
@@ -3552,7 +3999,7 @@ function saveSetting_(ss, b) {
     sh.getRange(matchRows[0], 2).setValue(b.value);
     for (var dup = matchRows.length - 1; dup >= 1; dup--) {
       try { sh.deleteRow(matchRows[dup]); } catch (_) {
-        try { sh.getRange(matchRows[dup], 1, 1, 2).clearContent(); } catch (__) {}
+        try { sh.getRange(matchRows[dup], 1, 1, 2).clearContent(); } catch (swErr) { swallow_('saveSetting_', swErr); }
       }
     }
     return { ok: true };
@@ -3599,7 +4046,7 @@ function syncChecklistBlocksSheet_(ss, blocks) {
   if (sh.getLastRow() === 0) {
     sh.appendRow(safeRow_(headers));
   } else if (typeof sh.getRange === 'function') {
-    try { sh.getRange(1, 1, 1, headers.length).setValues([headers]); } catch (_) {}
+    try { sh.getRange(1, 1, 1, headers.length).setValues([headers]); } catch (swErr) { swallow_('syncChecklistBlocksSheet_', swErr); }
   }
 
   var rows = normalized.map(function(b) {
@@ -3622,10 +4069,10 @@ function syncChecklistBlocksSheet_(ss, blocks) {
     sh.getRange(2, 1, rows.length, headers.length).setValues(rows);
     var last = sh.getLastRow();
     if (last > rows.length + 1) {
-      try { sh.getRange(rows.length + 2, 1, last - (rows.length + 1), headers.length).clearContent(); } catch (_) {}
+      try { sh.getRange(rows.length + 2, 1, last - (rows.length + 1), headers.length).clearContent(); } catch (swErr) { swallow_('syncChecklistBlocksSheet_', swErr); }
     }
   } else if (!rows.length && sh.getLastRow() > 1 && typeof sh.getRange === 'function') {
-    try { sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).clearContent(); } catch (_) {}
+    try { sh.getRange(2, 1, sh.getLastRow() - 1, headers.length).clearContent(); } catch (swErr) { swallow_('syncChecklistBlocksSheet_', swErr); }
   }
 
   normalized.forEach(function(b) {
@@ -3673,7 +4120,7 @@ function saveChecklistBlocks_(ss, b) {
   // Сохраняем активные сегодняшние разблокировки (forceOpen) для существующих блоков вместо обнуления
   var map = getSettingsMap_(ss);
   var extMap = {};
-  try { extMap = JSON.parse(map.DEADLINE_EXTENSIONS_JSON || '{}'); } catch (_) {}
+  try { extMap = JSON.parse(map.DEADLINE_EXTENSIONS_JSON || '{}'); } catch (swErr) { swallow_('saveChecklistBlocks_', swErr); }
   var todayStr = isoDate_();
   var validNames = {};
   blocks.forEach(function(x) { if (x && x.name) validNames[String(x.name).trim()] = true; });
@@ -3688,7 +4135,7 @@ function saveChecklistBlocks_(ss, b) {
     if (dtPart >= todayStr && validNames[blkPart]) keptExt[k] = ext;
   });
   saveSetting_(ss, { id: 'DEADLINE_EXTENSIONS_JSON', value: JSON.stringify(keptExt) });
-  try { SpreadsheetApp.flush(); } catch (_) {}
+  try { SpreadsheetApp.flush(); } catch (swErr) { swallow_('saveChecklistBlocks_', swErr); }
   bumpDataRev_();
   appendAudit_(ss, 'Администратор', 'Сохранение таймлайна чек-листов в таблицу', 'Блоков: ' + blocks.length);
   return { ok: true, checklistBlocks: blocks, deadlineExtensions: keptExt, rev: getDataRev_() };
@@ -3762,7 +4209,7 @@ function writeDailyPlansSheet_(ss, plans, roster) {
   // Фолбэк для упрощённых моков без setValues
   var lastRow = sh.getLastRow();
   if (lastRow > 1 && typeof sh.deleteRows === 'function') {
-    try { sh.deleteRows(2, lastRow - 1); } catch (_) {}
+    try { sh.deleteRows(2, lastRow - 1); } catch (swErr) { swallow_('writeDailyPlansSheet_', swErr); }
   }
   rows.forEach(function(r) { sh.appendRow(safeRow_(r)); });
 }
@@ -3795,7 +4242,7 @@ function saveDailyPlans_(ss, b) {
   var newRev = '';
   saveSetting_(ss, { id: 'DAILY_PLANS_JSON', value: JSON.stringify(plans) });
   writeDailyPlansSheet_(ss, plans, roster);
-  try { SpreadsheetApp.flush(); } catch (_) {}
+  try { SpreadsheetApp.flush(); } catch (swErr) { swallow_('saveDailyPlans_', swErr); }
   newRev = String(bumpDataRev_() || '');
   appendAudit_(ss, 'Администратор', 'Сохранены планы и график на неделю (Пн–Вс)', 'Лист «Планы» и настройки обновлены');
   return { ok: true, rev: newRev, dailyPlans: plans, shiftRoster: roster };
@@ -3823,6 +4270,8 @@ function saveStaffPins_(ss, b) {
   var rows = sh ? sh.getDataRange().getValues() : [];
   (Array.isArray(b.pins) ? b.pins : []).forEach(function(p) {
     if (!p || !p.name || !p.pin) return;
+    var chkP = validateNewPin_(String(p.pin), 'staff');
+    if (!chkP.ok) throw new Error(chkP.error);
     var pHash = hashPinV2_(String(p.pin));
     props.setProperty('STAFF_PIN_HASH_' + p.name, pHash);
     bumpSessionEpoch_(String(p.name).trim());
@@ -3842,11 +4291,12 @@ function saveGoodDeed_(ss, b) {
   var sh = ss.getSheetByName('Карта добрых дел');
   var rows = sh.getDataRange().getValues();
   var id = String(b.id || ('gd_' + Date.now().toString(36))).trim();
-  var rowVals = [id, b.title || '', b.frequency || '', b.window || '', b.responsible || 'Бариста', b.reviewer || 'Управляющий', b.instruction || ''];
+  var rowVals = safeRow_([id, b.title || '', b.frequency || '', b.window || '', b.responsible || 'Бариста', b.reviewer || 'Управляющий', b.instruction || '']);
   for (var i = 1; i < rows.length; i++) {
     if (String(rows[i][0]).trim() === id) {
       sh.getRange(i + 1, 1, 1, 7).setValues([rowVals]);
-      return { ok: true, id: id };
+      bumpDataRev_();
+      return { ok: true, id: id, rev: getDataRev_() };
     }
   }
   sh.appendRow(safeRow_(rowVals));
@@ -3874,11 +4324,12 @@ function saveServiceAudit_(ss, b) {
   var up = Number(b.upsell != null ? b.upsell : 90);
   var fw = Number(b.farewell != null ? b.farewell : 100);
   var sc = Math.round((g + cl + up + fw) / 4);
-  var rowVals = [id, b.date || isoDate_(), b.barista || 'Соня', b.auditor || 'Шеф-бариста', g, cl, up, fw, sc, b.comment || ''];
+  var rowVals = safeRow_([id, b.date || isoDate_(), b.barista || 'Соня', b.auditor || 'Шеф-бариста', g, cl, up, fw, sc, b.comment || '']);
   for (var i = 1; i < rows.length; i++) {
     if (String(rows[i][0]).trim() === id) {
       sh.getRange(i + 1, 1, 1, 10).setValues([rowVals]);
-      return { ok: true, id: id };
+      bumpDataRev_();
+      return { ok: true, id: id, rev: getDataRev_() };
     }
   }
   sh.appendRow(safeRow_(rowVals));
@@ -3903,7 +4354,7 @@ function extendDeadline_(ss, b) {
   var extKey = dt + ':' + blk;
   var map = getSettingsMap_(ss);
   var extMap = {};
-  try { extMap = JSON.parse(map.DEADLINE_EXTENSIONS_JSON || '{}'); } catch (e) {}
+  try { extMap = JSON.parse(map.DEADLINE_EXTENSIONS_JSON || '{}'); } catch (swErr) { swallow_('extendDeadline_', swErr); }
   var tm = Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm');
   if (b.clear) {
     delete extMap[extKey];
@@ -3973,11 +4424,13 @@ function saveAnnouncement_(ss, b) {
     targets,
     acksJson
   ];
+  var safeAnnRow = safeRow_(rowVals);
   for (var i = 1; i < rows.length; i++) {
     if (String(rows[i][0]).trim() === id) {
-      sh.getRange(i + 1, 1, 1, 10).setValues([rowVals]);
+      sh.getRange(i + 1, 1, 1, 10).setValues([safeAnnRow]);
+      bumpDataRev_();
       appendAudit_(ss, 'Администратор', 'Обновление объявления', b.title);
-      return { ok: true, id: id };
+      return { ok: true, id: id, rev: getDataRev_() };
     }
   }
   sh.appendRow(safeRow_(rowVals));
@@ -4007,7 +4460,7 @@ function ackAnnouncement_(ss, b) {
   for (var i = 1; i < rows.length; i++) {
     if (String(rows[i][0]).trim() === id) {
       var acks = [];
-      try { acks = JSON.parse(String(rows[i][9] || '[]')); } catch (e) {}
+      try { acks = JSON.parse(String(rows[i][9] || '[]')); } catch (swErr) { swallow_('ackAnnouncement_', swErr); }
       if (!acks.some(function(k){ return String(k.name || '').toLowerCase() === who.toLowerCase(); })) {
         var tm = Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm');
         var stamp = fmtIso_(new Date()).split('-').reverse().join('.') + ' ' + tm;
@@ -4055,7 +4508,7 @@ function saveStaff_(ss, b) {
     if (prevHash && !props.getProperty('STAFF_PIN_HASH_' + staffName)) {
       props.setProperty('STAFF_PIN_HASH_' + staffName, prevHash);
     }
-    try { props.deleteProperty('STAFF_PIN_HASH_' + existingOldName); } catch (_) {}
+    try { props.deleteProperty('STAFF_PIN_HASH_' + existingOldName); } catch (swErr) { swallow_('saveStaff_', swErr); }
   }
 
   var generatedPin = '';
@@ -4067,6 +4520,7 @@ function saveStaff_(ss, b) {
   } else if (!props.getProperty('STAFF_PIN_HASH_' + staffName)) {
     generatedPin = String(100000 + (parseInt(sha256Hex_(Utilities.getUuid() + Date.now()).slice(0, 8), 16) % 900000));
     props.setProperty('STAFF_PIN_HASH_' + staffName, hashPinV2_(generatedPin));
+    props.setProperty('PIN_CHANGE_REQUIRED_' + staffName, '1');
   }
 
   var tgBinds = getJsonProp_('COFFEE_TG_USER_BINDINGS_JSON', {});
@@ -4093,7 +4547,7 @@ function saveStaff_(ss, b) {
   bumpDataRev_();
   try {
     appendAudit_(ss, 'Администратор', (matchRowIdx >= 1 ? 'Обновлён сотрудник: ' : 'Добавлен сотрудник: ') + staffName, 'Роль: ' + roleVal + ' · Активен: ' + activeVal + (pinUpdated ? ' · PIN обновлён' : ''));
-  } catch (_) {}
+  } catch (swErr) { swallow_('saveStaff_', swErr); }
 
   var resOut = { ok: true, id: id, name: staffName, active: activeVal, tgId: tgIdStr, pinUpdated: pinUpdated, updated: matchRowIdx >= 1, rev: getDataRev_() };
   if (generatedPin) resOut.generatedPin = generatedPin;
@@ -4116,7 +4570,7 @@ function deleteStaff_(ss, b) {
       var sp = PropertiesService.getScriptProperties();
       sp.deleteProperty('STAFF_PIN_HASH_' + removedName);
       sp.deleteProperty('PIN_CHANGE_REQUIRED_' + removedName);
-    } catch (_) {}
+    } catch (swErr) { swallow_('deleteStaff_', swErr); }
   }
   var newRev = String(bumpDataRev_() || '');
   return { ok: true, rev: newRev };
@@ -4127,12 +4581,12 @@ function saveTtk_(ss, b) {
   var rows = sh.getDataRange().getValues();
   var id = String(b.id || ('ttk_' + Date.now().toString(36))).trim();
   var avgPVal = (b.avgPrice !== undefined && b.avgPrice !== null && b.avgPrice !== '') ? Number(b.avgPrice) : (Number(b.price) || 0);
-  var rowVals = [id, b.name || '', b.volume || b.vol || '', b.category || b.cat || '', Number(b.price) || 0, Number(b.costBeans) || 0, Number(b.costMilk) || 0, Number(b.costSyrup) || 0, Number(b.costCup) || 0, b.recipe || '', b.serving || b.serve || '', avgPVal];
+  var rowVals = safeRow_([id, b.name || '', b.volume || b.vol || '', b.category || b.cat || '', Number(b.price) || 0, Number(b.costBeans) || 0, Number(b.costMilk) || 0, Number(b.costSyrup) || 0, Number(b.costCup) || 0, b.recipe || '', b.serving || b.serve || '', avgPVal]);
   for (var i = 1; i < rows.length; i++) {
     if (String(rows[i][0]).trim() === id) {
       sh.getRange(i + 1, 1, 1, 12).setValues([rowVals]);
       bumpDataRev_();
-      return { ok: true, id: id };
+      return { ok: true, id: id, rev: getDataRev_() };
     }
   }
   sh.appendRow(safeRow_(rowVals));
@@ -4159,18 +4613,20 @@ function saveTask_(ss, b, sessOpt) {
     var isAdmin = !!(sess && sess.role === 'admin');
     var staffOwner = String((sess && sess.staffName) || '').trim();
     if (b.instruction) {
-      if (isAdmin) {
-        
-      }
+      // P1-4 & P2-3: Очистка тяжёлых ключей без тихой обрезки JSON; при превышении 48000 — явная ошибка
       if (String(b.instruction).length > 48000) {
         try {
           var parsedEnv = JSON.parse(String(b.instruction));
           parsedEnv.productsByDate = {};
           parsedEnv.auditLog = [];
           parsedEnv.serviceAudits = [];
-          b.instruction = JSON.stringify(parsedEnv).slice(0, 48000);
-        } catch (_) {
-          b.instruction = String(b.instruction).slice(0, 48000);
+          b.instruction = JSON.stringify(parsedEnv);
+        } catch (parseErr) {
+          logError_(ss, 'saveTask_.parseEnv', parseErr);
+        }
+        if (String(b.instruction).length > 48000) {
+          logError_(ss, 'saveTask_.payloadTooLarge', new Error('Length=' + String(b.instruction).length));
+          return { ok: false, error: 'PAYLOAD_TOO_LARGE: Размер данных превышает лимит 48000 символов', retryable: false };
         }
       }
       try {
@@ -4191,7 +4647,7 @@ function saveTask_(ss, b, sessOpt) {
               if (rd && (!curDrafts[dk] || Number(rd.updatedAt || 0) >= Number(curDrafts[dk].updatedAt || 0))) curDrafts[dk] = rd;
             });
             setJsonProp_('COFFEE_USER_DRAFTS_JSON', curDrafts);
-          } catch (_) {}
+          } catch (swErr) { swallow_('saveTask_', swErr); }
         }
         if (env && env.userActiveState && typeof env.userActiveState === 'object') {
           try {
@@ -4202,7 +4658,7 @@ function saveTask_(ss, b, sessOpt) {
               if (ra && (!curAct[uk] || Number(ra.updatedAt || 0) >= Number(curAct[uk].updatedAt || 0))) curAct[uk] = ra;
             });
             setJsonProp_('COFFEE_USER_ACTIVE_STATE_JSON', curAct);
-          } catch (_) {}
+          } catch (swErr) { swallow_('saveTask_', swErr); }
         }
         if (env && env.personalTasksDone && typeof env.personalTasksDone === 'object') {
           try {
@@ -4217,9 +4673,9 @@ function saveTask_(ss, b, sessOpt) {
               if (rp && (!curPt[pk] || Number(rp.updatedAt || 0) >= Number(curPt[pk].updatedAt || 0))) curPt[pk] = rp;
             });
             setJsonProp_('COFFEE_PERSONAL_TASKS_DONE_JSON', curPt);
-          } catch (_) {}
+          } catch (swErr) { swallow_('saveTask_', swErr); }
         }
-      } catch (_) {}
+      } catch (swErr) { swallow_('saveTask_', swErr); }
     }
     if (!isAdmin) {
       return { ok: true, id: '__SYS_CONFIG_V19__', staffScoped: true };
@@ -4236,9 +4692,10 @@ function saveTask_(ss, b, sessOpt) {
       var exCode = String(rows[rIdx][0] || '').trim();
       if (exCode) existingIds[exCode] = true;
     }
+    var seedAppend = [];
     b.seedTasks.forEach(function(st) {
       if (!st || !st.id || existingIds[st.id] || st.id === '__SYS_CONFIG_V19__') return;
-      sh.appendRow(safeRow_([
+      seedAppend.push(safeRow_([
         String(st.id).trim(),
         st.block || 'Открытие',
         st.groupName || '',
@@ -4250,11 +4707,14 @@ function saveTask_(ss, b, sessOpt) {
       ]));
       existingIds[st.id] = true;
     });
+    if (seedAppend.length) {
+      sh.getRange(rows.length + 1, 1, seedAppend.length, 8).setValues(seedAppend);
+    }
     rows = sh.getDataRange().getValues();
   }
   var id = String(b.id || ('t_' + Date.now().toString(36))).trim();
   var resp = b.responsible || 'Администратор';
-  var rowVals = [id, b.block || 'Открытие', b.groupName || '', b.title || '', b.instruction || '', b.photoMode || b.mediaRequired || b.photo || 'нет', resp, b.active || 'да'];
+  var rowVals = safeRow_([id, b.block || 'Открытие', b.groupName || '', b.title || '', b.instruction || '', b.photoMode || b.mediaRequired || b.photo || 'нет', resp, b.active || 'да']);
   for (var i = 1; i < rows.length; i++) {
     if ((b.id && String(rows[i][0]).trim() === String(b.id).trim()) || (b.expect && String(rows[i][3]).trim() === String(b.expect).trim())) {
       sh.getRange(i + 1, 1, 1, 8).setValues([rowVals]);
@@ -4282,7 +4742,7 @@ function deleteTask_(ss, b) {
     if ((b.id && rId === String(b.id).trim()) || (b.expect && rTitle === String(b.expect).trim())) {
       sh.deleteRow(i + 1);
       bumpDataRev_();
-      try { appendAudit_(ss, 'Администратор', 'Удалена задача чек-листа', rTitle || rId); } catch (_) {}
+      try { appendAudit_(ss, 'Администратор', 'Удалена задача чек-листа', rTitle || rId); } catch (swErr) { swallow_('deleteTask_', swErr); }
       return { ok: true, deletedId: rId, rev: getDataRev_() };
     }
   }
@@ -4341,8 +4801,69 @@ function reorderTasks_(ss, b) {
   }
   sh.getRange(2, 1, dataRows.length, 8).setValues(dataRows);
   bumpDataRev_();
-  try { appendAudit_(ss, 'Администратор', 'Изменён порядок задач в блоке «' + blk + '»', 'Задач: ' + reordered.length); } catch (_) {}
+  try { appendAudit_(ss, 'Администратор', 'Изменён порядок задач в блоке «' + blk + '»', 'Задач: ' + reordered.length); } catch (swErr) { swallow_('reorderTasks_', swErr); }
   return { ok: true, block: blk, count: reordered.length, rev: getDataRev_() };
+}
+
+function saveTasksBatch_(ss, b) {
+  var blk = String((b && b.block) || '').trim();
+  var incoming = Array.isArray(b && b.tasks) ? b.tasks : [];
+  var delList = Array.isArray(b && b.deleteIds) ? b.deleteIds.map(function(x) { return String(x || '').trim(); }).filter(Boolean) : [];
+  if (!blk) return { ok: false, error: 'VALIDATION_FAILED: Не указан блок чек-листа' };
+  if (incoming.length > 200) return { ok: false, error: 'VALIDATION_FAILED: Слишком много задач в пакете (макс. 200)' };
+  var sh = ss.getSheetByName('Задачи');
+  if (!sh) return { ok: false, error: 'TASKS_SHEET_MISSING' };
+  var rows = sh.getDataRange().getValues();
+  var delSet = {};
+  delList.forEach(function(id) { delSet[id] = true; });
+  var kept = [];
+  for (var i = 1; i < rows.length; i++) {
+    var r = rows[i].slice(0, 8);
+    while (r.length < 8) r.push('');
+    var rId = String(r[0] || '').trim();
+    var rBlk = String(r[1] || '').trim();
+    var rTitle = String(r[3] || '').trim();
+    if (rId === '__SYS_CONFIG_V19__' || rTitle === '__SYS_SYNC__') {
+      kept.push(r);
+      continue;
+    }
+    if (delSet[rId]) continue;
+    if (rBlk === blk) continue;
+    kept.push(r);
+  }
+  var savedCount = 0;
+  var nowBase = Date.now();
+  incoming.forEach(function(t, idx) {
+    if (!t || typeof t !== 'object') return;
+    var title = String(t.title || '').trim();
+    if (!title) return;
+    var tid = String(t.id || ('t_' + (nowBase + idx).toString(36))).trim();
+    if (tid === '__SYS_CONFIG_V19__' || title === '__SYS_SYNC__') return;
+    var photoVal = (t.photo === true || t.photo === 'да' || t.photoMode === 'да' || t.photoMode === 'фото') ? 'да' : (t.photoMode && t.photoMode !== 'нет' ? String(t.photoMode) : 'нет');
+    var activeVal = (t.active === false || t.active === 'нет') ? 'нет' : 'да';
+    kept.push(safeRow_([
+      tid,
+      blk,
+      String(t.groupName || t.group || blk),
+      title,
+      String(t.instruction || 'По стандарту Coffee Illy.'),
+      photoVal,
+      String(t.responsible || t.owner || 'Бариста'),
+      activeVal
+    ]));
+    savedCount++;
+  });
+  var oldDataRows = Math.max(0, rows.length - 1);
+  if (kept.length > 0) {
+    sh.getRange(2, 1, kept.length, 8).setValues(kept);
+  }
+  if (oldDataRows > kept.length) {
+    sh.getRange(2 + kept.length, 1, oldDataRows - kept.length, 8).clearContent();
+  }
+  try { SpreadsheetApp.flush(); } catch (swErr) { swallow_('saveTasksBatch_', swErr); }
+  var rev = bumpDataRev_();
+  try { appendAudit_(ss, 'Администратор', 'Пакетное обновление задач', blk + ' (' + savedCount + ' задач, удалено ' + delList.length + ')'); } catch (swErr) { swallow_('saveTasksBatch_', swErr); }
+  return { ok: true, block: blk, count: savedCount, deleted: delList.length, rev: rev };
 }
 
 function reorderTask_(ss, b) {
@@ -4568,7 +5089,7 @@ function submitCash_(ss, b) {
       var prevRow = rows[i];
       if (mode === 'sum' && b.action !== 'admin_cash' && !Array.isArray(b.days)) {
         var prevShifts = [];
-        if (prevRow[15]) { try { prevShifts = JSON.parse(String(prevRow[15])); } catch (_) {} }
+        if (prevRow[15]) { try { prevShifts = JSON.parse(String(prevRow[15])); } catch (swErr) { swallow_('submitCash_', swErr); } }
         if (!prevShifts.length && (Number(prevRow[1]) || Number(prevRow[2]))) {
           prevShifts = [{
             name: String(prevRow[6] || 'Смена 1'),
@@ -4606,7 +5127,7 @@ function submitCash_(ss, b) {
         var mergedBaristas = [];
         prevShifts.forEach(function(x){ if (x.name && mergedBaristas.indexOf(x.name) < 0) mergedBaristas.push(x.name); });
         var prevHashes = [];
-        if (prevRow[14]) { try { prevHashes = JSON.parse(String(prevRow[14])); } catch (_) {} }
+        if (prevRow[14]) { try { prevHashes = JSON.parse(String(prevRow[14])); } catch (swErr) { swallow_('submitCash_', swErr); } }
         incomingHashes.forEach(function(h){ if (prevHashes.indexOf(h) < 0) prevHashes.push(h); });
         var firstStart = cStart != null ? cStart : (prevRow[7] !== '' && prevRow[7] != null ? Number(prevRow[7]) : null);
         var lastEnd = cEnd != null ? cEnd : (prevRow[8] !== '' && prevRow[8] != null ? Number(prevRow[8]) : null);
@@ -4621,25 +5142,25 @@ function submitCash_(ss, b) {
         }
         var sumUnacc = sumHasCnt ? Math.max(0, sumDelta - (sumCoffee + sumWoShots)) : 0;
         var mergedTop = b.topItems ? (prevRow[5] && String(prevRow[5]).indexOf(b.topItems) < 0 ? (prevRow[5] + ' · ' + b.topItems) : b.topItems) : (prevRow[5] || '');
-        sh.getRange(i + 1, 1, 1, 16).setValues([[
+        sh.getRange(i + 1, 1, 1, 16).setValues([safeRow_([
           dt, sumCash, sumCard, sumChecks, sumWoRub, mergedTop, mergedBaristas.join(', ') || baristaName,
           firstStart != null ? firstStart : '', lastEnd != null ? lastEnd : '',
           sumWoShots, sumCoffee, sumNonCoffee, sumReview, sumUnacc,
           JSON.stringify(prevHashes), JSON.stringify(prevShifts)
-        ]]);
+        ])]);
         if (!duplicateCsvSkipped && Array.isArray(b.products) && b.products.length) { try { var _dk = incomingHashes.length ? (dt + '|' + incomingHashes.slice().sort().join(',')) : (b.operationId || ''); autoDeductInventoryFromSalesV97_(ss, b.products, _dk); } catch (invErr) { logError_(ss, 'autoDeductInventory', invErr); } }
   bumpDataRev_();
         saveCashMetaAndAlert_(ss, dt, baristaName, b);
         return { ok: true, duplicateCsvSkipped: duplicateCsvSkipped, txAdded: txAdded, txSkipped: txSkipped };
       }
 
-      sh.getRange(i + 1, 1, 1, 16).setValues([[
+      sh.getRange(i + 1, 1, 1, 16).setValues([safeRow_([
         dt, Number(b.cash) || 0, Number(b.card) || 0, Number(b.checks) || 0, woRub,
         b.topItems || prevRow[5] || '', baristaName || prevRow[6] || '',
         cStart != null ? cStart : (prevRow[7] || ''), cEnd != null ? cEnd : (prevRow[8] || ''),
         woShots, coffeeQty, nonCoffeeQty, reviewQty, unaccountedShots,
         JSON.stringify(incomingHashes), JSON.stringify(shiftsArr)
-      ]]);
+      ])]);
       if (!duplicateCsvSkipped && Array.isArray(b.products) && b.products.length) { try { var _dk = incomingHashes.length ? (dt + '|' + incomingHashes.slice().sort().join(',')) : (b.operationId || ''); autoDeductInventoryFromSalesV97_(ss, b.products, _dk); } catch (invErr) { logError_(ss, 'autoDeductInventory', invErr); } }
       bumpDataRev_();
       saveCashMetaAndAlert_(ss, dt, baristaName, b);
@@ -4746,7 +5267,7 @@ function deleteCash_(ss, b) {
       if (fmtIso_(txRows[k][0]) === b.date) shTx.deleteRow(k + 1);
     }
   }
-  // v99.7.0 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
+  // v99.13.0 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
   var stornoCount = 0;
   try {
     var targetDt = String(b.date || '').trim();
@@ -4785,7 +5306,7 @@ function deleteCash_(ss, b) {
           while (invMoves.length > 300) invMoves.pop();
           setJsonProp_('COFFEE_INVENTORY_JSON', invList);
           setJsonProp_('COFFEE_INVENTORY_MOVES_JSON', invMoves);
-          try { if (typeof syncInventorySheet_ === 'function') syncInventorySheet_(ss, invList); } catch (_) {}
+          try { if (typeof syncInventorySheet_ === 'function') syncInventorySheet_(ss, invList); } catch (swErr) { swallow_('deleteCash_', swErr); }
         }
       }
       var dKeys = getJsonProp_('COFFEE_INVENTORY_DEDUCT_KEYS_JSON', {});
@@ -4795,7 +5316,7 @@ function deleteCash_(ss, b) {
       }
     }
   } catch (stErr) {
-    try { logError_(ss, 'deleteCash_:storno', stErr, { date: b.date }); } catch (_) {}
+    try { logError_(ss, 'deleteCash_:storno', stErr, { date: b.date }); } catch (swErr) { swallow_('deleteCash_', swErr); }
   }
   bumpDataRev_();
   return { ok: true, stornoCount: stornoCount };
@@ -4849,7 +5370,7 @@ function getChecklistsLogFromSheet_(ss) {
     var r = rows[i];
     if (!r[0] || !r[2]) continue;
     var phs = [];
-    try { phs = JSON.parse(String(r[5] || '[]')); } catch (_) {}
+    try { phs = JSON.parse(String(r[5] || '[]')); } catch (swErr) { swallow_('getChecklistsLogFromSheet_', swErr); }
     var statusStr = String(r[7] || 'В срок');
     var rDate = fmtIso_(r[0]);
     var rTime = fmtTime_(r[1]);
@@ -4882,7 +5403,7 @@ function getChecklistsLogFromSheet_(ss) {
       if (seenLogKeys[legKey]) continue;
       seenLogKeys[legKey] = true;
       var lPhs = [];
-      try { lPhs = JSON.parse(String(lr[8] || '[]')); } catch (_) {}
+      try { lPhs = JSON.parse(String(lr[8] || '[]')); } catch (swErr) { swallow_('getChecklistsLogFromSheet_', swErr); }
       list.push({
         date: lDate,
         time: fmtTime_(lr[2]),
@@ -4913,8 +5434,8 @@ function saveChecklistDraft_(ss, b) {
   var map = getSettingsMap_(ss);
   var drafts = {};
   var activeStates = {};
-  try { drafts = JSON.parse(map.USER_DRAFTS_JSON || '{}'); } catch (_) {}
-  try { activeStates = JSON.parse(map.USER_ACTIVE_STATE_JSON || '{}'); } catch (_) {}
+  try { drafts = JSON.parse(map.USER_DRAFTS_JSON || '{}'); } catch (swErr) { swallow_('saveChecklistDraft_', swErr); }
+  try { activeStates = JSON.parse(map.USER_ACTIVE_STATE_JSON || '{}'); } catch (swErr) { swallow_('saveChecklistDraft_', swErr); }
   var dt = fmtIso_(b.date) || isoDate_();
   var who = String(b.userName || 'Бариста').trim();
   var blk = String(b.block || 'Открытие').trim();
@@ -4966,7 +5487,7 @@ function bindTelegramUser_(ss, b) {
         }
       }
     }
-  } catch (_) {}
+  } catch (swErr) { swallow_('bindTelegramUser_', swErr); }
   return { ok: true, tgId: tgId, staffName: staffName };
 }
 
@@ -4974,7 +5495,7 @@ function togglePersonalTask_(ss, b) {
   requireVerifiedStaffSession_(ss, b);
   var map = getSettingsMap_(ss);
   var pMap = {};
-  try { pMap = JSON.parse(map.PERSONAL_TASKS_DONE_JSON || '{}'); } catch (_) {}
+  try { pMap = JSON.parse(map.PERSONAL_TASKS_DONE_JSON || '{}'); } catch (swErr) { swallow_('togglePersonalTask_', swErr); }
   var dt = fmtIso_(b.date) || isoDate_();
   var who = String(b.userName || 'Бариста').trim();
   var tId = String(b.taskId || '').trim();
@@ -5018,7 +5539,7 @@ function submitChecklist_(ss, b) {
   sh.appendRow(safeRow_([dt, tm, b.block || 'Открытие', b.userName || 'Бариста', probs.length, JSON.stringify(phs), b.deadline || '08:30', b.isLate ? 'Просрочено' : 'В срок']));
   try {
     saveChecklistDraft_(ss, { sessionToken: b.sessionToken, staffPinHash: b.staffPinHash, pinHash: b.pinHash, pin: b.pin, date: dt, userName: b.userName || 'Бариста', block: b.block || 'Открытие', completed: true, updatedAt: Date.now() });
-  } catch (_) {}
+  } catch (swErr) { swallow_('submitChecklist_', swErr); }
 
   var shI = ss.getSheetByName('Поломки');
   probs.forEach(function(p) {
@@ -5048,7 +5569,7 @@ function submitChecklist_(ss, b) {
       delete extMap[extKey];
       saveSetting_(ss, { id: 'DEADLINE_EXTENSIONS_JSON', value: JSON.stringify(extMap) });
     }
-  } catch (_) {}
+  } catch (swErr) { swallow_('submitChecklist_', swErr); }
   try {
     if (shI && shI.getLastRow() > 1) {
       var iRows = shI.getDataRange().getValues();
@@ -5063,7 +5584,7 @@ function submitChecklist_(ss, b) {
         }
       }
     }
-  } catch (_) {}
+  } catch (swErr) { swallow_('submitChecklist_', swErr); }
   bumpDataRev_();
   appendAudit_(ss, b.userName || 'Бариста', 'Сдан чек-лист «' + (b.block || 'Открытие') + '»', 'Проблем: ' + probs.length + (b.isLate ? ' (ПРОСРОЧЕНО)' : ' (в срок)'));
   return { ok: true, rev: getDataRev_() };
@@ -5113,7 +5634,7 @@ function updateIncident_(ss, b) {
   for (var i = 1; i < rows.length; i++) {
     if (String(rows[i][0]).trim() === String(b.id).trim()) {
       var hist = [];
-      try { hist = JSON.parse(String(rows[i][11] || '[]')); } catch (e) {}
+      try { hist = JSON.parse(String(rows[i][11] || '[]')); } catch (swErr) { swallow_('updateIncident_', swErr); }
       if (b.status) sh.getRange(i + 1, 7).setValue(b.status);
       if (b.comment != null) sh.getRange(i + 1, 5).setValue(b.comment);
       if (b.priority != null) sh.getRange(i + 1, 6).setValue(b.priority);
@@ -5415,7 +5936,7 @@ function isBlockCompletedToday_(ss, chksToday, today, blockName) {
         return true;
       }
     }
-  } catch (_) {}
+  } catch (swErr) { swallow_('isBlockCompletedToday_', swErr); }
   return false;
 }
 
@@ -5523,7 +6044,7 @@ function cleanupOldNotifProps_(todayIso) {
         }
       }
     }
-  } catch (_) {}
+  } catch (swErr) { swallow_('cleanupOldNotifProps_', swErr); }
 }
 
 function cronCheckDeadlinesAndDigest(opts) {
@@ -5540,9 +6061,9 @@ function cronCheckDeadlinesAndDigest(opts) {
       }
     }
     var ss = opts.ss || getTargetSpreadsheet_();
-    try { cleanupSessions_(); } catch (_) {}
+    try { cleanupSessions_(); } catch (swErr) { swallow_('cronCheckDeadlinesAndDigest', swErr); }
     // v97.20: Умные группируемые уведомления с тихими часами, антиспам-паузой и личными настройками бариста
-    try { result.windows = checkAndNotifyChecklistWindows_(ss, opts); } catch (_) {}
+    try { result.windows = checkAndNotifyChecklistWindows_(ss, opts); } catch (swErr) { swallow_('cronCheckDeadlinesAndDigest', swErr); }
     var tz = getAppTimeZone_();
     var now = new Date();
     var today = String(opts.overrideDate || Utilities.formatDate(now, tz, 'yyyy-MM-dd'));
@@ -5556,7 +6077,7 @@ function cronCheckDeadlinesAndDigest(opts) {
     var chksToday = getChecklistsLogFromSheet_(ss).filter(function(c) { return String(c.date || '').slice(0, 10) === today; });
     var rawBlocks = getChecklistBlocksFromSheet_(ss, map) || [];
     var extMap = {};
-    try { extMap = JSON.parse(map.DEADLINE_EXTENSIONS_JSON || '{}') || {}; } catch (_) {}
+    try { extMap = JSON.parse(map.DEADLINE_EXTENSIONS_JSON || '{}') || {}; } catch (swErr) { swallow_('cronCheckDeadlinesAndDigest', swErr); }
     var pr = getDailyPlansAndRosterFromSheet_(ss, map) || { dailyPlans: {}, shiftRoster: {} };
     var resolved = resolveTargetBaristasForDay_(ss, weekday, pr);
 
@@ -5669,7 +6190,7 @@ function cronCheckDeadlinesAndDigest(opts) {
     result.error = String((e && e.message) || e);
   } finally {
     if (gotLock && lock) {
-      try { lock.releaseLock(); } catch (_) {}
+      try { lock.releaseLock(); } catch (swErr) { swallow_('cronCheckDeadlinesAndDigest', swErr); }
     }
   }
   return result;
@@ -5697,7 +6218,7 @@ function buildTelegramInteractiveButtonsV80_(entityId, webappUrl) {
 }
 
 // === V82 SECURITY & AUDIT FIXES (Document 1: P0 Telegram HMAC Auth, P0 Factory PIN Lock, P1 Private Drive Photos, P1 Verified Telegram Delivery) ===
-var COFFEE_SERVER_VERSION_V82 = SERVER_VERSION_V97;
+var COFFEE_SERVER_VERSION_V82 = SERVER_VERSION;
 
 function isPublicPhotoLinksAllowed_(props) {
   var p = props || PropertiesService.getScriptProperties();
@@ -5718,7 +6239,7 @@ function applySecureDriveFileSharingV82_(file) {
     if (typeof DriveApp !== 'undefined' && DriveApp.Access && DriveApp.Permission) {
       file.setSharing(DriveApp.Access.PRIVATE, DriveApp.Permission.NONE);
     }
-  } catch (e) {}
+  } catch (swErr) { swallow_('applySecureDriveFileSharingV82_', swErr); }
   return 'PRIVATE';
 }
 
@@ -5730,7 +6251,7 @@ function grantPhotoFolderReaderAccess_(ss, opts) {
     // v97.24: Явное включение доступа читателя по ссылке для всех будущих загрузок фото/видео
     var props = PropertiesService.getScriptProperties();
     if (props && !opts.preserveDefaultPrivacy) {
-      try { props.setProperty('ALLOW_PUBLIC_LINK_DRIVE_PHOTOS', '1'); } catch (_) {}
+      try { props.setProperty('ALLOW_PUBLIC_LINK_DRIVE_PHOTOS', '1'); } catch (swErr) { swallow_('grantPhotoFolderReaderAccess_', swErr); }
     }
     if (typeof DriveApp === 'undefined' || (!DriveApp.getFoldersByName && !DriveApp.getFolderById)) {
       return { ok: true, updated: 0, allowPublicLinks: true, note: 'Режим доступа читателя включён (DriveApp недоступен в тестовой среде)' };
@@ -5743,7 +6264,7 @@ function grantPhotoFolderReaderAccess_(ss, opts) {
       if (!fl) return;
       if (seenRefs.indexOf(fl) >= 0) return;
       var fid = '';
-      try { fid = typeof fl.getId === 'function' ? String(fl.getId() || '') : ''; } catch (_) {}
+      try { fid = typeof fl.getId === 'function' ? String(fl.getId() || '') : ''; } catch (swErr) { swallow_('enqueueFolder', swErr); }
       if (fid && seenIds[fid]) return;
       if (fid) seenIds[fid] = true;
       seenRefs.push(fl);
@@ -5752,41 +6273,41 @@ function grantPhotoFolderReaderAccess_(ss, opts) {
     try {
       var savedId = props && props.getProperty('DRIVE_MEDIA_FOLDER_ID');
       if (savedId && typeof DriveApp.getFolderById === 'function') {
-        try { enqueueFolder(DriveApp.getFolderById(savedId)); } catch (_) {}
+        try { enqueueFolder(DriveApp.getFolderById(savedId)); } catch (swErr) { swallow_('enqueueFolder', swErr); }
       }
-    } catch (_) {}
+    } catch (swErr) { swallow_('enqueueFolder', swErr); }
     if (typeof DriveApp.getFoldersByName === 'function') {
       try {
         var it1 = DriveApp.getFoldersByName('Coffee_ERP_Photos');
         while (it1 && it1.hasNext()) enqueueFolder(it1.next());
-      } catch (_) {}
+      } catch (swErr) { swallow_('enqueueFolder', swErr); }
       if (!queue.length) {
         try {
           var it2 = DriveApp.getFoldersByName('Кофейня — Медиаархив Смен');
           while (it2 && it2.hasNext()) enqueueFolder(it2.next());
-        } catch (_) {}
+        } catch (swErr) { swallow_('enqueueFolder', swErr); }
       }
     }
     while (queue.length && updated < 600) {
       var cur = queue.shift();
       foldersCount++;
-      try { cur.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (_) {}
+      try { cur.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (swErr) { swallow_('enqueueFolder', swErr); }
       try {
         var files = cur.getFiles();
         while (files && files.hasNext() && updated < 600) {
           var f = files.next();
           var fileId = '';
-          try { fileId = typeof f.getId === 'function' ? String(f.getId() || '') : ''; } catch (_) {}
+          try { fileId = typeof f.getId === 'function' ? String(f.getId() || '') : ''; } catch (swErr) { swallow_('enqueueFolder', swErr); }
           if (fileId) seenFileIds[fileId] = true;
-          try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); updated++; } catch (_) {}
+          try { f.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); updated++; } catch (swErr) { swallow_('enqueueFolder', swErr); }
         }
-      } catch (_) {}
+      } catch (swErr) { swallow_('enqueueFolder', swErr); }
       try {
         if (typeof cur.getFolders === 'function') {
           var subs = cur.getFolders();
           while (subs && subs.hasNext() && queue.length < 60) enqueueFolder(subs.next());
         }
-      } catch (_) {}
+      } catch (swErr) { swallow_('enqueueFolder', swErr); }
     }
     // Дополнительно открываем доступ ко всем файлам по ID из листов «Медиафайлы» и «Чек-листы»
     if (typeof DriveApp.getFileById === 'function' && ss) {
@@ -5800,7 +6321,7 @@ function grantPhotoFolderReaderAccess_(ss, opts) {
             if (mid && !seenFileIds[mid]) { seenFileIds[mid] = true; extraIds.push(mid); }
           }
         }
-      } catch (_) {}
+      } catch (swErr) { swallow_('enqueueFolder', swErr); }
       try {
         var shC = ss.getSheetByName('Чек-листы');
         if (shC && shC.getLastRow() > 1) {
@@ -5814,22 +6335,23 @@ function grantPhotoFolderReaderAccess_(ss, opts) {
             }
           }
         }
-      } catch (_) {}
+      } catch (swErr) { swallow_('enqueueFolder', swErr); }
       for (var ei = 0; ei < extraIds.length && updated < 600; ei++) {
         try {
           var ef = DriveApp.getFileById(extraIds[ei]);
           if (ef) { ef.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); updated++; }
-        } catch (_) {}
+        } catch (swErr) { swallow_('enqueueFolder', swErr); }
       }
     }
-    try { appendAudit_(ss || getTargetSpreadsheet_(), 'Администратор', 'Открыт доступ читателя к папке фото и новым загрузкам', 'Папок: ' + foldersCount + ', файлов: ' + updated); } catch (_) {}
+    try { appendAudit_(ss || getTargetSpreadsheet_(), 'Администратор', 'Открыт доступ читателя к папке фото и новым загрузкам', 'Папок: ' + foldersCount + ', файлов: ' + updated); } catch (swErr) { swallow_('enqueueFolder', swErr); }
     return { ok: true, updated: updated, folders: foldersCount, allowPublicLinks: true };
   } catch (e) {
     return { ok: false, error: String((e && e.message) || e) };
   }
 }
 
-function verifyTelegramInitDataHmac_(initDataRaw, checkReplayOpt) {
+var TG_LOGIN_MAX_AGE_SEC = 1800;
+function verifyTelegramInitDataHmac_(initDataRaw, checkReplayOpt, maxAgeSecOpt) {
   if (!initDataRaw || typeof initDataRaw !== 'string') {
     return { ok: false, reason: 'EMPTY_INIT_DATA' };
   }
@@ -5846,7 +6368,8 @@ function verifyTelegramInitDataHmac_(initDataRaw, checkReplayOpt) {
   }
   var authDateSec = Number(authDateMatch[1]);
   var nowSec = Math.floor(Date.now() / 1000);
-  if (!isFinite(authDateSec) || authDateSec <= 0 || (nowSec - authDateSec) > 7200 || authDateSec > (nowSec + 300)) {
+  var maxAgeSec = (typeof maxAgeSecOpt === 'number' && maxAgeSecOpt > 0) ? maxAgeSecOpt : 7200;
+  if (!isFinite(authDateSec) || authDateSec <= 0 || (nowSec - authDateSec) > maxAgeSec || authDateSec > (nowSec + 300)) {
     return { ok: false, reason: 'EXPIRED_INIT_DATA' };
   }
 
@@ -5858,7 +6381,7 @@ function verifyTelegramInitDataHmac_(initDataRaw, checkReplayOpt) {
       if (cache && cache.get(replayKey)) {
         return { ok: false, reason: 'REPLAYED_INIT_DATA' };
       }
-    } catch (_) {}
+    } catch (_) { /* cache is best-effort */ }
   }
 
   // Секретный токен берётся ИСКЛЮЧИТЕЛЬНО из ScriptProperties (передача от клиента запрещена)
@@ -5875,7 +6398,7 @@ function verifyTelegramInitDataHmac_(initDataRaw, checkReplayOpt) {
       if (eq < 0) return kv;
       var k = kv.slice(0, eq);
       var v = kv.slice(eq + 1);
-      try { v = decodeURIComponent(v); } catch (_) {}
+      try { v = decodeURIComponent(v); } catch (swErr) { swallow_('verifyTelegramInitDataHmac_', swErr); }
       return k + '=' + v;
     }).join('\n');
 
@@ -5885,7 +6408,7 @@ function verifyTelegramInitDataHmac_(initDataRaw, checkReplayOpt) {
       var sigBytes = Utilities.computeHmacSha256Signature(dataCheckString, secretKey);
       computedHex = sigBytes.map(function(b) { return ('0' + (b & 0xFF).toString(16)).slice(-2); }).join('');
     }
-    if (!computedHex || computedHex.toLowerCase() !== receivedHash) {
+    if (!computedHex || !timingSafeEqualStr_(computedHex.toLowerCase(), receivedHash)) {
       return { ok: false, reason: 'INVALID_TELEGRAM_HMAC_SIGNATURE' };
     }
 
@@ -5893,7 +6416,7 @@ function verifyTelegramInitDataHmac_(initDataRaw, checkReplayOpt) {
       try {
         var cache2 = CacheService.getScriptCache();
         if (cache2) cache2.put('tg_replay_' + receivedHash.slice(0, 40), '1', 86400);
-      } catch (_) {}
+      } catch (_) { /* cache is best-effort */ }
     }
 
     var tgUserId = '';
@@ -5902,7 +6425,7 @@ function verifyTelegramInitDataHmac_(initDataRaw, checkReplayOpt) {
       try {
         var userJson = JSON.parse(decodeURIComponent(userMatch[1]));
         if (userJson && userJson.id != null) tgUserId = String(userJson.id);
-      } catch (_) {}
+      } catch (swErr) { swallow_('verifyTelegramInitDataHmac_', swErr); }
     }
     return { ok: true, verified: true, tgUserId: tgUserId, authDate: authDateSec };
   } catch (e) {
@@ -5974,7 +6497,6 @@ function verifySafeTelegramBindingV83_(ss, payload) {
   return { ok: true, verifiedBy: sess.role === 'admin' ? 'admin_session' : 'staff_session_and_hmac' };
 }
 
-var verifySafeTelegramBindingV82_ = verifySafeTelegramBindingV83_;
 
 function sendTelegramVerifiedV82_(chatId, text, opts) {
   opts = opts || {};
@@ -6136,8 +6658,8 @@ function markStaffOnShift_(ss, staffName, tgId, source) {
         shP.appendRow(safeRow_(['Дата', 'Время входа', 'Сотрудник', 'Статус', 'Telegram ID', 'Источник']));
       }
       shP.appendRow(safeRow_([today, checkedInAt, nm, 'На работе', map[nm].tgId, map[nm].source]));
-    } catch (_) {}
-    try { appendAudit_(ss, nm, 'Отмечен на работе (смена открыта)', 'Время: ' + checkedInAt + ' · ' + map[nm].source); } catch (_) {}
+    } catch (swErr) { swallow_('markStaffOnShift_', swErr); }
+    try { appendAudit_(ss, nm, 'Отмечен на работе (смена открыта)', 'Время: ' + checkedInAt + ' · ' + map[nm].source); } catch (swErr) { swallow_('markStaffOnShift_', swErr); }
   }
   bumpDataRev_();
   return { ok: true, staffName: nm, status: 'on_shift', checkedInAt: checkedInAt, date: today, presence: map[nm] };
@@ -6156,7 +6678,7 @@ function markStaffOffShift_(ss, staffName) {
     map[nm].checkedOutAt = hm;
     map[nm].lastSeen = now.toISOString();
     setJsonProp_('COFFEE_STAFF_PRESENCE_JSON', map);
-    try { appendAudit_(ss, nm, 'Выход со смены', 'Время: ' + hm); } catch (_) {}
+    try { appendAudit_(ss, nm, 'Выход со смены', 'Время: ' + hm); } catch (swErr) { swallow_('markStaffOffShift_', swErr); }
     bumpDataRev_();
   }
   return { ok: true, staffName: nm, status: 'off_shift', checkedOutAt: hm };
@@ -6270,7 +6792,7 @@ function testTelegramAlertV93_(ss, body) {
   var targetStaffName = String(body.targetStaffName || body.staffName || '').trim();
   if (targetStaffName) {
     var empText = String(body.text || '').trim() || (
-      '✅ <b>Персональный тест Coffee Illy ' + SERVER_VERSION_V97 + '</b>\n' +
+      '✅ <b>Персональный тест Coffee Illy ' + SERVER_VERSION + '</b>\n' +
       '👋 Привет, ' + escapeTgHtml_(targetStaffName) + '!\n' +
       '📍 Точка: ' + escapeTgHtml_(loc) + '\n' +
       '🔔 Уведомления за 15 мин до старта и за 15 мин до дедлайна чек-листов работают корректно.'
@@ -6288,7 +6810,7 @@ function testTelegramAlertV93_(ss, body) {
     return { ok: !!(empRes && empRes.ok), target: targetStaffName, telegram: empRes };
   }
   var text = String(body.text || '').trim() || (
-    '✅ <b>Тест связи Coffee Illy ' + SERVER_VERSION_V97 + '</b>\n' +
+    '✅ <b>Тест связи Coffee Illy ' + SERVER_VERSION + '</b>\n' +
     '📍 Точка: ' + escapeTgHtml_(loc) + '\n' +
     '🔔 Уведомления администратору и автопилот чек-листов работают корректно.'
   );
@@ -6365,7 +6887,7 @@ function checkAndNotifyChecklistWindows_(ss, opts) {
   var chksToday = getChecklistsLogFromSheet_(ss).filter(function(c) { return String(c.date || '').slice(0, 10) === today; });
   var pr = getDailyPlansAndRosterFromSheet_(ss, map) || { dailyPlans: {}, shiftRoster: {} };
   var extMap = {};
-  try { extMap = JSON.parse(map.DEADLINE_EXTENSIONS_JSON || '{}') || {}; } catch (_) {}
+  try { extMap = JSON.parse(map.DEADLINE_EXTENSIONS_JSON || '{}') || {}; } catch (swErr) { swallow_('checkAndNotifyChecklistWindows_', swErr); }
 
   var resolved = resolveTargetBaristasForDay_(ss, weekday, pr);
   if (resolved.dayOff && !opts.force) {
@@ -6537,7 +7059,7 @@ function checkAndNotifyChecklistWindows_(ss, opts) {
     });
   });
 
-  try { props.setProperty(notifKey, JSON.stringify(notified)); } catch (_) {}
+  try { props.setProperty(notifKey, JSON.stringify(notified)); } catch (swErr) { swallow_('checkAndNotifyChecklistWindows_', swErr); }
   return { ok: true, date: today, time: hm, weekday: weekday, sent: sent, skipped: skipped };
 }
 function normTaskTitleKeyV94_(block, title) {
@@ -6583,7 +7105,7 @@ function dedupeTasksV94_(tasks) {
 
 
 /* =========================================================================
-   v97.0.0: СКЛАД (24 ПОЗИЦИИ ПО УМОЛЧАНИЮ, УДАЛЕНИЕ, АЛЕРТ НИЗКИХ ОСТАТКОВ)
+   v99.13.0: СКЛАД (24 ПОЗИЦИИ ПО УМОЛЧАНИЮ, УДАЛЕНИЕ, АЛЕРТ НИЗКИХ ОСТАТКОВ)
             И ВСТРОЕННЫЕ АВТОТЕСТЫ ДЛЯ РЕДАКТОРА APPS SCRIPT
    ========================================================================= */
 function getDefaultWarehouseItemsV97_() {
@@ -6674,7 +7196,7 @@ function getSeededInventory_(ss) {
           return fromSheet;
         }
       }
-    } catch (_) {}
+    } catch (swErr) { swallow_('getSeededInventory_', swErr); }
   }
   var list = getJsonProp_('COFFEE_INVENTORY_JSON', []);
   if (!Array.isArray(list) || list.length < 5) {
@@ -6799,7 +7321,7 @@ function checkLowStockAlertV97_(ss, item) {
       type: 'warehouse',
       text: '📦 <b>Низкий остаток на складе</b>\nПозиция: ' + escapeTgHtml_(item.name) + '\nОстаток: <b>' + item.stock + ' ' + escapeTgHtml_(item.unit || 'шт') + '</b> (мин. ' + item.minStock + ' ' + escapeTgHtml_(item.unit || 'шт') + ')'
     });
-  } catch (_) {}
+  } catch (swErr) { swallow_('checkLowStockAlertV97_', swErr); }
 }
 
 /**
@@ -6822,6 +7344,15 @@ function runSelfTests() {
   assertEq('verifyPinStored_ matches v2$', verifyPinStored_(h, '482910'), true);
   assertEq('verifyPinStored_ rejects wrong pin', verifyPinStored_(h, '000000'), false);
   assertEq('maskSensitiveLogText_ redacts token', maskSensitiveLogText_('?sessionToken=abc123&x=1').indexOf('abc123') === -1, true);
+  assertEq('validateNewPin_ rejects 1234', validateNewPin_('1234', 'staff').ok, false);
+  assertEq('validateNewPin_ rejects 111111 for admin', validateNewPin_('111111', 'admin').ok, false);
+  assertEq('validateNewPin_ accepts 839204 for admin', validateNewPin_('839204', 'admin').ok, true);
+  assertEq('validateNewPin_ accepts 4829 for staff', validateNewPin_('4829', 'staff').ok, true);
+  var testEpochBefore = getSessionEpoch_('__selftest_user__');
+  var testEpochAfter = bumpSessionEpoch_('__selftest_user__');
+  assertEq('bumpSessionEpoch_ increments epoch', testEpochAfter > testEpochBefore, true);
+  var testRem = recordFailedAttempt_('__selftest_rl__', 'staff');
+  assertEq('recordFailedAttempt_ returns finite number', typeof testRem === 'number' && !isNaN(testRem), true);
   Logger.log('ALL ' + results.length + ' SELF-TESTS PASSED');
   return { ok: true, passed: results.length, results: results };
 }
@@ -6971,15 +7502,15 @@ function saveCashMetaAndAlert_(ss, dt, baristaName, b) {
               '🧾 Факт в ящике: <b>' + cFact + ' ₽</b> (разница: <b>' + signStr + ' ₽</b>)' +
               (zUrl ? '\n📷 Фото Z-отчёта прикреплено в дашборде.' : '')
           });
-        } catch (_) {}
+        } catch (swErr) { swallow_('saveCashMetaAndAlert_', swErr); }
       }
     }
-  } catch (_) {}
+  } catch (swErr) { swallow_('saveCashMetaAndAlert_', swErr); }
 }
 
 
 // ============================================================================
-// v99.7.0: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
+// v99.13.0: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
 //          АВТОАРХИВ ЛОГОВ И РЕЗЕРВНОЕ КОПИРОВАНИЕ GOOGLE ТАБЛИЦЫ
 // ============================================================================
 
@@ -6997,7 +7528,7 @@ function findManagerByPin_(ss, rawPin) {
       if (expectedHash && verifyPinStored_(expectedHash, pinStr)) {
         return { name: s.name, role: s.role, id: s.id };
       }
-    } catch (_) {}
+    } catch (swErr) { swallow_('findManagerByPin_', swErr); }
   }
   return null;
 }
@@ -7023,6 +7554,39 @@ function stripFinancialsForManager_(adm, actorSess) {
   out.payrollRates = {};
   out.cashMeta = {};
   out.tgChat = '';
+  return out;
+}
+
+function stripDashboardFinancialsForManager_(dash, actorSess) {
+  var out = Object.assign({}, dash);
+  out.sessionRole = 'manager';
+  out.sessionName = (actorSess && actorSess.staffName) || 'Управляющий';
+  // N-02: Сохраняем числовые типы полей getDashboard_ и обнуляем финансовые показатели
+  out.revenue = 0;
+  out.cash = 0;
+  out.card = 0;
+  out.avg = 0;
+  out.writeoff = 0;
+  out.products = [];
+  out.productsByDate = {};
+  if (Array.isArray(out.days14)) {
+    out.days14 = out.days14.map(function(d) {
+      return {
+        date: d && d.date ? d.date : '',
+        revenue: 0,
+        writeoff: 0,
+        expenses: 0,
+        outflow: 0,
+        barista: d && d.barista ? d.barista : ''
+      };
+    });
+  }
+  if (out.kpi && typeof out.kpi === 'object') {
+    out.kpi = Object.assign({}, out.kpi);
+    if (out.kpi.revenue) out.kpi.revenue = Object.assign({}, out.kpi.revenue, { value: null, dataQuality: 'restricted' });
+    if (out.kpi.averageTicket) out.kpi.averageTicket = Object.assign({}, out.kpi.averageTicket, { value: null, dataQuality: 'restricted' });
+    if (out.kpi.cogs) out.kpi.cogs = Object.assign({}, out.kpi.cogs, { value: null, dataQuality: 'restricted' });
+  }
   return out;
 }
 
@@ -7086,7 +7650,7 @@ function saveFoodCostMeta_(ss, body) {
             }
           }
         }
-      } catch (_) {}
+      } catch (swErr) { swallow_('saveFoodCostMeta_', swErr); }
     }
     setJsonProp_('COFFEE_FOODCOST_META_JSON', meta);
     bumpDataRev_();
@@ -7186,7 +7750,7 @@ function submitInventoryAudit_(ss, body, actorSess) {
     while (invMoves.length > 300) invMoves.pop();
     if (invList.length) {
       setJsonProp_('COFFEE_INVENTORY_JSON', invList);
-      try { if (typeof syncInventorySheet_ === 'function') syncInventorySheet_(ss, invList); } catch (_) {}
+      try { if (typeof syncInventorySheet_ === 'function') syncInventorySheet_(ss, invList); } catch (swErr) { swallow_('submitInventoryAudit_', swErr); }
     }
     setJsonProp_('COFFEE_INVENTORY_MOVES_JSON', invMoves);
 
@@ -7228,7 +7792,7 @@ function submitInventoryAudit_(ss, body, actorSess) {
           '⚠️ Недостача: <b>' + auditRec.shortageRub + ' ₽</b> (излишек: +' + auditRec.surplusRub + ' ₽)\n' +
           '📦 Позиций с расхождением: <b>' + auditRec.changedCount + '</b> из ' + auditRec.checkedCount
       });
-    } catch (_) {}
+    } catch (swErr) { swallow_('submitInventoryAudit_', swErr); }
   }
   return { ok: true, audit: auditRec, inventory: invList, inventoryMoves: invMoves, inventoryAudits: getInventoryAuditsList_() };
 }
@@ -7269,10 +7833,13 @@ function archiveOldLogs_(ss, body) {
   var cutoffIso = Utilities.formatDate(new Date(cutoffMs), 'Europe/Chisinau', 'yyyy-MM-dd');
   var targets = [
     { src: 'Чек-листы', dst: 'Архив_Чеклисты', dateCol: 0, key: 'checklists' },
-    { src: 'Продажи_POS', dst: 'Архив_Продажи', dateCol: 0, key: 'sales' },
-    { src: 'Движения_склада', dst: 'Архив_Склад', dateCol: 1, key: 'warehouse' }
+    { src: 'Продажи', dst: 'Архив_Продажи', dateCol: 0, key: 'sales' },
+    { src: 'Продажи_POS', dst: 'Архив_Продажи', dateCol: 0, key: 'salesPos' },
+    { src: 'Транзакции', dst: 'Архив_Транзакции', dateCol: 0, key: 'transactions' },
+    { src: 'Движения_склада', dst: 'Архив_Склад', dateCol: 1, key: 'warehouse' },
+    { src: 'Аудит', dst: 'Архив_Аудит', dateCol: 0, key: 'audit' }
   ];
-  var moved = { checklists: 0, sales: 0, warehouse: 0, total: 0 };
+  var moved = { checklists: 0, sales: 0, salesPos: 0, transactions: 0, warehouse: 0, audit: 0, total: 0 };
   targets.forEach(function (t) {
     var shSrc = ss.getSheetByName(t.src);
     if (!shSrc || shSrc.getLastRow() <= 1) return;
@@ -7286,7 +7853,7 @@ function archiveOldLogs_(ss, body) {
         ? Utilities.formatDate(rawDt, 'Europe/Chisinau', 'yyyy-MM-dd')
         : String(rawDt || '').slice(0, 10);
       if (/^\d{4}-\d{2}-\d{2}$/.test(dtStr) && dtStr < cutoffIso) {
-        toMove.push(vals[i]);
+        toMove.push(safeRow_(vals[i]));
       } else {
         keep.push(vals[i]);
       }
@@ -7295,21 +7862,20 @@ function archiveOldLogs_(ss, body) {
     var shDst = ss.getSheetByName(t.dst);
     if (!shDst) {
       shDst = ss.insertSheet(t.dst);
-      shDst.appendRow(header);
+      shDst.appendRow(safeRow_(header));
     }
     var dstLast = shDst.getLastRow();
     shDst.getRange(dstLast + 1, 1, toMove.length, header.length).setValues(toMove);
     shSrc.clearContents();
     shSrc.getRange(1, 1, keep.length, header.length).setValues(keep);
-    moved[t.key] = toMove.length;
+    moved[t.key] = (moved[t.key] || 0) + toMove.length;
     moved.total += toMove.length;
   });
   if (moved.total > 0) {
     bumpDataRev_();
     appendAudit_(ss, 'Администратор', 'Архивация старых логов', 'Перенесено строк: ' + moved.total + ' (старше ' + cutoffIso + ')');
   }
-  var totalArch = Object.keys(moved).reduce(function(a, k){ return a + (Number(moved[k]) || 0); }, 0);
-  return { ok: true, totalArchived: totalArch, cutoffDate: cutoffIso, olderThanDays: days, moved: moved };
+  return { ok: true, totalArchived: moved.total, cutoffDate: cutoffIso, olderThanDays: days, moved: moved };
 }
 
 function createSpreadsheetBackup_(ss) {
