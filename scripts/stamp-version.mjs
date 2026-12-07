@@ -51,22 +51,22 @@ updateFile('gas/Code.gs', (s) =>
   s
     .replace(/(var SERVER_VERSION\s*=\s*')v\d+\.\d+\.\d+(';)/g, `$1v${VERSION}$2`)
     .replace(/(\* Coffee Illy ERP & Checklist — Backend )v\d+\.\d+\.\d+/g, `$1v${VERSION}`)
-    .replace(/\bv\d+\.\d+\.\d+\b/g, `v${VERSION}`)
+    .replace(/(v99\.\d+\.\d+)/g, `v${VERSION}`)
 );
 
 // 4. HTML & JS version query strings / display badges
 for (const rel of ['index.html', 'dashboard.html', 'config.js', 'config.example.js', 'js/app-index.js', 'js/app-dashboard.js', 'js/cloud-sync.js', 'js/sw-register.js', 'js/dashboard-boot.js']) {
   updateFile(rel, (s) =>
     s
-      .replace(/v=\d+\.\d+\.\d+/g, `v=${VERSION}`)
-      .replace(/\bv\d+\.\d+\.\d+\b/g, `v${VERSION}`)
-      .replace(/APP_VERSION\s*=\s*'\d+\.\d+\.\d+'/g, `APP_VERSION = '${VERSION}'`)
+      .replace(/v=99\.\d+\.\d+/g, `v=${VERSION}`)
+      .replace(/v99\.\d+\.\d+/g, `v${VERSION}`)
+      .replace(/APP_VERSION\s*=\s*'99\.\d+\.\d+'/g, `APP_VERSION = '${VERSION}'`)
   );
 }
 
 // 5. Docs
 for (const rel of ['gas/DEPLOY_GAS.md', 'DEPLOY_GAS.md', 'README.md']) {
-  updateFile(rel, (s) => s.replace(/\bv\d+\.\d+\.\d+\b/g, `v${VERSION}`));
+  updateFile(rel, (s) => s.replace(/v99\.\d+\.\d+/g, `v${VERSION}`));
 }
 
 console.log(`Version stamping complete: v${VERSION} (${BUILD_DATE})`);

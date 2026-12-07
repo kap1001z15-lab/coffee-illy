@@ -1,5 +1,5 @@
-/* Coffee Illy ERP & Checklist — Service Worker v99.14.0 */
-const VERSION = '99.14.0';
+/* Coffee Illy ERP & Checklist — Service Worker v99.12.0 */
+const VERSION = '99.12.0';
 const CACHE_NAME = 'coffee-illy-v' + VERSION.replace(/\./g, '-');
 
 const CRITICAL_ASSETS = [
@@ -16,19 +16,15 @@ const CRITICAL_ASSETS = [
   './js/time-picker.js',
   './js/custom-select.js',
   './js/dashboard-boot.js',
-  './js/owner-redirect.js',
   './js/sw-register.js',
-  './js/theme-boot.js',
   './js/app-dashboard.js',
   './js/app-index.js'
 ];
 
 const OPTIONAL_ASSETS = [
-  './env.js',
   './manifest.webmanifest',
   './icons/icon-192.png',
-  './icons/icon-512.png',
-  './icons/icon-maskable-512.png'
+  './icons/icon-512.png'
 ];
 
 const CORE_ASSETS = CRITICAL_ASSETS.concat(OPTIONAL_ASSETS);

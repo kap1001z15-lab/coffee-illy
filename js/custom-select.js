@@ -9,17 +9,13 @@
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
 
   var activeOverlay = null;
-  var lastTriggerBtn = null;
+  var escBound = false;
 
   function closeSheet() {
     if (activeOverlay && activeOverlay.parentNode) {
       activeOverlay.parentNode.removeChild(activeOverlay);
     }
     activeOverlay = null;
-    if (lastTriggerBtn && lastTriggerBtn.isConnected && typeof lastTriggerBtn.focus === 'function') {
-      try { lastTriggerBtn.focus(); } catch (_) {}
-    }
-    lastTriggerBtn = null;
   }
 
   function getSelectLabel(sel) {
@@ -54,10 +50,9 @@
     closeSheet();
 
     var overlay = document.createElement('div');
-    overlay.className = 'm3-sel-overlay open';
+    overlay.className = 'm3-sel-overlay';
     overlay.setAttribute('role', 'dialog');
     overlay.setAttribute('aria-modal', 'true');
-    lastTriggerBtn = btn || document.activeElement;
 
     var sheet = document.createElement('div');
     sheet.className = 'm3-sel-sheet';
@@ -83,7 +78,6 @@
 
     var list = document.createElement('div');
     list.className = 'm3-sel-list';
-    list.setAttribute('role', 'listbox');
 
     var opts = Array.prototype.slice.call(sel.options || []);
     var selectedEl = null;
@@ -91,8 +85,6 @@
       var item = document.createElement('button');
       item.type = 'button';
       item.className = 'm3-sel-opt' + (idx === sel.selectedIndex ? ' active' : '');
-      item.setAttribute('role', 'option');
-      item.setAttribute('aria-selected', idx === sel.selectedIndex ? 'true' : 'false');
       item.disabled = !!opt.disabled;
 
       var txt = document.createElement('span');
@@ -132,12 +124,17 @@
     document.body.appendChild(overlay);
     activeOverlay = overlay;
 
+    if (!escBound) {
+      escBound = true;
+      document.addEventListener('keydown', function (e) {
+        if (e.key === 'Escape' && activeOverlay) {
+          closeSheet();
+        }
+      });
+    }
+
     if (selectedEl && selectedEl.scrollIntoView) {
       try { selectedEl.scrollIntoView({ block: 'nearest' }); } catch (_) {}
-    }
-    var focusTarget = selectedEl || list.querySelector('.m3-sel-opt:not(:disabled)') || closeBtn;
-    if (focusTarget && typeof focusTarget.focus === 'function') {
-      setTimeout(function () { try { focusTarget.focus(); } catch (_) {} }, 10);
     }
   }
 
@@ -271,21 +268,10 @@
 
   // P3-1 A11y keyboard navigation for open custom-select listbox
   document.addEventListener('keydown', function (e) {
-    var openList = document.querySelector('.m3-sel-overlay.open .m3-sel-list, .csel-list.open, .csel-menu.open, [role="listbox"].open');
+    var openList = document.querySelector('.csel-list.open, .csel-menu.open, [role="listbox"].open');
     if (!openList) return;
-    if (e.key === 'Escape') {
-      e.preventDefault();
-      e.stopPropagation();
-      if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
-      var ovEl = openList.closest ? openList.closest('.m3-sel-overlay') : null;
-      if (ovEl) {
-        if (ovEl.parentNode) ovEl.parentNode.removeChild(ovEl);
-        if (window.CoffeeCustomSelect && typeof window.CoffeeCustomSelect.close === 'function') window.CoffeeCustomSelect.close();
-      }
-      return;
-    }
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End' && e.key !== 'Enter') return;
-    var items = Array.prototype.slice.call(openList.querySelectorAll('[role="option"], .m3-sel-opt, .csel-opt, .csel-item'));
+    var items = Array.prototype.slice.call(openList.querySelectorAll('[role="option"], .csel-opt, .csel-item'));
     if (!items.length) return;
     var activeIdx = items.findIndex(function (el) { return el === document.activeElement || el.classList.contains('active') || el.getAttribute('aria-selected') === 'true'; });
     if (e.key === 'ArrowDown') {
@@ -306,5 +292,5 @@
       e.preventDefault();
       document.activeElement.click();
     }
-  }, true);
+  });
 })();

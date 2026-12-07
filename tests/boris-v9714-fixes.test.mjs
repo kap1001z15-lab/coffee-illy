@@ -289,7 +289,7 @@ test('Boris Fix #5 & #6: Global plan inputs removed from Параметры ко
     }
   });
 
-  // Enable pre_start_15 (off by default in v99.14.0)
+  // Enable pre_start_15 (off by default in v99.12.0)
   sandbox.saveSetting_(ss, { id: 'TG_NOTIFY_PRE_START', value: 'да' });
 
   // On Ср (not scheduled) -> 0 messages
@@ -354,7 +354,7 @@ test('Zero-Data-Loss Auto-Migration: upgrading legacy 6-col sheets preserves all
   const res = sandbox.autoMigrateSchemaIfNeeded_(ss, false);
   assert.equal(res.ok, true);
   assert.equal(res.migrated, true);
-  assert.equal(props.getProperty('SCHEMA_MIGRATED_VERSION'), 'v99.14.0');
+  assert.equal(props.getProperty('SCHEMA_MIGRATED_VERSION'), 'v99.12.0');
 
   assert.equal(shTl._data[0].length, 9);
   assert.equal(shTl._data[0][6], 'Сотрудник');
@@ -378,7 +378,7 @@ test('Zero-Data-Loss Auto-Migration: upgrading legacy 6-col sheets preserves all
   assert.equal(res2.skipped, true);
 });
 
-test('v99.14.0 Production Hardening (F1-F7): try/finally + rollback on async modals, quota-safe polling, pagination, no pin:1234, revokeObjectURL & beforeunload', () => {
+test('v99.12.0 Production Hardening (F1-F7): try/finally + rollback on async modals, quota-safe polling, pagination, no pin:1234, revokeObjectURL & beforeunload', () => {
   const dash = (fs.readFileSync(path.resolve(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
   const idx = (fs.readFileSync(path.resolve(process.cwd(), 'index.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-index.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8'));
   const cs = fs.readFileSync(path.resolve(process.cwd(), 'js/cloud-sync.js'), 'utf8');
@@ -392,7 +392,7 @@ test('v99.14.0 Production Hardening (F1-F7): try/finally + rollback on async mod
   assert.ok(cfg.includes('SYNC_ACTIVE_MS: Number(env.SYNC_ACTIVE_MS) || 2500'), 'config.js must use 2500ms active polling');
   assert.ok(cfg.includes('SYNC_INTERVAL_MS: Number(env.SYNC_INTERVAL_MS) || 3500'), 'config.js must use 3500ms base polling');
 
-  assert.ok(dash.includes('openUnifiedCsvImportModal(') && dash.includes("guard('Импорт CSV в Google Таблицу', () => saveBatchFn("), 'Dashboard must reuse unified CSV import modal and saveBatchFn across Sales & Finances');
+  assert.ok(dash.includes("inlineSaveBtn.onclick = () => guard('Импорт CSV в Google Таблицу', () => saveBatchFn(inlineSaveBtn))"), 'CSV import must reuse saveBatchFn');
   assert.ok(dash.includes("btn.textContent = 'Создание...'"), 'New block button must disable during creation');
 
   assert.ok(dash.includes('chkLogLimit') && dash.includes('id="chk-more"'), 'Checklist history must support pagination');
@@ -428,7 +428,7 @@ test('P0-2 Hardening: Uninitialized server rejects anonymous 1234 login (SETUP_R
   assert.ok(cs.includes('async function changeAdminPin'), 'cloud-sync.js must export changeAdminPin');
 });
 
-test('v99.14.0 Photo Reader Access: grantPhotoFolderReaderAccess_ persists ALLOW_PUBLIC_LINK_DRIVE_PHOTOS=1 so future photos stay readable too', () => {
+test('v99.12.0 Photo Reader Access: grantPhotoFolderReaderAccess_ persists ALLOW_PUBLIC_LINK_DRIVE_PHOTOS=1 so future photos stay readable too', () => {
   const { sandbox, ss } = createBorisGasEnv();
   const res = sandbox.grantPhotoFolderReaderAccess_(ss);
   assert.equal(res.ok, true);
