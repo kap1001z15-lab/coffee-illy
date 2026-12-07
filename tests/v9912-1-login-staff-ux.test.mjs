@@ -69,7 +69,9 @@ test('v99.12.1 Login UX & Button Wiring: clear Dashboard Owner/Manager gate, Bar
   const gasCode = fs.readFileSync(path.join(ROOT, 'gas', 'Code.gs'), 'utf8');
 
   // Barista login screen enhancements
-  assert.ok(idxJs.includes('id="st-quick-chips"'), 'Barista login must show 1-tap chips for all active staff');
+  assert.ok(!idxJs.includes('id="st-quick-chips"'), 'Barista login uses clean dropdown without duplicate chips');
+  assert.ok(!idxJs.includes('Профиль привязан к другому Telegram ID'), 'PIN login must not be blocked by Telegram ID mismatch');
+  assert.ok(gasCode.includes('hmacRes.tgUsername'), 'GAS auto-login must support Telegram @username');
   assert.ok(idxJs.includes('id="btn-reload-staff"') && idxJs.includes('id="btn-login-refresh-staff"'), 'Barista login must have staff refresh buttons');
   assert.ok(idxJs.includes('id="login-err-box"'), 'Barista login must show persistent inline error box');
   assert.ok(idxJs.includes('href="dashboard.html"'), 'Barista login must link to dashboard.html');

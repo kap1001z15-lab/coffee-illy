@@ -367,9 +367,7 @@ function initTheme(btnId) {
     }
     const _tgu = window.CoffeeCloudV93.getTelegramUser ? window.CoffeeCloudV93.getTelegramUser() : null;
     const liveTg = _tgu ? _tgu.id : '';
-    if (liveTg && st.tgId && st.tgId.replace(/^TG-/i,'') !== liveTg.replace(/^TG-/i,'')) {
-      showToast('⛔ Профиль привязан к другому Telegram ID'); pinBuf = ''; render(); return;
-    }
+    // Вход по PIN разрешён без ограничения по Telegram ID — сотрудник может войти с любого устройства
     const enteredPin = pinBuf;
     pinBuf = '';
     loginPending = true;
@@ -454,24 +452,26 @@ function render() {
       nav.style.display = 'none'; uc.innerHTML = '';
       const tgu = window.CoffeeCloudV93 ? window.CoffeeCloudV93.getTelegramUser() : null;
       const liveTg = tgu ? tgu.id : '';
+      const liveUser = (tgu && tgu.username) ? String(tgu.username).replace(/^@+/, '').trim().toLowerCase() : '';
       const staffList = activeStaff();
-      const bound = liveTg ? staffList.find(s=>s.tgId && s.tgId.replace(/^TG-/i,'')===liveTg.replace(/^TG-/i,'')) : null;
+      const bound = (liveTg || liveUser) ? staffList.find(s => {
+        if (!s || !s.tgId) return false;
+        const cleanSaved = String(s.tgId).replace(/^TG-/i, '').replace(/^@+/, '').trim().toLowerCase();
+        if (liveTg && cleanSaved === liveTg.replace(/^TG-/i, '').trim().toLowerCase()) return true;
+        if (liveUser && cleanSaved === liveUser) return true;
+        return false;
+      }) : null;
       const names = staffList.map(s=>s.name);
-      if (bound) pickStaff = bound.name;
-      else if (!names.includes(pickStaff)) pickStaff = names[0] || '';
+      if (!names.includes(pickStaff)) pickStaff = (bound && bound.name) || names[0] || '';
       const hasStaff = names.length > 0;
-      const staffChipsHtml = (!bound && hasStaff)
-        ? `<div id="st-quick-chips" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">${names.map(nm => `<button type="button" class="chip-btn ${nm===pickStaff?'good':''}" data-pick-staff="${esc(nm)}" style="padding:6px 11px;font-size:13px;">${esc(nm)}</button>`).join('')}</div>`
-        : '';
       body.innerHTML = `
         <div class="step-card" id="staff-login-card">
-          <div class="step-counter"><span>Терминал бариста</span><span>${liveTg?'Telegram':'Вход по PIN'}</span></div>
+          <div class="step-counter"><span>Терминал бариста</span><span>${liveUser ? ('@' + esc(liveUser)) : (liveTg ? 'Telegram' : 'Вход по PIN')}</span></div>
           <h2 class="step-title">${bound?'Привет, '+esc(bound.name):'Вход в смену'}</h2>
           ${hasStaff ? `
             <div class="field">
-              <label>Выберите сотрудника (${names.length})</label>
-              ${staffChipsHtml}
-              <select id="st-sel" ${bound?'disabled':''}>${optList(names, pickStaff)}</select>
+              <label>Сотрудник (${names.length})</label>
+              <select id="st-sel">${optList(names, pickStaff)}</select>
             </div>
           ` : `
             <div class="card-soft" style="margin-bottom:12px;text-align:center;font-size:13px;color:var(--muted);">
@@ -490,12 +490,6 @@ function render() {
         </div>`;
       const ss = document.getElementById('st-sel');
       if (ss) ss.onchange = e => { pickStaff = e.target.value; pinBuf=''; loginErrorMsg=''; render(); };
-      body.querySelectorAll('[data-pick-staff]').forEach(ch => ch.onclick = () => {
-        pickStaff = ch.dataset.pickStaff || '';
-        pinBuf = '';
-        loginErrorMsg = '';
-        render();
-      });
       const reloadStaffFn = async () => {
         loginErrorMsg = '';
         showToast('🔄 Обновление списка сотрудников...');
@@ -1353,7 +1347,7 @@ function render() {
       ? `<div class="stack" style="max-height:220px;overflow-y:auto;margin-bottom:10px;">${pend.map(x=>renderRow(x,false)).join('')}${failed.map(x=>renderRow(x,true)).join('')}</div>`
       : `<div class="card-soft" style="text-align:center;padding:14px;margin-bottom:10px;color:var(--good);font-weight:600;">✓ Все данные и файлы сохранены на сервере</div>`;
     const errBanner = state.syncError ? `<div class="card-soft" style="margin-bottom:10px;font-size:12px;color:var(--bad);border:1px solid rgba(239,68,68,.35);">⚠️ Причина: <b>${esc(String(state.syncError).slice(0, 140))}</b></div>` : '';
-    const verInfo = `<div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">Приложение: <b>${esc((window.COFFEE_CONFIG && window.COFFEE_CONFIG.APP_VERSION) || 'v99.12.1')}</b>${state.serverVersion ? (' · Сервер: <b>' + esc(state.serverVersion) + '</b>') : ''}${state.lastSyncAt ? (' · Обновлено: ' + esc(state.lastSyncAt)) : ''}</div>`;
+    const verInfo = `<div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">Приложение: <b>${esc((window.COFFEE_CONFIG && window.COFFEE_CONFIG.APP_VERSION) || 'v99.12.2')}</b>${state.serverVersion ? (' · Сервер: <b>' + esc(state.serverVersion) + '</b>') : ''}${state.lastSyncAt ? (' · Обновлено: ' + esc(state.lastSyncAt)) : ''}</div>`;
     openModal('Статус синхронизации', `
       <div class="card-soft" style="margin-bottom:10px;font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
         <span>Связь: <b style="color:${stInfo.online?'var(--good)':'var(--warn)'};">${stInfo.online?'Онлайн':'Офлайн'}</b>${stInfo.lastRttMs?' · отклик ~'+(stInfo.lastRttMs/1000).toFixed(1)+' с':''}</span>

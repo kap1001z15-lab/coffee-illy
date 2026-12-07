@@ -1479,6 +1479,7 @@
         return {
           id: 'TG-' + tg.initDataUnsafe.user.id,
           rawId: String(tg.initDataUnsafe.user.id),
+          username: String(tg.initDataUnsafe.user.username || '').replace(/^@+/, '').trim(),
           initData: tg.initData || '',
           tgInitData: tg.initData || '',
           clientId: getClientId(),
@@ -1522,6 +1523,7 @@
           autoLogin: true,
           tgId: tg.id,
           rawTgId: tg.rawId,
+          tgUsername: tg.username || '',
           initData: tg.initData || '',
           tgInitData: tg.initData || '',
           clientId: getClientId()
@@ -1535,7 +1537,13 @@
       // Offline / fallback match against synced staff list
       if (state && Array.isArray(state.staff)) {
         const num = normTgNum(tg.rawId || tg.id);
-        const found = state.staff.find((s) => s && s.active !== false && normTgNum(s.tgId) === num);
+        const uname = String(tg.username || '').replace(/^@+/, '').trim().toLowerCase();
+        const found = state.staff.find((s) => {
+          if (!s || s.active === false) return false;
+          if (num && normTgNum(s.tgId) === num) return true;
+          const sH = String(s.tgId || '').replace(/^@+/, '').trim().toLowerCase();
+          return !!(uname && sH && sH === uname);
+        });
         if (found) {
           const hm = localHHMM();
           setSession({ staffName: found.name, tgId: found.tgId || tg.id, checkedInAt: hm, checkedInDate: localISO() });
