@@ -25,7 +25,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v99.12.0 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v99.12.1 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -537,11 +537,14 @@ function initTheme(btnId) {
 
   function guard(label, fn) {
     if (adminUnlocked) { fn(); return; }
-    openModal('Вход владельца (Google Таблица)', `
-      <div style="font-size:13px;color:var(--muted);margin-bottom:10px;">Введите PIN владельца для доступа к живым данным и действию «${esc(label)}».</div>
-      <div class="field"><label>PIN владельца</label><input id="p-in" type="password" inputmode="numeric" autofocus></div>
-      <button class="btn-lg primary" id="p-ok">Подтвердить и загрузить данные</button>
+    openModal('Вход в панель управления', `
+      <div style="font-size:13px;color:var(--muted);margin-bottom:10px;">Выберите роль и введите PIN для доступа к «${esc(label)}».</div>
+      <div class="field"><label>Роль</label><select id="p-role"><option value="admin">👑 Владелец (полный доступ)</option><option value="manager">🧑‍💼 Управляющий (без финансов)</option></select></div>
+      <div class="field"><label>PIN-код</label><input id="p-in" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Введите PIN" autofocus></div>
+      <button type="button" class="btn-lg primary" id="p-ok">Войти и загрузить данные</button>
     `);
+    const _pinEl = document.getElementById('p-in');
+    if (_pinEl) _pinEl.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); const b = document.getElementById('p-ok'); if (b) b.click(); } };
     document.getElementById('p-ok').onclick = async () => {
       const btn = document.getElementById('p-ok');
       const entered = document.getElementById('p-in').value.trim();
@@ -556,7 +559,8 @@ function initTheme(btnId) {
       }
       if (btn) { btn.disabled = true; btn.textContent = 'Проверка PIN...'; }
       try {
-        const res = await window.CoffeeCloudV93.authLogin('admin', { pin: entered });
+        const chosenRole = (document.getElementById('p-role') && document.getElementById('p-role').value) || 'admin';
+        const res = await window.CoffeeCloudV93.authLogin(chosenRole, { pin: entered });
           if (res && res.ok && res.pinChangeRequired) {
             openModal('Обязательная смена временного PIN', `
               <div style="font-size:13px;color:var(--muted);margin-bottom:10px;">Вы вошли по одноразовому временному PIN. Задайте постоянный PIN владельца (6–12 цифр, не из одинаковых цифр).</div>
@@ -742,6 +746,114 @@ function initTheme(btnId) {
     const lb = document.getElementById('btn-lock');
     lb.innerHTML = adminUnlocked ? '<svg class="ui-ico" viewBox="0 0 24 24"><rect width="14" height="10" x="5" y="11" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.6"/></svg><span class="pill-lbl"> Сессия</span>' : '<svg class="ui-ico" viewBox="0 0 24 24"><rect width="14" height="10" x="5" y="11" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span class="pill-lbl"> Войти</span>';
     lb.className = 'chip-btn dash-icon-pill ' + (adminUnlocked ? 'good' : 'warn');
+
+    const navDock = document.getElementById('dash-sticky-dock') || document.getElementById('admin-nav');
+    const dateBarEl = document.getElementById('date-filter-bar');
+    if (!adminUnlocked) {
+      if (navDock) navDock.style.display = 'none';
+      if (dateBarEl) dateBarEl.style.display = 'none';
+      const rootEl = document.getElementById('content');
+      if (rootEl) {
+        rootEl.innerHTML = `
+          <div class="card" id="dash-login-gate" style="max-width:440px;margin:28px auto;padding:22px;">
+            <div style="text-align:center;margin-bottom:14px;">
+              <div style="font-size:28px;margin-bottom:6px;">☕</div>
+              <h2 class="card-title" style="font-size:20px;margin-bottom:4px;">Вход в панель управления · ${esc(state.location || 'ILLY')}</h2>
+              <div class="card-sub">Выберите роль и введите PIN-код для загрузки живых данных из Google Таблицы</div>
+            </div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:12px;" id="gate-role-tabs">
+              <button type="button" class="chip-btn good" data-gate-role="admin" style="justify-content:center;padding:10px;">👑 Владелец</button>
+              <button type="button" class="chip-btn" data-gate-role="manager" style="justify-content:center;padding:10px;">🧑‍💼 Управляющий</button>
+            </div>
+            <div class="field">
+              <label for="gate-pin-in">PIN-код</label>
+              <div style="display:flex;gap:6px;align-items:center;">
+                <input id="gate-pin-in" type="password" inputmode="numeric" autocomplete="current-password" placeholder="Введите PIN-код" style="flex:1;" autofocus>
+                <button type="button" class="chip-btn" id="gate-pin-eye" title="Показать/скрыть PIN" style="padding:8px 10px;">👁</button>
+              </div>
+            </div>
+            <div id="gate-err" style="display:none;margin:0 0 10px;padding:9px 12px;border-radius:12px;background:rgba(217,45,32,.12);border:1px solid rgba(217,45,32,.35);color:var(--bad);font-size:12.5px;font-weight:600;"></div>
+            <button type="button" class="btn-lg primary" id="gate-login-btn" style="width:100%;">Войти в панель управления</button>
+            <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;font-size:12.5px;color:var(--muted);">
+              <span>Вход для бариста:</span>
+              <a href="index.html" style="color:var(--accent);font-weight:600;text-decoration:none;">Открыть терминал бариста →</a>
+            </div>
+          </div>`;
+        let gateRole = 'admin';
+        const roleBtns = rootEl.querySelectorAll('[data-gate-role]');
+        roleBtns.forEach(rb => rb.onclick = () => {
+          gateRole = rb.dataset.gateRole || 'admin';
+          roleBtns.forEach(x => x.classList.toggle('good', x === rb));
+          const pi = document.getElementById('gate-pin-in');
+          if (pi) pi.focus();
+        });
+        const eyeBtn = document.getElementById('gate-pin-eye');
+        const pinIn = document.getElementById('gate-pin-in');
+        if (eyeBtn && pinIn) eyeBtn.onclick = () => { pinIn.type = pinIn.type === 'password' ? 'text' : 'password'; pinIn.focus(); };
+        const doGateLogin = async () => {
+          const btn = document.getElementById('gate-login-btn');
+          const errBox = document.getElementById('gate-err');
+          const showGateErr = (m) => { if (errBox) { errBox.textContent = '⚠️ ' + m; errBox.style.display = 'block'; } showToast(m); };
+          const entered = (pinIn && pinIn.value || '').trim();
+          if (!entered) { showGateErr('Введите PIN-код'); return; }
+          if (!window.CoffeeCloudV93 || !window.CoffeeCloudV93.authLogin) { showGateErr('Модуль синхронизации не загружен'); return; }
+          if (typeof navigator !== 'undefined' && navigator.onLine === false) { showGateErr('Нет подключения к интернету'); return; }
+          if (errBox) errBox.style.display = 'none';
+          if (btn) { btn.disabled = true; btn.textContent = 'Проверка PIN...'; }
+          try {
+            const res = await window.CoffeeCloudV93.authLogin(gateRole, { pin: entered });
+            if (res && res.ok && res.pinChangeRequired && gateRole === 'admin') {
+              // Reuse mandatory PIN change modal via guard flow
+              openModal('Обязательная смена временного PIN', `
+                <div style="font-size:13px;color:var(--muted);margin-bottom:10px;">Вы вошли по одноразовому временному PIN. Задайте постоянный PIN владельца (6–12 цифр, не из одинаковых цифр).</div>
+                <div class="field"><label>Новый PIN владельца (6–12 цифр)</label><input id="fp-pin-1" type="password" inputmode="numeric" autocomplete="new-password" placeholder="Например: 583920" autofocus></div>
+                <div class="field"><label>Повторите новый PIN</label><input id="fp-pin-2" type="password" inputmode="numeric" autocomplete="new-password" placeholder="Повторите цифры"></div>
+                <button type="button" class="btn-lg primary" id="fp-pin-save">Сохранить новый PIN и войти</button>
+              `);
+              const closeBtnEl = document.getElementById('modal-close');
+              if (closeBtnEl) closeBtnEl.style.display = 'none';
+              const fpBtn = document.getElementById('fp-pin-save');
+              if (fpBtn) fpBtn.onclick = async () => {
+                const p1 = (document.getElementById('fp-pin-1').value || '').trim();
+                const p2 = (document.getElementById('fp-pin-2').value || '').trim();
+                if (!/^\d{6,12}$/.test(p1) || /^(\d)\1{5,}$/.test(p1)) { showToast('Новый PIN: 6–12 цифр, не из одинаковых цифр'); return; }
+                if (p1 !== p2) { showToast('PIN-коды не совпадают'); return; }
+                fpBtn.disabled = true; fpBtn.textContent = 'Сохранение PIN...';
+                try {
+                  const chRes = await window.CoffeeCloudV93.changeAdminPin(entered, p1);
+                  if (!chRes || !chRes.ok) { showToast(((chRes && chRes.error) ? String(chRes.error).replace(/^[A-Z_]+:\s*/, '') : 'Не удалось сменить PIN')); return; }
+                  if (closeBtnEl) closeBtnEl.style.display = '';
+                  adminUnlocked = true; adminAuthNeeded = false; closeModal();
+                  showToast('✓ PIN владельца обновлён, сессия активна');
+                  if (cloudLoop && cloudLoop.pullNow) await cloudLoop.pullNow(true);
+                  render();
+                } finally { fpBtn.disabled = false; fpBtn.textContent = 'Сохранить новый PIN и войти'; }
+              };
+              return;
+            }
+            if (res && res.ok === true && res.sessionToken) {
+              adminUnlocked = true; adminAuthNeeded = false;
+              showToast(gateRole === 'manager' ? '🔓 Вход управляющего выполнен' : '🔓 Вход владельца выполнен');
+              if (cloudLoop && cloudLoop.pullNow) await cloudLoop.pullNow(true);
+              render();
+              return;
+            }
+            const errTxt = (res && res.offline) ? 'Сервер недоступен — проверьте интернет и URL GAS' : ((res && res.error) ? String(res.error).replace(/^[A-Z_]+:\s*/, '') : 'Неверный PIN-код');
+            showGateErr(errTxt);
+          } catch (err) {
+            showGateErr('Сетевая ошибка входа: ' + ((err && err.message) || 'повторите'));
+          } finally {
+            if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = 'Войти в панель управления'; }
+          }
+        };
+        const loginBtn = document.getElementById('gate-login-btn');
+        if (loginBtn) loginBtn.onclick = doGateLogin;
+        if (pinIn) pinIn.onkeydown = (ev) => { if (ev.key === 'Enter') { ev.preventDefault(); doGateLogin(); } };
+      }
+      return;
+    }
+    if (navDock) navDock.style.display = '';
+    if (dateBarEl) dateBarEl.style.display = '';
 
     const rng = getActiveDateRange();
     renderDateBar(rng);
@@ -3613,7 +3725,7 @@ function initTheme(btnId) {
       ? `<div class="stack" style="max-height:220px;overflow-y:auto;margin-bottom:10px;">${pend.map(x=>renderRow(x,false)).join('')}${failed.map(x=>renderRow(x,true)).join('')}</div>`
       : `<div class="card-soft" style="text-align:center;padding:14px;margin-bottom:10px;color:var(--good);font-weight:600;">✓ Все данные и файлы сохранены на сервере</div>`;
     const errBanner = state.syncError ? `<div class="card-soft" style="margin-bottom:10px;font-size:12px;color:var(--bad);border:1px solid rgba(239,68,68,.35);">⚠️ Причина: <b>${esc(String(state.syncError).slice(0, 140))}</b></div>` : '';
-    const verInfo = `<div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">Приложение: <b>${esc((window.COFFEE_CONFIG && window.COFFEE_CONFIG.APP_VERSION) || 'v99.12.0')}</b>${state.serverVersion ? (' · Сервер: <b>' + esc(state.serverVersion) + '</b>') : ''}${state.lastSyncAt ? (' · Обновлено: ' + esc(state.lastSyncAt)) : ''}</div>`;
+    const verInfo = `<div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">Приложение: <b>${esc((window.COFFEE_CONFIG && window.COFFEE_CONFIG.APP_VERSION) || 'v99.12.1')}</b>${state.serverVersion ? (' · Сервер: <b>' + esc(state.serverVersion) + '</b>') : ''}${state.lastSyncAt ? (' · Обновлено: ' + esc(state.lastSyncAt)) : ''}</div>`;
     openModal('Статус синхронизации', `
       <div class="card-soft" style="margin-bottom:10px;font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
         <span>Связь: <b style="color:${stInfo.online?'var(--good)':'var(--warn)'};">${stInfo.online?'Онлайн':'Офлайн'}</b>${stInfo.lastRttMs?' · отклик ~'+(stInfo.lastRttMs/1000).toFixed(1)+' с':''}</span>

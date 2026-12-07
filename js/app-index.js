@@ -154,7 +154,18 @@ function initTheme(btnId) {
     });
   }
   document.getElementById('modal-close').onclick = closeModal;
-  document.addEventListener('keydown', (e) => { if (e.key === 'Escape') { const mb = document.getElementById('modal-bg'); if (mb && mb.classList.contains('open')) closeModal(); } });
+  document.addEventListener('keydown', (e) => {
+    const mb = document.getElementById('modal-bg');
+    const modalOpen = !!(mb && mb.classList.contains('open'));
+    if (e.key === 'Escape' && modalOpen) { closeModal(); return; }
+    if (!authed && !modalOpen && !loginPending) {
+      const ae = document.activeElement;
+      if (ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName)) return;
+      if (/^[0-9]$/.test(e.key) && pinBuf.length < 12) { loginErrorMsg = ''; pinBuf += e.key; render(); }
+      else if (e.key === 'Backspace' && pinBuf.length > 0) { loginErrorMsg = ''; pinBuf = pinBuf.slice(0, -1); render(); }
+      else if (e.key === 'Enter' && pinBuf.length >= 4) { tryLogin(); }
+    }
+  });
   document.getElementById('modal-bg').onclick = (e) => { if (e.target.id === 'modal-bg') closeModal(); };
 
   function activeStaff() { return state.staff.filter(s=>s.active!==false); }
@@ -291,6 +302,7 @@ function initTheme(btnId) {
   }
 
   let loginPending = false;
+  let loginErrorMsg = '';
   let activePhotoUploads = 0;
   function pluralFiles(n) {
     const a = Math.abs(Number(n) || 0) % 100;
@@ -371,9 +383,11 @@ function initTheme(btnId) {
       const roleValid = !srvRole || srvRole === 'staff' || srvRole === 'admin';
       const nameValid = srvName.toLowerCase() === st.name.toLowerCase();
       if (!res || res.ok !== true || !res.sessionToken || !roleValid || !nameValid) {
-        showToast(formatAuthError(res));
+        loginErrorMsg = formatAuthError(res);
+        showToast(loginErrorMsg);
         return;
       }
+      loginErrorMsg = '';
       const srvTime = (res.checkedInAt) || window.CoffeeCloudV93.localHHMM();
       const srvMsg = res.welcomeMessage || '';
       if (liveTg && !st.tgId) {
@@ -440,24 +454,62 @@ function render() {
       nav.style.display = 'none'; uc.innerHTML = '';
       const tgu = window.CoffeeCloudV93 ? window.CoffeeCloudV93.getTelegramUser() : null;
       const liveTg = tgu ? tgu.id : '';
-      const bound = liveTg ? activeStaff().find(s=>s.tgId && s.tgId.replace(/^TG-/i,'')===liveTg.replace(/^TG-/i,'')) : null;
-      const names = activeStaff().map(s=>s.name);
+      const staffList = activeStaff();
+      const bound = liveTg ? staffList.find(s=>s.tgId && s.tgId.replace(/^TG-/i,'')===liveTg.replace(/^TG-/i,'')) : null;
+      const names = staffList.map(s=>s.name);
       if (bound) pickStaff = bound.name;
-      else if (!names.includes(pickStaff)) pickStaff = names[0]||'Соня';
-      const cur = getSt(pickStaff);
+      else if (!names.includes(pickStaff)) pickStaff = names[0] || '';
+      const hasStaff = names.length > 0;
+      const staffChipsHtml = (!bound && hasStaff)
+        ? `<div id="st-quick-chips" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px;">${names.map(nm => `<button type="button" class="chip-btn ${nm===pickStaff?'good':''}" data-pick-staff="${esc(nm)}" style="padding:6px 11px;font-size:13px;">${esc(nm)}</button>`).join('')}</div>`
+        : '';
       body.innerHTML = `
-        <div class="step-card">
-          <div class="step-counter"><span>Вход</span><span>${liveTg?'Telegram':''}</span></div>
+        <div class="step-card" id="staff-login-card">
+          <div class="step-counter"><span>Терминал бариста</span><span>${liveTg?'Telegram':'Вход по PIN'}</span></div>
           <h2 class="step-title">${bound?'Привет, '+esc(bound.name):'Вход в смену'}</h2>
-          <div class="field"><label>Сотрудник</label><select id="st-sel" ${bound?'disabled':''}>${optList(names, pickStaff)}</select></div>
+          ${hasStaff ? `
+            <div class="field">
+              <label>Выберите сотрудника (${names.length})</label>
+              ${staffChipsHtml}
+              <select id="st-sel" ${bound?'disabled':''}>${optList(names, pickStaff)}</select>
+            </div>
+          ` : `
+            <div class="card-soft" style="margin-bottom:12px;text-align:center;font-size:13px;color:var(--muted);">
+              Список сотрудников загружается из Google Таблицы...
+              <div style="margin-top:8px;"><button type="button" class="chip-btn" id="btn-reload-staff">🔄 Обновить список сотрудников</button></div>
+            </div>
+          `}
+          ${loginErrorMsg ? `<div id="login-err-box" style="margin:0 0 10px;padding:9px 12px;border-radius:12px;background:rgba(217,45,32,.12);border:1px solid rgba(217,45,32,.35);color:var(--bad);font-size:12.5px;font-weight:600;text-align:center;">⚠️ ${esc(loginErrorMsg)}</div>` : ''}
           <div class="pin-dots">${Array.from({length: Math.max(4, pinBuf.length)}, (_, i) => `<span class="pin-dot ${pinBuf.length>i?'filled':''}"></span>`).join('')}</div>
-          <div style="text-align:center;font-size:12px;color:var(--muted);margin-bottom:8px;">${loginPending ? 'Проверка PIN на сервере...' : 'Введите PIN и нажмите ✓'}</div>
-          <div class="pin-pad">${['1','2','3','4','5','6','7','8','9','⌫','0','✓'].map(k=>`<button class="pin-key" data-k="${k}" ${loginPending?'disabled':''}>${k}</button>`).join('')}</div>
+          <div style="text-align:center;font-size:12px;color:var(--muted);margin-bottom:8px;">${loginPending ? 'Проверка PIN на сервере...' : (hasStaff ? 'Введите PIN (4+ цифр) и нажмите ✓' : 'Дождитесь загрузки списка сотрудников')}</div>
+          <div class="pin-pad">${['1','2','3','4','5','6','7','8','9','⌫','0','✓'].map(k=>`<button type="button" class="pin-key" data-k="${k}" ${(loginPending || !hasStaff)?'disabled':''}>${k}</button>`).join('')}</div>
+          <div style="margin-top:14px;padding-top:10px;border-top:1px solid var(--border);display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;">
+            <button type="button" class="chip-btn" id="btn-login-refresh-staff" style="padding:5px 10px;font-size:12px;">🔄 Обновить список</button>
+            <a href="dashboard.html" style="color:var(--accent);font-weight:600;text-decoration:none;">Панель владельца →</a>
+          </div>
         </div>`;
-      const ss = document.getElementById('st-sel'); if (ss) ss.onchange = e => { pickStaff = e.target.value; pinBuf=''; render(); };
+      const ss = document.getElementById('st-sel');
+      if (ss) ss.onchange = e => { pickStaff = e.target.value; pinBuf=''; loginErrorMsg=''; render(); };
+      body.querySelectorAll('[data-pick-staff]').forEach(ch => ch.onclick = () => {
+        pickStaff = ch.dataset.pickStaff || '';
+        pinBuf = '';
+        loginErrorMsg = '';
+        render();
+      });
+      const reloadStaffFn = async () => {
+        loginErrorMsg = '';
+        showToast('🔄 Обновление списка сотрудников...');
+        if (terminalCloudLoop && terminalCloudLoop.pullNow) await terminalCloudLoop.pullNow(true);
+        render();
+      };
+      const rlBtn = document.getElementById('btn-reload-staff');
+      if (rlBtn) rlBtn.onclick = reloadStaffFn;
+      const rlBtn2 = document.getElementById('btn-login-refresh-staff');
+      if (rlBtn2) rlBtn2.onclick = reloadStaffFn;
       body.querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
-        if (loginPending) return;
+        if (loginPending || !hasStaff) return;
         const k = b.dataset.k;
+        loginErrorMsg = '';
         if (k==='⌫') { pinBuf = pinBuf.slice(0,-1); render(); return; }
         if (k==='✓') { tryLogin(); return; }
         if (pinBuf.length < 12) { pinBuf += k; render(); }
@@ -1301,7 +1353,7 @@ function render() {
       ? `<div class="stack" style="max-height:220px;overflow-y:auto;margin-bottom:10px;">${pend.map(x=>renderRow(x,false)).join('')}${failed.map(x=>renderRow(x,true)).join('')}</div>`
       : `<div class="card-soft" style="text-align:center;padding:14px;margin-bottom:10px;color:var(--good);font-weight:600;">✓ Все данные и файлы сохранены на сервере</div>`;
     const errBanner = state.syncError ? `<div class="card-soft" style="margin-bottom:10px;font-size:12px;color:var(--bad);border:1px solid rgba(239,68,68,.35);">⚠️ Причина: <b>${esc(String(state.syncError).slice(0, 140))}</b></div>` : '';
-    const verInfo = `<div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">Приложение: <b>${esc((window.COFFEE_CONFIG && window.COFFEE_CONFIG.APP_VERSION) || 'v99.12.0')}</b>${state.serverVersion ? (' · Сервер: <b>' + esc(state.serverVersion) + '</b>') : ''}${state.lastSyncAt ? (' · Обновлено: ' + esc(state.lastSyncAt)) : ''}</div>`;
+    const verInfo = `<div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">Приложение: <b>${esc((window.COFFEE_CONFIG && window.COFFEE_CONFIG.APP_VERSION) || 'v99.12.1')}</b>${state.serverVersion ? (' · Сервер: <b>' + esc(state.serverVersion) + '</b>') : ''}${state.lastSyncAt ? (' · Обновлено: ' + esc(state.lastSyncAt)) : ''}</div>`;
     openModal('Статус синхронизации', `
       <div class="card-soft" style="margin-bottom:10px;font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
         <span>Связь: <b style="color:${stInfo.online?'var(--good)':'var(--warn)'};">${stInfo.online?'Онлайн':'Офлайн'}</b>${stInfo.lastRttMs?' · отклик ~'+(stInfo.lastRttMs/1000).toFixed(1)+' с':''}</span>

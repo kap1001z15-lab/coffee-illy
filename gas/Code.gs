@@ -1,6 +1,6 @@
 /**
  * Coffee Illy ERP & Checklist Server — Google Apps Script (V8)
- * Version: v99.12.0 (Production Hardened)
+ * Version: v99.12.1 (Production Hardened)
  *
  * Все секреты и ID хранятся исключительно в PropertiesService.getScriptProperties():
  * - SPREADSHEET_ID (опционально, если скрипт привязан к таблице — используется getActiveSpreadsheet())
@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION = 'v99.12.0';
+var SERVER_VERSION = 'v99.12.1';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -234,7 +234,7 @@ function RUN_ONE_CLICK_SETUP() {
   } catch (swErr) { swallow_('RUN_ONE_CLICK_SETUP', swErr); }
   var trigRes = setupAutonomousTriggers_(ss);
   var rev = bumpDataRev_();
-  try { onOpen(); } catch (swErr) { swallow_('RUN_ONE_CLICK_SETUP', swErr); }
+  if (typeof onOpen === 'function') { try { onOpen(); } catch (swErr) { swallow_('RUN_ONE_CLICK_SETUP', swErr); } }
   var msg = '✅ СИСТЕМА КОФЕЙНЯ ' + SERVER_VERSION + ' ГОТОВА К РАБОТЕ! Листы созданы, папка Drive: ' + folderStatus + ', Автопилот 24/7: ' + (trigRes && trigRes.ok ? 'ВКЛ' : 'ОК') + ', ревизия синхронизации: ' + rev;
   try { Logger.log(msg); } catch (swErr) { swallow_('RUN_ONE_CLICK_SETUP', swErr); }
   try { console.log(msg); } catch (swErr) { swallow_('RUN_ONE_CLICK_SETUP', swErr); }
@@ -2119,9 +2119,11 @@ function saveAllSettings_(ss, items) {
 function sanitizePublicChecklists_(res, ss, sinceTs) {
   // Публичный pre-login ответ (v4.0): строго минимальный набор нефинансовых и неперсональных данных для экрана входа
   var safeStaff = Array.isArray(res.staff) ? res.staff.filter(function(s) {
-    return s && s.name && s.active !== false && String(s.active || 'да').toLowerCase() !== 'нет';
+    if (!s || !String(s.name || '').trim()) return false;
+    var act = String(s.active == null || s.active === '' ? 'да' : s.active).trim().toLowerCase();
+    return s.active !== false && act !== 'нет' && act !== 'false' && act !== '0' && act !== 'no' && act !== 'off';
   }).map(function(s) {
-    return { name: s.name, active: true };
+    return { name: String(s.name).trim(), role: String(s.role || 'Бариста').trim(), active: true };
   }) : [];
   return {
     ok: true,
@@ -2815,7 +2817,7 @@ function autoMigrateSchemaIfNeeded_(ss, forceOpt) {
     if (stList && stList.length) migratedItems.push('Сотрудники (' + stList.length + ')');
   } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
 
-  // 6. v99.12.0 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
+  // 6. v99.12.1 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
 
   if (props) {
     try { props.setProperty('SCHEMA_MIGRATED_VERSION', SERVER_VERSION); } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
@@ -3210,7 +3212,7 @@ function getStaffList_(ss) {
       name: sName,
       role: String(r[2] || 'Бариста'),
       shop: String(r[3] || 'ILLY'),
-      active: String(r[4] || 'да').toLowerCase(),
+      active: String(r[4] == null || r[4] === '' ? 'да' : r[4]).trim().toLowerCase(),
       tgId: tgVal
     };
     if (pHash) stObj.pinHash = pHash;
@@ -5199,7 +5201,7 @@ function deleteCash_(ss, b) {
       if (fmtIso_(txRows[k][0]) === b.date) shTx.deleteRow(k + 1);
     }
   }
-  // v99.12.0 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
+  // v99.12.1 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
   var stornoCount = 0;
   try {
     var targetDt = String(b.date || '').trim();
@@ -7037,7 +7039,7 @@ function dedupeTasksV94_(tasks) {
 
 
 /* =========================================================================
-   v99.12.0: СКЛАД (24 ПОЗИЦИИ ПО УМОЛЧАНИЮ, УДАЛЕНИЕ, АЛЕРТ НИЗКИХ ОСТАТКОВ)
+   v99.12.1: СКЛАД (24 ПОЗИЦИИ ПО УМОЛЧАНИЮ, УДАЛЕНИЕ, АЛЕРТ НИЗКИХ ОСТАТКОВ)
             И ВСТРОЕННЫЕ АВТОТЕСТЫ ДЛЯ РЕДАКТОРА APPS SCRIPT
    ========================================================================= */
 function getDefaultWarehouseItemsV97_() {
@@ -7442,7 +7444,7 @@ function saveCashMetaAndAlert_(ss, dt, baristaName, b) {
 
 
 // ============================================================================
-// v99.12.0: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
+// v99.12.1: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
 //          АВТОАРХИВ ЛОГОВ И РЕЗЕРВНОЕ КОПИРОВАНИЕ GOOGLE ТАБЛИЦЫ
 // ============================================================================
 
@@ -7804,8 +7806,7 @@ function archiveOldLogs_(ss, body) {
     bumpDataRev_();
     appendAudit_(ss, 'Администратор', 'Архивация старых логов', 'Перенесено строк: ' + moved.total + ' (старше ' + cutoffIso + ')');
   }
-  var totalArch = Object.keys(moved).reduce(function(a, k){ return a + (Number(moved[k]) || 0); }, 0);
-  return { ok: true, totalArchived: totalArch, cutoffDate: cutoffIso, olderThanDays: days, moved: moved };
+  return { ok: true, totalArchived: moved.total, cutoffDate: cutoffIso, olderThanDays: days, moved: moved };
 }
 
 function createSpreadsheetBackup_(ss) {
