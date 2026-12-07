@@ -44,10 +44,13 @@
   }
 
   var activeOverlay = null;
+  var activeClose = null;
 
   function open(opts) {
     opts = opts || {};
-    if (activeOverlay && activeOverlay.parentNode) {
+    if (typeof activeClose === 'function') {
+      try { activeClose(); } catch (_) {}
+    } else if (activeOverlay && activeOverlay.parentNode) {
       activeOverlay.parentNode.removeChild(activeOverlay);
     }
     var parsed = parseHHMM(opts.value || '08:30');
@@ -61,11 +64,16 @@
     overlay.setAttribute('aria-modal', 'true');
     activeOverlay = overlay;
 
+    var prevFocusedEl = document.activeElement;
     function close() {
-      document.removeEventListener('keydown', onKey);
+      document.removeEventListener('keydown', onKey, true);
       if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
-      if (activeOverlay === overlay) activeOverlay = null;
+      if (activeOverlay === overlay) { activeOverlay = null; activeClose = null; }
+      if (prevFocusedEl && prevFocusedEl.isConnected && typeof prevFocusedEl.focus === 'function') {
+        try { prevFocusedEl.focus(); } catch (_) {}
+      }
     }
+    activeClose = close;
 
     function syncFromInputs() {
       if (liveH) {
@@ -88,13 +96,20 @@
     function onKey(e) {
       if (e.key === 'Escape') {
         e.preventDefault();
+        e.stopPropagation();
+        if (typeof e.stopImmediatePropagation === 'function') e.stopImmediatePropagation();
         close();
       } else if (e.key === 'Enter') {
+        var ae = document.activeElement;
+        if (ae && ae.tagName === 'BUTTON' && ae.getAttribute('data-act') !== 'ok') {
+          return;
+        }
         e.preventDefault();
+        e.stopPropagation();
         commit();
       }
     }
-    document.addEventListener('keydown', onKey);
+    document.addEventListener('keydown', onKey, true);
 
     var hItems = '';
     for (var h = 0; h < 24; h++) {
@@ -110,7 +125,7 @@
         '<div class="m3-sel-handle"></div>' +
         '<div class="ios-tp-head">' +
           '<button type="button" class="m3-tp-btn" data-act="cancel">Отмена</button>' +
-          '<div class="ios-tp-title">' + (opts.title || 'Выбор времени') + '</div>' +
+          '<div class="ios-tp-title"></div>' +
           '<button type="button" class="m3-tp-btn primary" data-act="ok">Готово</button>' +
         '</div>' +
         '<div class="ios-tp-manual" aria-label="Ручной ввод времени">' +
@@ -136,6 +151,8 @@
         '</div>' +
       '</div>';
 
+    var titleEl = overlay.querySelector('.ios-tp-title');
+    if (titleEl) titleEl.textContent = String(opts.title || 'Выбор времени');
     var hWheel = overlay.querySelector('[data-wheel="hour"]');
     var mWheel = overlay.querySelector('[data-wheel="minute"]');
     var liveH = overlay.querySelector('[data-live-h]');

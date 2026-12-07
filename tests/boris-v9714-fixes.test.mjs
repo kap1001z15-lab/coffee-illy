@@ -392,7 +392,7 @@ test('v99.13.0 Production Hardening (F1-F7): try/finally + rollback on async mod
   assert.ok(cfg.includes('SYNC_ACTIVE_MS: Number(env.SYNC_ACTIVE_MS) || 2500'), 'config.js must use 2500ms active polling');
   assert.ok(cfg.includes('SYNC_INTERVAL_MS: Number(env.SYNC_INTERVAL_MS) || 3500'), 'config.js must use 3500ms base polling');
 
-  assert.ok(dash.includes("inlineSaveBtn.onclick = () => guard('Импорт CSV в Google Таблицу', () => saveBatchFn(inlineSaveBtn))"), 'CSV import must reuse saveBatchFn');
+  assert.ok(dash.includes('openUnifiedCsvImportModal(') && dash.includes("guard('Импорт CSV в Google Таблицу', () => saveBatchFn("), 'Dashboard must reuse unified CSV import modal and saveBatchFn across Sales & Finances');
   assert.ok(dash.includes("btn.textContent = 'Создание...'"), 'New block button must disable during creation');
 
   assert.ok(dash.includes('chkLogLimit') && dash.includes('id="chk-more"'), 'Checklist history must support pagination');

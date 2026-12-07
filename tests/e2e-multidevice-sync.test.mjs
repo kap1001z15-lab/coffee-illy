@@ -4,8 +4,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
-const baseDir = path.dirname(new URL(import.meta.url).pathname);
+const baseDir = path.dirname(fileURLToPath(import.meta.url));
 const gasPath = path.resolve(baseDir, '../gas/Code.gs');
 const cloudPath = path.resolve(baseDir, '../js/cloud-sync.js');
 const csvPath = path.resolve(baseDir, '../js/pos-csv-parser.js');
@@ -209,7 +210,7 @@ test('E2E Multi-Device Sync: POS CSV batch import updates salesLog, auto-deducts
   await owner.loop.pullNow(true);
 
   const beansBefore = owner.state.inventory.find((x) => x.id === 'inv_beans_illy').stock;
-  const csvMod = await import(csvPath);
+  const csvMod = await import(pathToFileURL(csvPath).href);
   const csvParser = csvMod.default || csvMod;
   const sampleCsv = 'Дата;Кассир;Товар;Количество;Сумма\n2026-11-20;Сырбу;Капучино;10;190\n2026-11-20;Сырбу;Чизкейк;2;50';
   const parsed = csvParser.parsePosBatch([{ name: 'report_2026-11-20.csv', text: sampleCsv }]);

@@ -152,11 +152,15 @@
   }
 
   function classifyProductKind(name) {
-    const n = String(name || '').toLowerCase();
-    if (/(американо|эспрессо|капучино|латте|лате|flat\s*white|флэт|раф|мокко|макиато|длинный\s*черный|кофе)/i.test(n)) {
+    const n = String(name || '').toLowerCase().replace(/ё/g, 'е').replace(/[«»"'`]/g, '').replace(/\s+/g, ' ').trim();
+    if (!n) return 'non_coffee';
+    if (/(молоко|без\s*лактоз|сироп|альтернативн|сливк|чай|какао|шоколад|маршмеллоу|кола|спрайт|фанта|напитки.*бут|вода|минеральн|пина\s*колада|стимер|лимонад|чизкейк|эклер|десерт|фрукт|стикер|круассан|торт)/.test(n)) {
+      return 'non_coffee';
+    }
+    if (/(американо|эспрессо|капучино|латте|лате|flat\s*white|флэт\s*уайт|мокко|мокка|длинный\s*черный|лонг\s*блэк|(?:^|\s)раф(?:\s|$|\()|доппио|ристретто|макиато|кортадо|айс\s*латте|ice\s*latte|кофе)/.test(n)) {
       return 'coffee';
     }
-    return 'non_coffee';
+    return 'review';
   }
 
   function parseSingleCsvFile(fileName, text, knownStaffNames) {
@@ -183,6 +187,7 @@
     if (iDate >= 0 && iNum >= 0 && iPay >= 0 && iDocSum >= 0) {
       const transactions = [];
       let cash = 0, card = 0;
+      let refundCash = 0, refundCard = 0, refundChecks = 0, salesChecks = 0;
       const datesCount = {};
       const baristasCount = {};
       const fnBarista = extractBaristaFromFilename(fileName, knownStaffNames);
@@ -191,15 +196,25 @@
         const cols = rows[r];
         const receiptNo = String(cols[iNum] || '').trim();
         const dtInfo = parseRuDateTime(cols[iDate]);
-        const amount = parseNum(cols[iDocSum]);
+        const rawAmount = parseNum(cols[iDocSum]);
         if (!receiptNo && !dtInfo.date) continue;
-        if (amount <= 0) continue;
+        if (!isFinite(rawAmount) || rawAmount === 0) continue;
 
         const payRaw = String(cols[iPay] || '').trim();
+        const isRefundMarker = /(возврат|refund|return|сторн|отмен)/i.test(payRaw + ' ' + receiptNo);
+        const signedAmount = (rawAmount < 0 || isRefundMarker) ? -Math.abs(rawAmount) : rawAmount;
+        const isRefund = signedAmount < 0;
         const isCard = /(мобильн|карт|безнал|qr|перевод|терминал|эквайр)/i.test(payRaw);
         const payType = isCard ? 'card' : 'cash';
-        if (isCard) card += amount;
-        else cash += amount;
+        if (isCard) card += signedAmount;
+        else cash += signedAmount;
+        if (isRefund) {
+          refundChecks++;
+          if (isCard) refundCard += Math.abs(signedAmount);
+          else refundCash += Math.abs(signedAmount);
+        } else {
+          salesChecks++;
+        }
 
         const userRaw = iUser >= 0 ? String(cols[iUser] || '').trim() : '';
         const barista = mapPosUserToBarista(userRaw, knownStaffNames) || fnBarista || 'Бариста';
@@ -212,7 +227,8 @@
           receiptNo: receiptNo,
           paymentRaw: payRaw,
           paymentType: payType,
-          amount: amount,
+          amount: Math.round(signedAmount * 100) / 100,
+          isRefund: isRefund,
           userRaw: userRaw,
           barista: barista,
           csvHash: csvHash
@@ -232,7 +248,11 @@
         cash: Math.round(cash * 100) / 100,
         card: Math.round(card * 100) / 100,
         total: Math.round((cash + card) * 100) / 100,
-        checks: transactions.length,
+        refundCash: Math.round(refundCash * 100) / 100,
+        refundCard: Math.round(refundCard * 100) / 100,
+        refundTotal: Math.round((refundCash + refundCard) * 100) / 100,
+        refundChecks: refundChecks,
+        checks: salesChecks,
         transactions: transactions
       };
     }
@@ -240,6 +260,7 @@
     if (iName >= 0 && iQty >= 0 && iSum >= 0) {
       const products = [];
       let totalQty = 0, totalSum = 0;
+      let refundQty = 0, refundSum = 0;
       let footerQty = 0, footerSum = 0;
       const fnDate = parseDateFromFilename(fileName);
       const fnBarista = extractBaristaFromFilename(fileName, knownStaffNames) || 'Бариста';
@@ -247,26 +268,36 @@
       for (let r = 1; r < rows.length; r++) {
         const cols = rows[r];
         const name = String(cols[iName] || '').trim();
-        const qty = parseNum(cols[iQty]);
-        const sum = parseNum(cols[iSum]);
-        const price = iPrice >= 0 ? parseNum(cols[iPrice]) : (qty > 0 ? Math.round((sum / qty) * 100) / 100 : 0);
+        const rawQty = parseNum(cols[iQty]);
+        const rawSum = parseNum(cols[iSum]);
+        const rawPrice = iPrice >= 0 ? parseNum(cols[iPrice]) : (rawQty !== 0 ? Math.round((Math.abs(rawSum) / Math.abs(rawQty)) * 100) / 100 : 0);
 
         if (!name || /^итого$/i.test(name)) {
-          if (qty > 0 || sum > 0) {
-            footerQty = qty;
-            footerSum = sum;
+          if (rawQty !== 0 || rawSum !== 0) {
+            footerQty = rawQty;
+            footerSum = rawSum;
           }
           continue;
         }
-        if (qty <= 0 && sum <= 0) continue;
+        if (rawQty === 0 && rawSum === 0) continue;
 
-        totalQty += qty;
-        totalSum += sum;
+        const isRefund = rawQty < 0 || rawSum < 0 || /\b(возврат|refund|return|сторн|отмен)\b/i.test(name);
+        const signedQty = isRefund ? (rawQty !== 0 ? -Math.abs(rawQty) : -1) : rawQty;
+        const signedSum = isRefund ? -Math.abs(rawSum) : rawSum;
+        const unitPrice = rawPrice !== 0 ? Math.abs(rawPrice) : (signedQty !== 0 ? Math.round((Math.abs(signedSum) / Math.abs(signedQty)) * 100) / 100 : 0);
+
+        totalQty += signedQty;
+        totalSum += signedSum;
+        if (isRefund) {
+          refundQty += Math.abs(signedQty);
+          refundSum += Math.abs(signedSum);
+        }
         products.push({
           name: name,
-          price: price,
-          qty: qty,
-          sum: sum,
+          price: unitPrice,
+          qty: signedQty,
+          sum: Math.round(signedSum * 100) / 100,
+          isRefund: isRefund,
           kind: classifyProductKind(name),
           barista: fnBarista,
           csvHash: csvHash
@@ -281,8 +312,10 @@
         csvHash: csvHash,
         date: fnDate,
         barista: fnBarista,
-        totalQty: totalQty,
+        totalQty: Math.round(totalQty * 100) / 100,
         totalSum: Math.round(totalSum * 100) / 100,
+        refundQty: Math.round(refundQty * 100) / 100,
+        refundSum: Math.round(refundSum * 100) / 100,
         footerQty: footerQty,
         footerSum: footerSum,
         products: products
@@ -363,6 +396,12 @@
           cash: 0,
           card: 0,
           checks: 0,
+          refundCash: 0,
+          refundCard: 0,
+          refundTotal: 0,
+          refundChecks: 0,
+          refundQty: 0,
+          refundSum: 0,
           salesSum: 0,
           txSum: 0,
           coffeeQty: 0,
@@ -381,25 +420,32 @@
       sh.cash += tf.cash;
       sh.card += tf.card;
       sh.checks += tf.checks;
+      sh.refundCash += (tf.refundCash || 0);
+      sh.refundCard += (tf.refundCard || 0);
+      sh.refundTotal += (tf.refundTotal || 0);
+      sh.refundChecks += (tf.refundChecks || 0);
       sh.txSum += tf.total;
       sh.hasTx = true;
       day.transactions.push(...tf.transactions);
       if (day.csvHashes.indexOf(tf.csvHash) < 0) day.csvHashes.push(tf.csvHash);
-      day.files.push({ name: tf.fileName, type: 'transactions', barista: tf.barista, sum: tf.total, checks: tf.checks });
+      day.files.push({ name: tf.fileName, type: 'transactions', barista: tf.barista, sum: tf.total, checks: tf.checks, refundChecks: tf.refundChecks || 0, refundTotal: tf.refundTotal || 0 });
     });
 
     salesFiles.forEach((sf) => {
       const day = ensureDay(sf.date);
       const sh = ensureShift(day, sf.barista);
       sh.salesSum += sf.totalSum;
+      sh.refundQty += (sf.refundQty || 0);
+      sh.refundSum += (sf.refundSum || 0);
       sh.hasSales = true;
       sf.products.forEach((p) => {
         if (p.kind === 'coffee') sh.coffeeQty += p.qty;
+        else if (p.kind === 'review') sh.reviewQty += p.qty;
         else sh.nonCoffeeQty += p.qty;
       });
       day.products.push(...sf.products);
       if (day.csvHashes.indexOf(sf.csvHash) < 0) day.csvHashes.push(sf.csvHash);
-      day.files.push({ name: sf.fileName, type: 'sales', barista: sf.barista, sum: sf.totalSum, items: sf.products.length });
+      day.files.push({ name: sf.fileName, type: 'sales', barista: sf.barista, sum: sf.totalSum, items: sf.products.length, refundSum: sf.refundSum || 0 });
       if (sf.dateCorrectedFromTx) {
         day.warnings.push(`Дата «${sf.fileName}» скорректирована с ${sf.originalFilenameDate} на ${sf.date} по файлу транзакций`);
       }
@@ -411,18 +457,26 @@
       const shifts = Object.values(d.shiftsByBarista).map((sh) => {
         let finalCash = sh.cash;
         let finalCard = sh.card;
-        if (!sh.hasTx && sh.hasSales && sh.salesSum > 0) {
-          // Sales file without matching transactions file: put revenue into cash temporarily & warn
+        if (!sh.hasTx && sh.hasSales && sh.salesSum !== 0) {
+          // Sales file without matching transactions file: put net revenue into cash temporarily & warn
           finalCash = sh.salesSum;
           d.warnings.push(`Нет файла транзакций для ${sh.name} (${sh.salesSum} ₽) — сумма учтена в выручке, загрузите транзакции позже для точного разделения нал/безнал`);
         } else if (sh.hasTx && sh.hasSales && Math.abs(sh.txSum - sh.salesSum) > 0.01) {
           d.warnings.push(`Расхождение у ${sh.name}: транзакции ${sh.txSum} ₽ vs продажи ${sh.salesSum} ₽`);
+        }
+        if ((sh.refundTotal || 0) > 0 || (sh.refundSum || 0) > 0) {
+          const refShown = Math.round(((sh.refundTotal || sh.refundSum || 0)) * 100) / 100;
+          d.warnings.push(`Возвраты у ${sh.name}: −${refShown} ₽ (учтены в чистой выручке)`);
         }
         return {
           name: sh.name,
           cash: Math.round(finalCash * 100) / 100,
           card: Math.round(finalCard * 100) / 100,
           checks: sh.checks,
+          refundCash: Math.round((sh.refundCash || 0) * 100) / 100,
+          refundCard: Math.round((sh.refundCard || 0) * 100) / 100,
+          refunds: Math.round(((sh.refundTotal || sh.refundSum || 0)) * 100) / 100,
+          refundChecks: sh.refundChecks || 0,
           writeoff: 0,
           writeoffShots: 0,
           coffeeQty: sh.coffeeQty,
@@ -434,13 +488,19 @@
       const totalCash = Math.round(shifts.reduce((a, s) => a + s.cash, 0) * 100) / 100;
       const totalCard = Math.round(shifts.reduce((a, s) => a + s.card, 0) * 100) / 100;
       const totalChecks = shifts.reduce((a, s) => a + s.checks, 0);
+      const totalRefunds = Math.round(shifts.reduce((a, s) => a + (s.refunds || 0), 0) * 100) / 100;
+      const totalRefundCash = Math.round(shifts.reduce((a, s) => a + (s.refundCash || 0), 0) * 100) / 100;
+      const totalRefundCard = Math.round(shifts.reduce((a, s) => a + (s.refundCard || 0), 0) * 100) / 100;
+      const totalRefundChecks = shifts.reduce((a, s) => a + (s.refundChecks || 0), 0);
       const totalCoffee = shifts.reduce((a, s) => a + s.coffeeQty, 0);
       const totalNonCoffee = shifts.reduce((a, s) => a + s.nonCoffeeQty, 0);
+      const totalReview = shifts.reduce((a, s) => a + s.reviewQty, 0);
 
-      // Aggregate Top-3 items by quantity
+      // Aggregate Top-3 items by net positive quantity
       const byProd = {};
       d.products.forEach((p) => { byProd[p.name] = (byProd[p.name] || 0) + p.qty; });
       const topItems = Object.keys(byProd)
+        .filter((nm) => byProd[nm] > 0)
         .sort((a, b) => byProd[b] - byProd[a])
         .slice(0, 3)
         .map((nm) => `${nm} ×${byProd[nm]}`)
@@ -454,9 +514,14 @@
         total: Math.round((totalCash + totalCard) * 100) / 100,
         revenue: Math.round((totalCash + totalCard) * 100) / 100,
         checks: totalChecks,
+        refunds: totalRefunds,
+        refundCash: totalRefundCash,
+        refundCard: totalRefundCard,
+        refundChecks: totalRefundChecks,
         writeoff: 0,
         coffeeQty: totalCoffee,
         nonCoffeeQty: totalNonCoffee,
+        reviewQty: totalReview,
         topItems: topItems,
         shifts: shifts,
         products: d.products,
@@ -478,6 +543,8 @@
         totalCash: Math.round(days.reduce((a, d) => a + d.cash, 0) * 100) / 100,
         totalCard: Math.round(days.reduce((a, d) => a + d.card, 0) * 100) / 100,
         totalChecks: days.reduce((a, d) => a + d.checks, 0),
+        totalRefunds: Math.round(days.reduce((a, d) => a + (d.refunds || 0), 0) * 100) / 100,
+        totalReviewQty: days.reduce((a, d) => a + (d.reviewQty || 0), 0),
         totalProducts: days.reduce((a, d) => a + d.products.length, 0),
         totalTransactions: days.reduce((a, d) => a + d.transactions.length, 0)
       }

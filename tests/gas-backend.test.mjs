@@ -4,11 +4,10 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
 
-const gasPath = path.resolve(
-  path.dirname(new URL(import.meta.url).pathname),
-  '../gas/Code.gs'
-);
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const gasPath = path.resolve(__dirname, '../gas/Code.gs');
 
 const hasGas = fs.existsSync(gasPath);
 

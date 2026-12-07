@@ -13,14 +13,20 @@
       var isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
       if (kbBar && isTouch) {
         document.addEventListener('focusin', function (e) {
-          if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'checkbox' && e.target.type !== 'radio') {
+          if (e.target && /^(INPUT|TEXTAREA)$/.test(e.target.tagName) && e.target.type !== 'checkbox' && e.target.type !== 'radio' && e.target.type !== 'file') {
             kbBar.classList.add('visible');
+            kbBar.setAttribute('aria-hidden', 'false');
+            document.body.classList.add('kb-open');
           }
         });
         document.addEventListener('focusout', function () {
           setTimeout(function () {
             var ae = document.activeElement;
-            if (!ae || !/^(INPUT|TEXTAREA)$/.test(ae.tagName)) kbBar.classList.remove('visible');
+            if (!ae || !/^(INPUT|TEXTAREA)$/.test(ae.tagName)) {
+              kbBar.classList.remove('visible');
+              kbBar.setAttribute('aria-hidden', 'true');
+              document.body.classList.remove('kb-open');
+            }
           }, 120);
         });
       }

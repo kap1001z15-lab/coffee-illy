@@ -4,6 +4,98 @@
   const API_URL = CFG.API_URL || '';
   const OUTBOX_KEY = 'coffee_illy_v93_outbox';
   const SESSION_KEY = 'coffee_illy_v93_session';
+  const STORE_KEY = CFG.STORE_KEY || 'coffee_illy_v90_live_state';
+  const MAX_OFFLINE_WORK_MS = 6 * 60 * 60 * 1000;
+  const MAX_MEDIA_BLOB_CACHE = 40;
+  const _mediaBlobCache = new Map();
+  let _memCryptoKey = null;
+
+  function hashSealDigest(str) {
+    let h1 = 0x811c9dc5;
+    let h2 = 0x9e3779b9;
+    const s = String(str || '');
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      h1 ^= c;
+      h1 = Math.imul(h1, 0x01000193) >>> 0;
+      h2 = Math.imul(h2 ^ (c + i), 0x85ebca6b) >>> 0;
+    }
+    return h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0');
+  }
+
+  function sealCanonicalInput(sess) {
+    return [
+      sess.staffName || '',
+      sess.staffToken || '',
+      sess.staffExpiresAt || '',
+      sess.offlineAssertion || '',
+      sess.clientId || getClientId(),
+      STORE_KEY,
+      'coffee_illy_offline_v99_14'
+    ].join('|');
+  }
+
+  function computeLocalSessionSeal(sess) {
+    if (!sess || typeof sess !== 'object') return '';
+    return hashSealDigest(sealCanonicalInput(sess));
+  }
+
+  async function getDeviceHmacKey() {
+    if (typeof crypto === 'undefined' || !crypto.subtle || typeof indexedDB === 'undefined') return null;
+    if (_memCryptoKey) return _memCryptoKey;
+    return new Promise((resolve) => {
+      try {
+        const req = indexedDB.open('coffee_illy_crypto_v1', 1);
+        req.onupgradeneeded = () => {
+          try { if (!req.result.objectStoreNames.contains('keys')) req.result.createObjectStore('keys'); } catch (_) {}
+        };
+        req.onerror = () => resolve(null);
+        req.onsuccess = async () => {
+          const db = req.result;
+          try {
+            const tx = db.transaction('keys', 'readonly');
+            const gReq = tx.objectStore('keys').get('offline_hmac_v1');
+            gReq.onsuccess = async () => {
+              if (gReq.result) { _memCryptoKey = gReq.result; resolve(gReq.result); return; }
+              try {
+                const generated = await crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256' }, false, ['sign', 'verify']);
+                const wTx = db.transaction('keys', 'readwrite');
+                wTx.objectStore('keys').put(generated, 'offline_hmac_v1');
+                _memCryptoKey = generated;
+                resolve(generated);
+              } catch (_) { resolve(null); }
+            };
+            gReq.onerror = () => resolve(null);
+          } catch (_) { resolve(null); }
+        };
+      } catch (_) { resolve(null); }
+    });
+  }
+
+  async function computeWebCryptoSessionSeal(sess) {
+    try {
+      const key = await getDeviceHmacKey();
+      if (!key || typeof TextEncoder === 'undefined' || typeof btoa !== 'function') return '';
+      const bytes = new TextEncoder().encode(sealCanonicalInput(sess));
+      const sig = await crypto.subtle.sign('HMAC', key, bytes);
+      const arr = new Uint8Array(sig);
+      let bin = '';
+      for (let i = 0; i < arr.length; i++) bin += String.fromCharCode(arr[i]);
+      return btoa(bin);
+    } catch (_) {
+      return '';
+    }
+  }
+
+  async function verifyWebCryptoSessionSeal(sess) {
+    if (!sess || !sess.webCryptoSeal) return true;
+    try {
+      const expected = await computeWebCryptoSessionSeal(sess);
+      return !expected || expected === sess.webCryptoSeal;
+    } catch (_) {
+      return false;
+    }
+  }
 
 
   // v97.0.0: Антигоночный счётчик локальных мутаций и экспоненциальная задержка outbox
@@ -199,24 +291,29 @@
 
   const ADMIN_ONLY_ACTIONS = {
     admin: 1, dashboard: 1, report: 1,
+    change_admin_pin: 1, admin_cash: 1,
     save_staff: 1, delete_staff: 1, save_staff_pins: 1, save_payroll_rate: 1,
     save_checklist_blocks: 1, add_checklist_block: 1, delete_checklist_block: 1,
     save_task: 1, save_tasks_batch: 1, delete_task: 1, reorder_tasks: 1, reorder_task: 1,
-    extend_deadline: 1, clear_deadline_extension: 1, review_checklist_photo: 1,
-    save_daily_plans: 1, save_shift_roster: 1, save_ttk: 1, delete_ttk: 1,
-    save_all_settings: 1, save_setting: 1, save_shops: 1,
+    extend_deadline: 1, clear_deadline_extension: 1, save_block_windows: 1, simulate_overdue: 1,
+    review_checklist_photo: 1, save_daily_plans: 1, save_shift_roster: 1, save_ttk: 1, delete_ttk: 1,
+    save_all_settings: 1, save_setting: 1, save_shops: 1, save_shop: 1,
     save_inventory: 1, restock_inventory: 1, writeoff_inventory: 1, delete_inventory: 1,
-    submit_inventory_audit: 1, save_foodcost_meta: 1,
-    delete_cash: 1, add_expense: 1, delete_expense: 1,
-    update_incident: 1, delete_incident: 1, grant_photo_reader_access: 1,
+    submit_inventory_audit: 1, save_foodcost_meta: 1, audit_inventory_ids: 1,
+    delete_cash: 1, add_expense: 1, update_expense: 1, delete_expense: 1,
+    update_incident: 1, resolve_incident: 1, delete_incident: 1,
+    grant_photo_reader_access: 1, revoke_public_photo_links: 1,
     send_direct_tg: 1, send_telegram_alert: 1, test_telegram_alert: 1,
-    save_telegram_settings: 1, setup_autonomous_triggers: 1,
+    save_telegram_settings: 1, save_telegram_credentials: 1, setup_autonomous_triggers: 1,
     run_checklist_notifications_now: 1, send_daily_digest: 1,
     save_announcement: 1, add_announcement: 1, delete_announcement: 1,
-    archive_old_logs: 1, create_spreadsheet_backup: 1, issue_staff_reset_code: 1
+    save_good_deed: 1, delete_good_deed: 1, save_service_audit: 1, delete_service_audit: 1,
+    sync_all_to_sheet: 1, create_server_backup: 1,
+    archive_old_logs: 1, create_spreadsheet_backup: 1, export_backup_bundle: 1, issue_staff_reset_code: 1
   };
   const STAFF_ONLY_ACTIONS = {
     staff_bootstrap: 1, delta_sync: 1, submit_checklist: 1, save_checklist_draft: 1,
+    toggle_personal_task: 1, save_nomenclature_rule: 1, get_media: 1,
     save_staff_notif_prefs: 1, submit_cash: 1, batch_submit_cash: 1, upload_photo: 1,
     report_standalone_incident: 1, bind_telegram_user: 1, change_staff_pin: 1,
     staff_checkin: 1, staff_checkout: 1, ack_announcement: 1,
@@ -227,6 +324,12 @@
     if (payload && payload.sessionToken) return String(payload.sessionToken);
     if (payload && payload._role === 'admin') return sess.adminToken || '';
     if (payload && payload._role === 'staff') return sess.staffToken || '';
+    if (action === 'get_media') {
+      const onDash = (typeof window !== 'undefined' && window.location && /dashboard|owner/i.test(String(window.location.pathname || '')));
+      if (onDash) return sess.adminToken || '';
+      if (sess.staffToken) return sess.staffToken;
+      return sess.adminToken ? sess.adminToken : '';
+    }
     if (ADMIN_ONLY_ACTIONS[action]) return sess.adminToken || '';
     if (action === 'batch_submit_cash' || action === 'staff_bootstrap') {
       return sess.staffToken || sess.adminToken || '';
@@ -316,9 +419,10 @@
           continue;
         }
         if (!forceRetry && item.nextRetryAt && Number(item.nextRetryAt) > now) continue;
-        // P1-7: Никогда не отправляем операцию бариста А под токеном бариста Б на общем устройстве
-        if (item.ownerRole === 'staff' && item.ownerName && curSess.staffName && item.ownerName !== curSess.staffName) {
-          continue;
+        // P1-7 / BUG-010: Никогда не отправляем операцию бариста А под токеном/от имени бариста Б или по неподписанному staffName
+        if (item.ownerRole === 'staff') {
+          if (curSess.staffName && !curSess.staffToken) continue;
+          if (item.ownerName && curSess.staffName && item.ownerName !== curSess.staffName) continue;
         }
         if (item.action === 'upload_photo') photoBatch.push({ item, opId });
         else seqBatch.push({ item, opId });
@@ -330,8 +434,23 @@
           item.payload.items.forEach((stepIt) => {
             if (!stepIt || stepIt.photo_url) return;
             const uKey = blk + '|' + String(stepIt.id || '');
+            const mRef = String(stepIt.clientMediaRef || '');
             if (uploadedPhotoUrls[uKey]) stepIt.photo_url = uploadedPhotoUrls[uKey];
+            else if (mRef && uploadedPhotoUrls['ref|' + mRef]) stepIt.photo_url = uploadedPhotoUrls['ref|' + mRef];
           });
+        }
+        if (item.action === 'report_standalone_incident' && item.payload && item.payload.clientMediaRef) {
+          const incUrl = uploadedPhotoUrls['ref|' + String(item.payload.clientMediaRef)];
+          if (incUrl) {
+            item.payload.photo = incUrl;
+            item.payload.photoUrl = incUrl;
+          }
+        }
+        if (item.action === 'submit_cash' && item.payload && item.payload.clientMediaRef) {
+          const cashUrl = uploadedPhotoUrls['ref|' + String(item.payload.clientMediaRef)];
+          if (cashUrl) {
+            item.payload.zPhotoUrl = cashUrl;
+          }
         }
         try {
           const t0 = Date.now();
@@ -367,8 +486,12 @@
             return;
           }
           if (item.action === 'upload_photo' && res && res.ok && (res.url || res.viewUrl) && item.payload) {
+            const uUrl = res.url || res.viewUrl;
             const uKey = String(item.payload.block || '') + '|' + String(item.payload.taskId || '');
-            uploadedPhotoUrls[uKey] = res.url || res.viewUrl;
+            uploadedPhotoUrls[uKey] = uUrl;
+            if (item.payload.clientMediaRef) {
+              uploadedPhotoUrls['ref|' + String(item.payload.clientMediaRef)] = uUrl;
+            }
           }
           doneIds.add(opId);
           flushed++;
@@ -453,6 +576,7 @@
       block: opts.block || 'Смена',
       taskId: opts.taskId || '',
       kind: opts.kind || 'checklist',
+      clientMediaRef: opts.clientMediaRef ? String(opts.clientMediaRef) : '',
       operationId: 'ph_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)
     };
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
@@ -491,8 +615,32 @@
         if (role === 'admin' && srvRole !== 'admin' && srvRole !== 'manager') {
           return { ok: false, error: 'FORBIDDEN: Требуются права владельца или управляющего' };
         }
-        if (role === 'admin') setSession({ adminToken: res.sessionToken, adminRole: srvRole, adminName: res.staffName || '' });
-        else { setSession({ staffToken: res.sessionToken, staffName: res.staffName || (opts && opts.name) || '' }); setTimeout(() => { flushOutbox(true).catch(() => {}); }, 150); }
+        if (role === 'admin') {
+          setSession({
+            adminToken: res.sessionToken,
+            adminRole: srvRole,
+            adminName: res.staffName || '',
+            adminExpiresAt: Number(res.expiresAt) || (Date.now() + 8 * 3600 * 1000)
+          });
+        } else {
+          const cid = getClientId();
+          const draftSess = {
+            staffToken: res.sessionToken,
+            staffName: res.staffName || (opts && opts.name) || '',
+            tgId: res.tgId || (opts && opts.tgId) || '',
+            staffIssuedAt: Number(res.serverIssuedAt) || Date.now(),
+            staffExpiresAt: Number(res.expiresAt) || (Date.now() + MAX_OFFLINE_WORK_MS),
+            offlineAssertion: String(res.offlineAssertion || ''),
+            lastOnlineVerifiedAt: Date.now(),
+            clientId: cid
+          };
+          draftSess.sessionSeal = computeLocalSessionSeal(draftSess);
+          setSession(draftSess);
+          computeWebCryptoSessionSeal(draftSess).then((wcSig) => {
+            if (wcSig) setSession({ webCryptoSeal: wcSig });
+          }).catch(() => {});
+          setTimeout(() => { flushOutbox(true).catch(() => {}); }, 150);
+        }
         if (_syncCallbacks && _syncCallbacks.pullNow) _syncCallbacks.pullNow(true);
       }
       return res || { ok: false, error: 'Пустой ответ сервера авторизации' };
@@ -502,13 +650,8 @@
   }
 
   async function changeAdminPin(oldPin, newPin) {
-    // Support both (oldPin, newPin) via change_admin_pin and legacy 1-arg (newPin) fallback
     if (newPin === undefined) {
-      const clean = String(oldPin || '').trim();
-      if (!/^\d{6,12}$/.test(clean) || /^(\d)\1{5,}$/.test(clean)) {
-        return { ok: false, error: 'PIN владельца должен содержать от 6 до 12 цифр и не состоять из одинаковых цифр' };
-      }
-      return gasPost('save_setting', { id: 'ADMIN_PIN', value: clean });
+      return { ok: false, error: 'PIN_REQUIRED: Для смены PIN владельца укажите текущий и новый PIN' };
     }
     const cleanOld = String(oldPin || '').trim();
     const cleanNew = String(newPin || '').trim();
@@ -516,7 +659,7 @@
     if (!/^\d{6,12}$/.test(cleanNew) || /^(\d)\1{5,}$/.test(cleanNew)) {
       return { ok: false, error: 'Новый PIN владельца должен содержать от 6 до 12 цифр и не состоять из одинаковых цифр' };
     }
-    const res = await gasPost('change_admin_pin', { oldPin: cleanOld, newPin: cleanNew });
+    const res = await gasPost('change_admin_pin', { _role: 'admin', oldPin: cleanOld, newPin: cleanNew });
     if (res && res.ok && res.sessionToken) {
       setSession({ adminToken: res.sessionToken, adminRole: 'admin', adminName: res.staffName || 'Администратор' });
     }
@@ -552,8 +695,8 @@
         await gasPost('auth_logout', { role: role || 'staff', sessionToken: tok });
       }
     } catch (_) {}
-    if (role === 'admin') setSession({ adminToken: '' });
-    else setSession({ staffToken: '', staffName: '' });
+    if (role === 'admin') setSession({ adminToken: '', adminRole: '', adminName: '', adminExpiresAt: 0 });
+    else setSession({ staffToken: '', staffName: '', tgId: '', staffExpiresAt: 0, staffIssuedAt: 0, offlineAssertion: '', lastOnlineVerifiedAt: 0, sessionSeal: '', checkedInAt: '', checkedInDate: '' });
     return { ok: true };
   }
 
@@ -698,8 +841,19 @@
           writeoff: Number(c.writeoff || 0),
           topItems: c.topItems || '',
           coffeeQty: Number(c.coffeeQty || 0),
+          nonCoffeeQty: Number(c.nonCoffeeQty || 0),
+          reviewQty: Number(c.reviewQty || 0),
+          writeoffShots: Number(c.writeoffShots || 0),
+          unaccountedShots: Number(c.unaccountedShots || 0),
           counterStart: c.counterStart != null ? c.counterStart : null,
           counterEnd: c.counterEnd != null ? c.counterEnd : null,
+          cashOpening: c.cashOpening != null ? Number(c.cashOpening) : 0,
+          cashEncashment: c.cashEncashment != null ? Number(c.cashEncashment) : 0,
+          cashFact: (c.cashFact !== undefined && c.cashFact !== null) ? Number(c.cashFact) : null,
+          cashDiff: (c.cashDiff !== undefined && c.cashDiff !== null) ? Number(c.cashDiff) : null,
+          zPhotoUrl: c.zPhotoUrl || '',
+          secondBarista: c.secondBarista || '',
+          shifts: Array.isArray(c.shifts) ? c.shifts : [],
           csvHashes: Array.isArray(c.csvHashes) ? c.csvHashes : [],
           products: Array.isArray(c.products) ? c.products : [],
           avgCheck: Number(c.avgCheck || c.avg || (Number(c.checks) > 0 ? Math.round(rev / Number(c.checks)) : 0))
@@ -733,6 +887,8 @@
           status: x.status || 'Новая проблема',
           who: x.who || '',
           owner: x.owner || x.responsible || 'Администратор',
+          incType: x.incType || 'Поломка оборудования',
+          history: Array.isArray(x.history) ? x.history : [],
           photoUrl: x.photoUrl || x.photo || ''
         };
       });
@@ -847,7 +1003,9 @@
     if (data.foodCostMeta && typeof data.foodCostMeta === 'object') {
       state.foodCostMeta = {
         itemPrices: Object.assign({}, data.foodCostMeta.itemPrices || {}),
-        ttkRecipes: Object.assign({}, data.foodCostMeta.ttkRecipes || {})
+        ttkRecipes: Object.assign({}, data.foodCostMeta.ttkRecipes || {}),
+        ttkPosAliases: Object.assign({}, data.foodCostMeta.ttkPosAliases || {}),
+        ttkReturnIngredients: Object.assign({}, data.foodCostMeta.ttkReturnIngredients || {})
       };
       changed = true;
     }
@@ -916,6 +1074,10 @@
         price: Number(k.price || 0),
         avgPrice: Number(k.avgPrice != null ? k.avgPrice : (k.price || 0)),
         cost: Number(k.cost || 0),
+        costBeans: Number(k.costBeans || 0),
+        costMilk: Number(k.costMilk || 0),
+        costSyrup: Number(k.costSyrup || 0),
+        costCup: Number(k.costCup || 0),
         recipe: k.recipe || '',
         serve: k.serve || k.serving || ''
       }));
@@ -978,16 +1140,25 @@
       changed = true;
     }
     if (Array.isArray(data.salesLog)) {
-      state.salesLog = data.salesLog.map((x) => ({
-        date: String(x.date || '').slice(0, 10),
-        shift: x.shift || '',
-        barista: x.barista || 'Бариста',
-        name: x.name || '',
-        kind: (String(x.kind||'').toLowerCase()==='coffee'?'Кофе':(String(x.kind||'').toLowerCase()==='non_coffee'?'Не-кофе':(x.kind||'Прочее'))),
-        price: Number(x.price || 0),
-        qty: Number(x.qty || 0),
-        sum: Number(x.sum || ((Number(x.price || 0)) * (Number(x.qty || 0))))
-      })).filter((x) => x.date && x.name && x.qty > 0);
+      state.salesLog = data.salesLog.map((x) => {
+        const kRaw = String(x.kind || '').trim();
+        const kLow = kRaw.toLowerCase();
+        const kindLabel = kLow === 'coffee'
+          ? 'Кофе'
+          : (kLow === 'non_coffee'
+            ? 'Не-кофе'
+            : (kLow === 'review' ? 'На проверку' : (kLow === 'на проверке' || kLow === 'на проверку' ? 'На проверку' : (kRaw || 'Прочее'))));
+        return {
+          date: String(x.date || '').slice(0, 10),
+          shift: x.shift || '',
+          barista: x.barista || 'Бариста',
+          name: x.name || '',
+          kind: kindLabel,
+          price: Number(x.price || 0),
+          qty: Number(x.qty || 0),
+          sum: Number(x.sum !== undefined && x.sum !== '' ? x.sum : ((Number(x.price || 0)) * (Number(x.qty || 0))))
+        };
+      }).filter((x) => x.date && x.name && x.qty !== 0);
       changed = true;
     }
     if (Array.isArray(data.inventory)) {
@@ -1028,7 +1199,8 @@
         expiresAtMs: Number(x.expiresAtMs || 0),
         date: String(x.date || (x.openedAtMs ? formatLocalISO(new Date(Number(x.openedAtMs))) : '')).slice(0, 10),
         expiresDate: String(x.expiresDate || (x.expiresAtMs ? formatLocalISO(new Date(Number(x.expiresAtMs))) : '')).slice(0, 10),
-        status: x.status || 'active',
+        disposed: !!(x.disposed || x.status === 'disposed'),
+        status: x.status || (x.disposed ? 'disposed' : 'active'),
         who: x.who || x.openedBy || ''
       }));
       changed = true;
@@ -1084,6 +1256,7 @@
         checks: Number(last.checks || 0),
         writeoff: Number(last.writeoff || 0),
         zPhotoUrl: last.zPhotoUrl || '',
+        clientMediaRef: last.clientMediaRef || '',
         cashOpening: last.cashOpening !== undefined ? Number(last.cashOpening) : '',
         cashEncashment: last.cashEncashment !== undefined ? Number(last.cashEncashment) : '',
         cashFact: (last.cashFact !== undefined && last.cashFact !== '' && last.cashFact !== null) ? Number(last.cashFact) : null,
@@ -1102,6 +1275,7 @@
         who: inc.who || actor,
         userName: inc.who || actor,
         date: inc.date || localISO(),
+        clientMediaRef: inc.clientMediaRef || '',
         photoUrl: inc.photoUrl || '',
         photo_url: inc.photoUrl || '',
         photo: inc.photoUrl || ''
@@ -1192,6 +1366,7 @@
 
   let _lastActive = Date.now();
   let _pollTimer = null;
+  let _activePullPromise = null;
 
   function startCloudLoop(opts) {
     const mode = (opts && opts.mode) || 'terminal';
@@ -1273,6 +1448,11 @@
         return null;
       }
       if (_pullInFlight) {
+        if (forceFull && _activePullPromise) {
+          _pullPendingForce = true;
+          try { await _activePullPromise; } catch (_) {}
+          if (!_pullInFlight) return pullNow(true);
+        }
         if (forceFull) _pullPendingForce = true;
         return { skipped: true, inFlight: true };
       }
@@ -1282,6 +1462,7 @@
       }
 
       _pullInFlight = true;
+      const runPull = (async () => {
       try {
         const fl = await flushOutbox(!!forceFull);
         if (fl && fl.flushed > 0) _lastServerRev = '';
@@ -1308,14 +1489,26 @@
         const sess = getSession();
         if (mode === 'owner' && sess.adminToken) {
           data = await gasPost('admin', { sessionToken: sess.adminToken });
-          if (data && data.ok === false && /PIN_REQUIRED|PIN_INVALID|FORBIDDEN|SETUP_REQUIRED/i.test(String(data.error || ''))) {
+          if (data && data.ok === false && /PIN_REQUIRED|PIN_INVALID|FORBIDDEN|SETUP_REQUIRED|AUTH_REQUIRED|EXPIRED|INVALID_SESSION/i.test(String(data.error || ''))) {
             setSession({ adminToken: '' });
             if (onAuthRequired) onAuthRequired(String(data.error || 'PIN_REQUIRED'));
-            data = await gasGet({ action: 'get_checklists', nocache: '1' });
+            if (getState) {
+              const stAuth = getState();
+              stAuth.liveConnected = true;
+              stAuth.syncError = '';
+              stAuth.pendingSyncCount = readOutbox().length;
+            }
+            return { changed: false, authRequired: true, rev: srvRev };
           }
         } else if (mode === 'owner' && !sess.adminToken) {
           if (onAuthRequired) onAuthRequired('PIN_REQUIRED');
-          data = await gasGet({ action: 'get_checklists', nocache: '1' });
+          if (getState) {
+            const stAuth = getState();
+            stAuth.liveConnected = true;
+            stAuth.syncError = '';
+            stAuth.pendingSyncCount = readOutbox().length;
+          }
+          return { changed: false, authRequired: true, rev: srvRev };
         } else if (mode === 'terminal') {
           let activeStaffTok = sess.staffToken || '';
           if (!activeStaffTok) {
@@ -1393,16 +1586,20 @@
         }
       } finally {
         _pullInFlight = false;
+        _activePullPromise = null;
         if (_pullPendingForce) {
           _pullPendingForce = false;
           setTimeout(() => { pullNow(true); }, 150);
         }
       }
       return null;
+      })();
+      _activePullPromise = runPull;
+      return runPull;
     }
 
     function nextDelay() {
-      if (typeof document !== 'undefined' && document.hidden) return 25000;
+      if (typeof document !== 'undefined' && document.hidden) return Number(CFG.SYNC_HIDDEN_MS) || 45000;
       const idle = Date.now() - _lastActive;
       const a = Number(CFG.SYNC_ACTIVE_MS) || 2000;
       const w = Number(CFG.SYNC_WARM_MS) || 4500;
@@ -1515,78 +1712,125 @@
     return String(val || '').replace(/^TG-/i, '').replace(/[^0-9-]/g, '').trim();
   }
 
+  function clearStaffSessionAuth() {
+    setSession({
+      staffToken: '', staffName: '', tgId: '', staffExpiresAt: 0,
+      staffIssuedAt: 0, offlineAssertion: '', lastOnlineVerifiedAt: 0,
+      sessionSeal: '', checkedInAt: '', checkedInDate: ''
+    });
+  }
+
+  function hasValidBoundedOfflineSession(sess) {
+    if (!sess || !sess.staffName || !sess.staffToken) return { ok: false, reason: 'NO_TOKEN' };
+    const tok = String(sess.staffToken).trim();
+    if (!tok.startsWith('st_') || tok.startsWith('st_local_')) return { ok: false, reason: 'INVALID_TOKEN_PREFIX' };
+    if (!sess.sessionSeal) return { ok: false, reason: 'SESSION_SEAL_MISSING' };
+    const now = Date.now();
+    if (!sess.staffExpiresAt || Number(sess.staffExpiresAt) <= now) return { ok: false, expired: true, reason: 'SESSION_EXPIRED' };
+    if (sess.lastOnlineVerifiedAt && (now - Number(sess.lastOnlineVerifiedAt)) > MAX_OFFLINE_WORK_MS) {
+      return { ok: false, expired: true, reason: 'OFFLINE_WINDOW_EXPIRED' };
+    }
+    if (sess.sessionSeal !== computeLocalSessionSeal(sess)) {
+      return { ok: false, reason: 'SESSION_TAMPERED' };
+    }
+    if (!sess.offlineAssertion) return { ok: false, reason: 'SESSION_SEAL_MISSING' };
+    return { ok: true };
+  }
+
   async function autoLoginEmployee(state) {
     const tg = getTelegramUser();
     const sess = getSession();
-    // 1. Telegram Mini App auto-login by Telegram User ID
-    if (tg && (tg.id || tg.rawId)) {
+    // BUG-010: Новый авто-вход через Telegram разрешён ТОЛЬКО при наличии криптографически подписанного tg.initData!
+    if (tg && (tg.id || tg.rawId) && tg.initData) {
       try {
         const res = await gasPost('auth_login', {
           role: 'staff',
           autoLogin: true,
           tgId: tg.id,
           rawTgId: tg.rawId,
-          initData: tg.initData || '',
-          tgInitData: tg.initData || '',
+          initData: tg.initData,
+          tgInitData: tg.initData,
           clientId: getClientId()
         });
         if (res && res.ok && res.sessionToken) {
-          setSession({ staffToken: res.sessionToken, staffName: res.staffName, tgId: res.tgId || tg.id, checkedInAt: res.checkedInAt || localHHMM(), checkedInDate: localISO() });
+          const nextSess = {
+            staffToken: res.sessionToken,
+            staffName: res.staffName,
+            tgId: res.tgId || tg.id,
+            staffIssuedAt: Number(res.serverIssuedAt) || Date.now(),
+            staffExpiresAt: Number(res.expiresAt) || (Date.now() + MAX_OFFLINE_WORK_MS),
+            offlineAssertion: String(res.offlineAssertion || ''),
+            lastOnlineVerifiedAt: Date.now(),
+            clientId: getClientId(),
+            checkedInAt: res.checkedInAt || localHHMM(),
+            checkedInDate: localISO()
+          };
+          nextSess.sessionSeal = computeLocalSessionSeal(nextSess);
+          setSession(nextSess);
+          computeWebCryptoSessionSeal(nextSess).then((wcSig) => {
+            if (wcSig) setSession({ webCryptoSeal: wcSig });
+          }).catch(() => {});
           if (_syncCallbacks && _syncCallbacks.pullNow) _syncCallbacks.pullNow(true);
           return res;
         }
       } catch (_) {}
-      // Offline / fallback match against synced staff list
-      if (state && Array.isArray(state.staff)) {
-        const num = normTgNum(tg.rawId || tg.id);
-        const found = state.staff.find((s) => s && s.active !== false && normTgNum(s.tgId) === num);
-        if (found) {
-          const hm = localHHMM();
-          setSession({ staffName: found.name, tgId: found.tgId || tg.id, checkedInAt: hm, checkedInDate: localISO() });
+    }
+
+    // Ограниченная офлайн-работа ТОЛЬКО для ранее авторизованного сотрудника с действующей неподделанной сессией
+    const offlineCheck = hasValidBoundedOfflineSession(sess);
+    if (!offlineCheck.ok) {
+      if (sess && (sess.staffToken || sess.staffName)) clearStaffSessionAuth();
+      return { ok: false, expired: !!offlineCheck.expired, error: offlineCheck.reason };
+    }
+    if (!(await verifyWebCryptoSessionSeal(sess))) {
+      clearStaffSessionAuth();
+      return { ok: false, error: 'SESSION_TAMPERED' };
+    }
+
+    const hm = (sess.checkedInDate === localISO() && sess.checkedInAt) ? sess.checkedInAt : localHHMM();
+    const isOnline = (typeof navigator === 'undefined' || navigator.onLine !== false) && !!API_URL;
+    if (isOnline) {
+      try {
+        const ci = await gasPost('staff_checkin', { staffName: sess.staffName, tgId: sess.tgId || '', source: 'Авто-вход (устройство)' });
+        if (ci && ci.ok) {
+          const patch = {
+            lastOnlineVerifiedAt: Date.now(),
+            checkedInAt: ci.checkedInAt || hm,
+            checkedInDate: localISO()
+          };
+          const updated = Object.assign({}, sess, patch);
+          updated.sessionSeal = computeLocalSessionSeal(updated);
+          setSession(updated);
+          computeWebCryptoSessionSeal(updated).then((wcSig) => {
+            if (wcSig) setSession({ webCryptoSeal: wcSig });
+          }).catch(() => {});
           return {
             ok: true,
-            offline: true,
             autoLoggedIn: true,
-            staffName: found.name,
-            tgId: found.tgId || tg.id,
+            staffName: sess.staffName,
+            tgId: sess.tgId || '',
             onShift: true,
-            checkedInAt: hm,
-            welcomeMessage: 'Добро пожаловать на смену, ' + found.name + '! Вы отмечены на работе с ' + hm + '.'
+            checkedInAt: patch.checkedInAt,
+            welcomeMessage: 'С возвращением на смену, ' + sess.staffName + '! Вы отмечены на работе с ' + patch.checkedInAt + '.'
           };
         }
-      }
+        if (ci && ci.ok === false && /AUTH|PIN_REQUIRED|FORBIDDEN|EXPIRED/i.test(String(ci.error || ''))) {
+          clearStaffSessionAuth();
+          return { ok: false, expired: true, error: String(ci.error) };
+        }
+      } catch (_) {}
     }
-    // 2. Remembered staff session on this device
-    if (sess && sess.staffName) {
-      const hm = (sess.checkedInDate === localISO() && sess.checkedInAt) ? sess.checkedInAt : localHHMM();
-      if (sess.staffToken) {
-        try {
-          const ci = await gasPost('staff_checkin', { staffName: sess.staffName, tgId: sess.tgId || '', source: 'Авто-вход (устройство)' });
-          if (ci && ci.ok && ci.checkedInAt) {
-            setSession({ checkedInAt: ci.checkedInAt, checkedInDate: localISO() });
-            return {
-              ok: true,
-              autoLoggedIn: true,
-              staffName: sess.staffName,
-              tgId: sess.tgId || '',
-              onShift: true,
-              checkedInAt: ci.checkedInAt,
-              welcomeMessage: 'С возвращением на смену, ' + sess.staffName + '! Вы отмечены на работе с ' + ci.checkedInAt + '.'
-            };
-          }
-        } catch (_) {}
-      }
-      return {
-        ok: true,
-        autoLoggedIn: true,
-        staffName: sess.staffName,
-        tgId: sess.tgId || '',
-        onShift: true,
-        checkedInAt: hm,
-        welcomeMessage: 'С возвращением на смену, ' + sess.staffName + '! Вы отмечены на работе с ' + hm + '.'
-      };
-    }
-    return { ok: false };
+
+    return {
+      ok: true,
+      offline: true,
+      autoLoggedIn: true,
+      staffName: sess.staffName,
+      tgId: sess.tgId || '',
+      onShift: true,
+      checkedInAt: hm,
+      welcomeMessage: 'С возвращением на смену (офлайн), ' + sess.staffName + '! Вы отмечены на работе с ' + hm + '.'
+    };
   }
 
   async function checkOutStaff(staffName) {
@@ -1637,8 +1881,68 @@
   async function testTelegramAlert(opts) {
     return gasPost('test_telegram_alert', opts || {});
   }
-  async function sendTelegramAlert(payload) {
-    return gasPost('send_telegram_alert', payload || {});
+  async function sendTelegramAlert(payload, targetOpt) {
+    const body = (typeof payload === 'string')
+      ? { text: payload, target: targetOpt || '' }
+      : Object.assign({}, payload || {});
+    return gasPost('send_telegram_alert', body);
+  }
+  function releaseMediaCaches() {
+    _mediaBlobCache.forEach((entry) => {
+      try {
+        if (entry && entry.blobUrl && String(entry.blobUrl).indexOf('blob:') === 0 && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+          URL.revokeObjectURL(entry.blobUrl);
+        }
+      } catch (_) {}
+    });
+    _mediaBlobCache.clear();
+  }
+  async function getMedia(fileIdOrUrl) {
+    const key = String(fileIdOrUrl || '').trim();
+    if (!key) return { ok: false, error: 'EMPTY_MEDIA_REF' };
+    if (_mediaBlobCache.has(key)) {
+      const hit = _mediaBlobCache.get(key);
+      _mediaBlobCache.delete(key);
+      _mediaBlobCache.set(key, hit);
+      return hit;
+    }
+    const res = await gasPost('get_media', { fileId: key, url: key });
+    if (!res || !res.ok || !res.base64) return res || { ok: false, error: 'MEDIA_FETCH_FAILED' };
+    const mime = String(res.mimeType || 'image/jpeg');
+    let objUrl = '';
+    try {
+      if (typeof atob === 'function' && typeof Blob !== 'undefined' && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+        const bin = atob(String(res.base64));
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        objUrl = URL.createObjectURL(new Blob([bytes], { type: mime }));
+      }
+    } catch (_) {}
+    if (!objUrl) objUrl = 'data:' + mime + ';base64,' + res.base64;
+    const out = { ok: true, fileId: res.fileId || '', mimeType: mime, fileName: res.fileName || '', url: objUrl, blobUrl: objUrl };
+    if (_mediaBlobCache.size >= MAX_MEDIA_BLOB_CACHE) {
+      const oldestKey = _mediaBlobCache.keys().next().value;
+      if (oldestKey !== undefined) {
+        const oldestVal = _mediaBlobCache.get(oldestKey);
+        _mediaBlobCache.delete(oldestKey);
+        try {
+          if (oldestVal && oldestVal.blobUrl && String(oldestVal.blobUrl).indexOf('blob:') === 0 && typeof URL !== 'undefined' && typeof URL.revokeObjectURL === 'function') {
+            URL.revokeObjectURL(oldestVal.blobUrl);
+          }
+        } catch (_) {}
+      }
+    }
+    _mediaBlobCache.set(key, out);
+    return out;
+  }
+  async function auditInventoryIds() {
+    return gasPost('audit_inventory_ids', {});
+  }
+  async function exportBackupBundle(includeRaw) {
+    return gasPost('export_backup_bundle', { includeRaw: !!includeRaw });
+  }
+  async function revokePublicPhotoLinks() {
+    return gasPost('revoke_public_photo_links', {});
   }
   async function saveStaff(payload) {
     const p = Object.assign({}, payload || {});
@@ -1870,7 +2174,16 @@
       if (!failed.length) return { retried: 0 };
       const q = readOutbox();
       failed.forEach((it) => {
-        q.push({ action: it.action, status: 'pending', payload: it.payload, ts: Date.now(), attempts: 0, nextRetryAt: 0 });
+        q.push({
+          action: it.action,
+          status: 'pending',
+          payload: it.payload,
+          ownerRole: it.ownerRole || (ADMIN_ONLY_ACTIONS[it.action] ? 'admin' : 'staff'),
+          ownerName: it.ownerName || '',
+          ts: Date.now(),
+          attempts: 0,
+          nextRetryAt: 0
+        });
       });
       writeFailedOutbox([]);
       writeOutbox(q);
@@ -1917,9 +2230,16 @@
     },
     getLastRttMs: function () { return _lastRttMs; },
     getLastRev: function () { return _lastServerRev; },
+    STORE_KEY: STORE_KEY,
+    scrubSensitiveState: scrubSensitiveState,
     getSession: getSession,
     getDeepLinkBlock: getDeepLinkBlock,
     autoLoginEmployee: autoLoginEmployee,
+    getMedia: getMedia,
+    releaseMediaCaches: releaseMediaCaches,
+    auditInventoryIds: auditInventoryIds,
+    exportBackupBundle: exportBackupBundle,
+    revokePublicPhotoLinks: revokePublicPhotoLinks,
     checkOutStaff: checkOutStaff,
     saveTelegramSettings: saveTelegramSettings,
     saveStaffNotifPrefs: saveStaffNotifPrefs,
@@ -1962,7 +2282,15 @@
         if (_tm) clearTimeout(_tm);
         _tm = setTimeout(() => {
           _tm = null;
-          enqueueOp('save_checklist_draft', { userName: userName, block: block, done: Number(done || 0), total: Number(total || 0), updatedAt: new Date().toISOString() });
+          const tsNow = Date.now();
+          enqueueOp('save_checklist_draft', {
+            userName: userName,
+            block: block,
+            done: Number(done || 0),
+            total: Number(total || 0),
+            activeState: { userName: userName, block: block, done: Number(done || 0), total: Number(total || 0), updatedAt: tsNow },
+            updatedAt: tsNow
+          });
         }, 1200);
       };
     })()

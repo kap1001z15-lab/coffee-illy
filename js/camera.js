@@ -208,23 +208,40 @@
   function capturePhotoFromVideo(videoEl) {
     var vw = videoEl.videoWidth || 1280;
     var vh = videoEl.videoHeight || 720;
-    var scale = Math.min(1, MAX_PHOTO_DIM / Math.max(vw, vh));
-    var w = Math.max(1, Math.round(vw * scale));
-    var h = Math.max(1, Math.round(vh * scale));
+    // Выравниваем кадрирование под реально видимую область видоискателя (object-fit: cover)
+    var sx = 0, sy = 0, sw = vw, sh = vh;
+    var cwVis = Number(videoEl.clientWidth || 0);
+    var chVis = Number(videoEl.clientHeight || 0);
+    if (cwVis > 0 && chVis > 0 && vw > 0 && vh > 0) {
+      var targetRatio = cwVis / chVis;
+      var srcRatio = vw / vh;
+      if (Math.abs(srcRatio - targetRatio) > 0.02) {
+        if (srcRatio > targetRatio) {
+          sw = vw * (targetRatio / srcRatio);
+          sx = (vw - sw) / 2;
+        } else {
+          sh = vh * (srcRatio / targetRatio);
+          sy = (vh - sh) / 2;
+        }
+      }
+    }
+    var dz = Number(state.digitalZoom || 1);
+    if (dz > 1.01) {
+      var nsw = sw / dz;
+      var nsh = sh / dz;
+      sx += (sw - nsw) / 2;
+      sy += (sh - nsh) / 2;
+      sw = nsw;
+      sh = nsh;
+    }
+    var scale = Math.min(1, MAX_PHOTO_DIM / Math.max(sw, sh));
+    var w = Math.max(1, Math.round(sw * scale));
+    var h = Math.max(1, Math.round(sh * scale));
     var canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
     var ctx = canvas.getContext('2d');
-    var dz = Number(state.digitalZoom || 1);
-    if (dz > 1.01) {
-      var sw = vw / dz;
-      var sh = vh / dz;
-      var sx = (vw - sw) / 2;
-      var sy = (vh - sh) / 2;
-      ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, w, h);
-    } else {
-      ctx.drawImage(videoEl, 0, 0, w, h);
-    }
+    ctx.drawImage(videoEl, sx, sy, sw, sh, 0, 0, w, h);
     var dataUrl = canvas.toDataURL('image/jpeg', JPEG_QUALITY);
     return {
       kind: 'photo',
@@ -248,6 +265,7 @@
     state.multiMode = opts.multi !== false;
     state.allowVideo = opts.allowVideo !== false;
     state.capturedItems = [];
+    state.aborted = false;
     state.zoomLevel = 1;
     state.digitalZoom = 1;
     state.onDone = typeof opts.onCapture === 'function' ? opts.onCapture : null;
@@ -258,6 +276,12 @@
       function finish(items, cancelled) {
         if (resolved) return;
         resolved = true;
+        if (cancelled) state.aborted = true;
+        if (state.mediaRecorder && state.recording) {
+          state.recording = false;
+          try { clearInterval(state.recTimer); } catch (_) {}
+          try { state.mediaRecorder.stop(); } catch (_) {}
+        }
         cleanupUi();
         if (cancelled) {
           resolve(null);
@@ -281,10 +305,15 @@
       }
 
       function onKeyDown(ev) {
-        if (ev && ev.key === 'Escape') finish([], true);
+        if (ev && ev.key === 'Escape') {
+          ev.preventDefault();
+          ev.stopPropagation();
+          if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
+          finish([], true);
+        }
       }
       function onTgBack() { finish([], true); }
-      document.addEventListener('keydown', onKeyDown);
+      document.addEventListener('keydown', onKeyDown, true);
       try {
         var tgB = global && global.Telegram && global.Telegram.WebApp && global.Telegram.WebApp.BackButton;
         if (tgB && typeof tgB.onClick === 'function') { tgB.onClick(onTgBack); tgB.show(); }
@@ -292,7 +321,7 @@
 
       function cleanupUi() {
         document.removeEventListener('visibilitychange', onVisibility);
-        document.removeEventListener('keydown', onKeyDown);
+        document.removeEventListener('keydown', onKeyDown, true);
         try {
           var tgB2 = global && global.Telegram && global.Telegram.WebApp && global.Telegram.WebApp.BackButton;
           if (tgB2 && typeof tgB2.offClick === 'function') tgB2.offClick(onTgBack);
@@ -340,12 +369,13 @@
           '<div class="lg-cam-focus" data-cam="focus"></div>' +
           '<div class="lg-cam-top">' +
             '<button type="button" class="lg-cam-icon" data-cam="close" aria-label="Закрыть камеру">' + ICO_CLOSE + '</button>' +
-            '<div class="lg-cam-title" title="' + String(opts.title || 'Камера').replace(/"/g, '&quot;') + '">' + (opts.title || 'Камера') + '</div>' +
+            '<div class="lg-cam-title"></div>' +
             '<button type="button" class="lg-cam-icon is-active" data-cam="gridbtn" aria-label="Сетка кадра">' + ICO_GRID + '</button>' +
           '</div>' +
           '<div data-cam="recbadge" class="lg-cam-rec" style="display:none;">00:00</div>' +
+          '<div data-cam="mutedhint" class="lg-cam-muted-hint" style="display:none;">🔇 Видео без звука · до 15 сек</div>' +
           '<div data-cam="lenses" class="lg-cam-lenses" style="display:none;"></div>' +
-          '<select data-cam="devices" class="lg-cam-select" style="display:none;"></select>' +
+          '<select data-cam="devices" data-native-select="1" class="lg-cam-select" aria-label="Выбор камеры" style="display:none;"></select>' +
           '<div data-cam="err" class="lg-cam-err" style="display:none;"></div>' +
         '</div>' +
         '<div class="lg-cam-bottom">' +
@@ -359,12 +389,17 @@
           '<div class="lg-cam-dock">' +
             '<button type="button" class="lg-cam-icon lg-cam-flip-lg" data-cam="flip" aria-label="Сменить камеру">' + ICO_FLIP + '</button>' +
             '<button type="button" class="lg-cam-shutter" data-cam="shutter" aria-label="Сделать фото"><span></span></button>' +
-            '<button type="button" class="lg-cam-done" data-cam="done" disabled>' + ICO_CHECK + '<span>0</span></button>' +
+            '<button type="button" class="lg-cam-done" data-cam="done" disabled' + (state.multiMode ? '' : ' aria-hidden="true" style="visibility:hidden;pointer-events:none;"') + '>' + ICO_CHECK + '<span>0</span></button>' +
           '</div>' +
         '</div>';
 
       state.overlay = ov;
       document.body.appendChild(ov);
+      var titleEl = ov.querySelector('.lg-cam-title');
+      if (titleEl) {
+        titleEl.textContent = String(opts.title || 'Камера');
+        titleEl.title = String(opts.title || 'Камера');
+      }
 
       var stageEl = ov.querySelector('.lg-cam-stage');
       var videoEl = ov.querySelector('video');
@@ -373,6 +408,7 @@
       var doneBtn = ov.querySelector('[data-cam="done"]');
       var shutterBtn = ov.querySelector('[data-cam="shutter"]');
       var recBadge = ov.querySelector('[data-cam="recbadge"]');
+      var mutedHint = ov.querySelector('[data-cam="mutedhint"]');
       var lensesEl = ov.querySelector('[data-cam="lenses"]');
       var devSel = ov.querySelector('[data-cam="devices"]');
       var flashEl = ov.querySelector('[data-cam="flash"]');
@@ -389,10 +425,24 @@
 
       if (stageEl && focusEl && typeof stageEl.addEventListener === 'function') {
         stageEl.addEventListener('click', function (ev) {
-          if (ev.target && ev.target.closest && ev.target.closest('button,.lg-cam-lenses,.lg-cam-top')) return;
+          if (ev.target && ev.target.closest && ev.target.closest('button,.lg-cam-lenses,.lg-cam-top,.lg-cam-select')) return;
+          var t0 = state.stream && state.stream.getVideoTracks && state.stream.getVideoTracks()[0];
+          var caps = (t0 && typeof t0.getCapabilities === 'function') ? t0.getCapabilities() : null;
+          var supportsFocus = !!(caps && ((Array.isArray(caps.focusMode) && caps.focusMode.length) || caps.pointsOfInterest));
+          if (!supportsFocus) return;
           var rect = stageEl.getBoundingClientRect();
           var x = ev.clientX - rect.left;
           var y = ev.clientY - rect.top;
+          var nx = Math.max(0, Math.min(1, rect.width ? (x / rect.width) : 0.5));
+          var ny = Math.max(0, Math.min(1, rect.height ? (y / rect.height) : 0.5));
+          try {
+            var adv = {};
+            if (Array.isArray(caps.focusMode) && caps.focusMode.indexOf('single-shot') >= 0) adv.focusMode = 'single-shot';
+            if (caps.pointsOfInterest) adv.pointsOfInterest = [{ x: nx, y: ny }];
+            if (Object.keys(adv).length && typeof t0.applyConstraints === 'function') {
+              t0.applyConstraints({ advanced: [adv] }).catch(function () {});
+            }
+          } catch (_) {}
           focusEl.style.left = x + 'px';
           focusEl.style.top = y + 'px';
           focusEl.classList.remove('is-pop');
@@ -508,6 +558,7 @@
         shutterBtn.classList.toggle('is-video', camMode === 'video');
         shutterBtn.classList.toggle('is-recording', !!state.recording);
         shutterBtn.setAttribute('aria-label', camMode === 'video' ? (state.recording ? 'Остановить запись' : 'Начать запись видео') : 'Сделать фото');
+        if (mutedHint) mutedHint.style.display = (camMode === 'video' && !state.recording) ? 'inline-flex' : 'none';
       }
 
       async function toggleVideoRecording() {
@@ -524,7 +575,13 @@
           await bootCamera(false, false);
           var mime = pickSupportedVideoMime();
           state.recChunks = [];
-          state.mediaRecorder = mime ? new MediaRecorder(state.stream, { mimeType: mime }) : new MediaRecorder(state.stream);
+          try {
+            var recOpts = { videoBitsPerSecond: 1500000 };
+            if (mime) recOpts.mimeType = mime;
+            state.mediaRecorder = new MediaRecorder(state.stream, recOpts);
+          } catch (_) {
+            state.mediaRecorder = mime ? new MediaRecorder(state.stream, { mimeType: mime }) : new MediaRecorder(state.stream);
+          }
           state.mediaRecorder.ondataavailable = function (ev) {
             if (ev.data && ev.data.size > 0) state.recChunks.push(ev.data);
           };
@@ -533,12 +590,18 @@
             clearInterval(state.recTimer);
             recBadge.style.display = 'none';
             syncModeUi();
-            var blob = new Blob(state.recChunks, { type: mime || 'video/webm' });
+            var recMime = (state.mediaRecorder && state.mediaRecorder.mimeType) || mime || ((state.recChunks[0] && state.recChunks[0].type) || '');
+            if (!recMime) {
+              var isMp4Supported = typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported('video/mp4');
+              recMime = isMp4Supported ? 'video/mp4' : 'video/webm';
+            }
+            var blob = new Blob(state.recChunks, { type: recMime });
             var reader = new FileReader();
             reader.onloadend = function () {
+              if (resolved || state.aborted) return;
               state.capturedItems.push({
                 kind: 'video',
-                mimeType: blob.type || 'video/webm',
+                mimeType: blob.type || recMime,
                 dataUrl: String(reader.result || ''),
                 durationSec: state.recSec,
                 createdAt: new Date().toISOString()
@@ -567,6 +630,27 @@
         }
       }
 
+      function syncDeviceSelect() {
+        if (!devSel || typeof devSel.innerHTML === 'undefined') return;
+        var devs = Array.isArray(state.devices) ? state.devices : [];
+        var hasNamedMultiple = devs.length > 1 && devs.some(function (d) { return d && d.label; });
+        if (!hasNamedMultiple) {
+          devSel.style.display = 'none';
+          return;
+        }
+        var t0 = state.stream && state.stream.getVideoTracks && state.stream.getVideoTracks()[0];
+        var curId = (t0 && typeof t0.getSettings === 'function' && t0.getSettings().deviceId) || state.selectedDeviceId || '';
+        devSel.innerHTML = '';
+        devs.forEach(function (d, i) {
+          var o = document.createElement('option');
+          o.value = d.deviceId || '';
+          o.textContent = d.label || ('Камера ' + (i + 1));
+          if (curId && o.value === curId) o.selected = true;
+          devSel.appendChild(o);
+        });
+        devSel.style.display = 'inline-block';
+      }
+
       async function bootCamera(withAudio, forceNew) {
         errEl.style.display = 'none';
         try {
@@ -577,16 +661,19 @@
             videoEl.style.transform = (state.facingMode === 'user' ? 'scaleX(-1) ' : '') + (state.digitalZoom > 1.01 ? ('scale(' + state.digitalZoom + ')') : '');
           }
           renderLensPills();
+          syncDeviceSelect();
         } catch (err) {
           errEl.textContent = mapCameraError(err);
           errEl.style.display = 'flex';
         }
       }
 
-      devSel.onchange = function () {
-        state.selectedDeviceId = devSel.value;
-        bootCamera(false, true);
-      };
+      if (devSel) {
+        devSel.onchange = function () {
+          state.selectedDeviceId = devSel.value;
+          bootCamera(false, true);
+        };
+      }
 
       (typeof ov.querySelectorAll === 'function' ? ov.querySelectorAll('.lg-cam-mode[data-mode]') : []).forEach(function (btn) {
         btn.onclick = function () {
@@ -613,7 +700,7 @@
           return;
         }
         if (!state.stream || state.recording) return;
-        if (global && global.CoffeeHaptic && global.CoffeeHaptic.impact) global.CoffeeHaptic.impact('medium');
+        if (global && global.CoffeeHaptic && global.CoffeeHaptic.tap) global.CoffeeHaptic.tap('medium');
         triggerFlash();
         var item = capturePhotoFromVideo(videoEl);
         state.capturedItems.push(item);
