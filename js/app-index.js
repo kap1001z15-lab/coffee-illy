@@ -1615,7 +1615,7 @@ function render() {
       ? `<div class="stack" style="max-height:220px;overflow-y:auto;margin-bottom:10px;">${pend.map(x=>renderRow(x,false)).join('')}${failed.map(x=>renderRow(x,true)).join('')}</div>`
       : `<div class="card-soft" style="text-align:center;padding:14px;margin-bottom:10px;color:var(--good);font-weight:600;">✓ Все данные и файлы сохранены на сервере</div>`;
     const errBanner = state.syncError ? `<div class="card-soft" style="margin-bottom:10px;font-size:12px;color:var(--bad);border:1px solid rgba(239,68,68,.35);">⚠️ Причина: <b>${esc(String(state.syncError).slice(0, 140))}</b></div>` : '';
-    const verInfo = `<div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">Приложение: <b>${esc((window.COFFEE_CONFIG && window.COFFEE_CONFIG.APP_VERSION) || 'v99.13.0')}</b>${state.serverVersion ? (' · Сервер: <b>' + esc(state.serverVersion) + '</b>') : ''}${state.lastSyncAt ? (' · Обновлено: ' + esc(state.lastSyncAt)) : ''}</div>`;
+    const verInfo = `<div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">Приложение: <b>${esc((window.COFFEE_CONFIG && window.COFFEE_CONFIG.APP_VERSION) || 'v99.14.0')}</b>${state.serverVersion ? (' · Сервер: <b>' + esc(state.serverVersion) + '</b>') : ''}${state.lastSyncAt ? (' · Обновлено: ' + esc(state.lastSyncAt)) : ''}</div>`;
     openModal('Статус синхронизации', `
       <div class="card-soft" style="margin-bottom:10px;font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
         <span>Связь: <b style="color:${stInfo.online?'var(--good)':'var(--warn)'};">${stInfo.online?'Онлайн':'Офлайн'}</b>${stInfo.lastRttMs?' · отклик ~'+(stInfo.lastRttMs/1000).toFixed(1)+' с':''}</span>

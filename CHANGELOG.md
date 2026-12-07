@@ -1,3 +1,9 @@
+## v99.14.0 (2026-12-07)
+- **Возвраты POS (Вариант А) и единая классификация `'review'`:** поддержка отрицательных чеков и возвратов в `pos-csv-parser.js` и `gas/Code.gs`, возврат упакованного штучного товара на склад (`refund_restock`), запрет автовозврата ингредиентов готовых напитков с опцией per-TTK (`#k-ret-ing` / `ttkReturnIngredients`), защита от дублей (`COFFEE_REFUND_KEYS_JSON`).
+- **Бэкап с сохранением формул:** `exportFullBackupBundle_` / `restoreFullBackupBundleFromJson_` сохраняют и восстанавливают пользовательские формулы (`sheetFormulas`) под контролем SHA-256.
+- **Безопасность Drive и чистый лог запуска:** `revokePublicPhotoLinks_` охватывает все 4 папки медиаархива; убрано ложное предупреждение `[swallow:RUN_ONE_CLICK_SETUP] onOpen is not defined`.
+- **Готовая production-конфигурация:** снята staging-блокировка в `config.js` и `env.js`, подключён рабочий `API_URL` и стандартный `STORE_KEY` (`coffee_illy_v90_live_state`).
+
 ## v99.13.0 (2026-12-04)
 - **Архивация Google Sheets (`archiveOldLogs_`):** исправлен двойной подсчёт `totalArchived`, добавлена архивация листов `Продажи`, `Транзакции` и `Аудит`, все переносимые строки защищены `safeRow_()`.
 - **Тихий мониторинг ошибок и здоровье системы:** кольцевой буфер `swallow_` (24ч, <=4 КБ в `CacheService`), `getSystemHealth_(ss)` (счётчик ошибок и строк по ключевым листам), ежедневный Telegram-дайджест ошибок `sendDailyErrorDigest_(ss)` (отправляется только при наличии сбоев) и панель здоровья системы в дашборде.
