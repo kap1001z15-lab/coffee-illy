@@ -1,6 +1,6 @@
 (function () {
       if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
-        navigator.serviceWorker.register('./sw.js?v=99.12.2').then(function (reg) { try { reg.update(); } catch (_) {} }).catch(function () {});
+        navigator.serviceWorker.register('./sw.js?v=99.12.3').then(function (reg) { try { reg.update(); } catch (_) {} }).catch(function () {});
         var _swRel = false;
         navigator.serviceWorker.addEventListener('controllerchange', function () {
           if (_swRel || sessionStorage.getItem('coffee_sw_reloaded_9990')) return;
