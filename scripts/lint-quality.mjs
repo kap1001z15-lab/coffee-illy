@@ -16,17 +16,21 @@ const JS_FILES = [
   'config.example.js',
   'version.js',
   'sw.js',
+  'js/shared-ui.js',
+  'js/owner-redirect.js',
   'js/camera.js',
   'js/cloud-sync.js',
   'js/pos-csv-parser.js',
   'js/time-picker.js',
   'js/custom-select.js',
-  'js/dashboard-boot.js',
   'js/sw-register.js',
   'js/app-dashboard.js',
   'js/app-index.js',
   'gas/Code.gs',
 ];
+
+const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+const PKG_VERSION = String(pkg.version || '').trim();
 
 let errors = 0;
 
@@ -93,8 +97,69 @@ for (const rel of JS_FILES) {
   }
 }
 
+// 5. Client <-> Server action parity check
+{
+  const cs = fs.readFileSync(path.join(ROOT, 'js/cloud-sync.js'), 'utf8');
+  const gs = fs.readFileSync(path.join(ROOT, 'gas/Code.gs'), 'utf8');
+  const srvActions = new Set();
+  for (const m of gs.matchAll(/case\s+'([a-z0-9_]+)'\s*:/g)) srvActions.add(m[1]);
+  for (const m of gs.matchAll(/action\s*===\s*'([a-z0-9_]+)'/g)) srvActions.add(m[1]);
+  const csLines = cs.split(/\r?\n/);
+  csLines.forEach((ln, idx) => {
+    for (const m of ln.matchAll(/(?:gasPost|enqueueOp|gasGet)\(\s*'([a-z0-9_]+)'/g)) {
+      if (!srvActions.has(m[1])) {
+        fail('js/cloud-sync.js', idx + 1, 'action-parity', `Action '${m[1]}' has no handler in gas/Code.gs`);
+      }
+    }
+  });
+}
+
+// 6. Local asset existence & version parity across HTML and sw.js
+{
+  for (const htmlRel of ['index.html', 'dashboard.html', 'owner.html']) {
+    const fullHtml = path.join(ROOT, htmlRel);
+    if (!fs.existsSync(fullHtml)) { fail(htmlRel, 1, 'asset-missing', `Missing ${htmlRel}`); continue; }
+    const htmlTxt = fs.readFileSync(fullHtml, 'utf8');
+    const htmlLines = htmlTxt.split(/\r?\n/);
+    htmlLines.forEach((ln, idx) => {
+      for (const m of ln.matchAll(/(?:src|href)="(?:\.\/)?([^":]+)"/g)) {
+        const rawRef = m[1];
+        if (!rawRef || rawRef.startsWith('#') || rawRef.startsWith('http') || rawRef.startsWith('data:')) continue;
+        const [assetPath, qs] = rawRef.split('?');
+        if (!assetPath) continue;
+        if (!fs.existsSync(path.join(ROOT, assetPath))) {
+          fail(htmlRel, idx + 1, 'asset-missing', `Referenced local asset '${assetPath}' does not exist`);
+        }
+        if (/\.(?:js|css)$/i.test(assetPath) && PKG_VERSION) {
+          if (qs !== `v=${PKG_VERSION}`) {
+            fail(htmlRel, idx + 1, 'version-parity', `Expected '?v=${PKG_VERSION}' on '${assetPath}', got '${rawRef}'`);
+          }
+        }
+      }
+    });
+  }
+  const swTxt = fs.readFileSync(path.join(ROOT, 'sw.js'), 'utf8');
+  const swVerMatch = swTxt.match(/const VERSION = '([^']+)';/);
+  if (!swVerMatch || swVerMatch[1] !== PKG_VERSION) {
+    fail('sw.js', 1, 'version-parity', `Expected const VERSION = '${PKG_VERSION}' in sw.js, got '${swVerMatch ? swVerMatch[1] : 'missing'}'`);
+  }
+  const swLines = swTxt.split(/\r?\n/);
+  swLines.forEach((ln, idx) => {
+    for (const m of ln.matchAll(/['"]\.\/([^'"?]+)(?:\?v=)?['"](?:\s*\+\s*VERSION)?/g)) {
+      const assetPath = m[1];
+      if (!assetPath || assetPath === 'sw.js') continue;
+      if (!fs.existsSync(path.join(ROOT, assetPath))) {
+        fail('sw.js', idx + 1, 'asset-missing', `SW asset '${assetPath}' does not exist`);
+      }
+      if (/\.(?:js|css)$/i.test(assetPath) && !ln.includes('?v=')) {
+        fail('sw.js', idx + 1, 'version-parity', `Expected version query on SW precache '${assetPath}'`);
+      }
+    }
+  });
+}
+
 if (errors > 0) {
   console.error(`\nQuality lint failed with ${errors} error(s).`);
   process.exit(1);
 }
-console.log(`✓ Quality lint OK (${JS_FILES.length} files checked: no-redeclare, no-dupe-keys, no-native-dialog, no-utc-date-slice)`);
+console.log(`✓ Quality lint OK (${JS_FILES.length} files + action parity + HTML/SW assets v${PKG_VERSION})`);

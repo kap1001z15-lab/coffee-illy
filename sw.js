@@ -1,5 +1,5 @@
-/* Coffee Illy ERP & Checklist — Service Worker v99.12.9 */
-const VERSION = '99.12.9';
+/* Coffee Illy ERP & Checklist — Service Worker v100.0.0 */
+const VERSION = '100.0.0';
 const CACHE_NAME = 'coffee-illy-v' + VERSION.replace(/\./g, '-');
 
 const CRITICAL_ASSETS = [
@@ -7,24 +7,26 @@ const CRITICAL_ASSETS = [
   './index.html',
   './dashboard.html',
   './owner.html',
-  './config.js',
-  './version.js',
-  './css/m3-soft.css',
-  './js/camera.js',
-  './js/cloud-sync.js',
-  './js/pos-csv-parser.js',
-  './js/time-picker.js',
-  './js/custom-select.js',
-  './js/dashboard-boot.js',
-  './js/sw-register.js',
-  './js/app-dashboard.js',
-  './js/app-index.js'
+  './config.js?v=' + VERSION,
+  './version.js?v=' + VERSION,
+  './css/m3-soft.css?v=' + VERSION,
+  './js/shared-ui.js?v=' + VERSION,
+  './js/camera.js?v=' + VERSION,
+  './js/cloud-sync.js?v=' + VERSION,
+  './js/pos-csv-parser.js?v=' + VERSION,
+  './js/time-picker.js?v=' + VERSION,
+  './js/custom-select.js?v=' + VERSION,
+  './js/sw-register.js?v=' + VERSION,
+  './js/app-dashboard.js?v=' + VERSION,
+  './js/app-index.js?v=' + VERSION,
+  './js/owner-redirect.js?v=' + VERSION
 ];
 
 const OPTIONAL_ASSETS = [
   './manifest.webmanifest',
   './icons/icon-192.png',
-  './icons/icon-512.png'
+  './icons/icon-512.png',
+  './icons/icon-maskable-512.png'
 ];
 
 const CORE_ASSETS = CRITICAL_ASSETS.concat(OPTIONAL_ASSETS);
@@ -47,7 +49,7 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_NAME).then((cache) =>
       Promise.all(CRITICAL_ASSETS.map((u) => cache.add(u))).then(() =>
-        Promise.allSettled(OPTIONAL_ASSETS.map((u) => cache.add(u).catch(() => {})))
+        Promise.allSettled(OPTIONAL_ASSETS.map((u) => cache.add(u)))
       )
     )
   );
@@ -66,14 +68,8 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
 
-  // Никогда не кэшируем API-запросы Google Apps Script / Google APIs / Telegram SDK
-  if (
-    url.hostname.includes('script.google.com') ||
-    url.hostname.includes('script.googleusercontent.com') ||
-    url.hostname.includes('telegram.org') ||
-    url.hostname.includes('fonts.googleapis.com') ||
-    url.hostname.includes('fonts.gstatic.com')
-  ) {
+  // Никогда не перехватываем кросс-доменные запросы (Google Apps Script, Drive, Telegram SDK, шрифты)
+  if (url.origin !== self.location.origin) {
     return;
   }
 
@@ -81,7 +77,6 @@ self.addEventListener('fetch', (event) => {
   const isCode = url.pathname.endsWith('.js') || url.pathname.endsWith('.css');
 
   if (isNav) {
-    // HTML: network-first с таймаутом 1500 мс и фолбэком в кэш
     const isDash = url.pathname.endsWith('dashboard.html') || url.pathname.endsWith('owner.html');
     event.respondWith(
       fetchWithSwTimeout(req, 1500)
@@ -98,9 +93,9 @@ self.addEventListener('fetch', (event) => {
   }
 
   if (isCode) {
-    // JS/CSS: stale-while-revalidate (мгновенный ответ из кэша + фоновое обновление; никогда не возвращаем index.html)
+    // JS/CSS: строгий матч по ?v=VERSION (без ignoreSearch), чтобы обновление не отдавало старый скрипт
     event.respondWith(
-      caches.match(req, { ignoreSearch: true }).then((cached) => {
+      caches.match(req).then((cached) => {
         const netPromise = fetchWithSwTimeout(req, 4000)
           .then((res) => {
             if (res && res.status === 200 && res.type === 'basic') {
@@ -115,13 +110,12 @@ self.addEventListener('fetch', (event) => {
           if (typeof event.waitUntil === 'function') event.waitUntil(netPromise);
           return cached;
         }
-        return netPromise.then((res) => res || new Response('', { status: 503, statusText: 'Offline' }));
+        return netPromise.then((res) => res || caches.match(req, { ignoreSearch: true })).then((res) => res || new Response('', { status: 503, statusText: 'Offline' }));
       })
     );
     return;
   }
 
-  // Stale-while-revalidate для иконок и манифеста
   event.respondWith(
     caches.match(req, { ignoreSearch: true }).then((cached) => {
       const fetchPromise = fetch(req).then((res) => {

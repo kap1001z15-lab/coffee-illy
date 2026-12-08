@@ -1,0 +1,33 @@
+# Environment & Runtime Variables
+.env
+.env.local
+.env.*.local
+
+# OS & Editor junk
+.DS_Store
+Thumbs.db
+Desktop.ini
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Node / Build / Logs / Release packages
+node_modules/
+dist/
+build/
+coverage/
+*.log
+*.zip
+*-releases/
+npm-debug.log*
+
+# Local secrets / backups
+*.bak
+*.tmp
+secrets/
+*.keystore
+*.jks
+*.p12
+*.mobileprovision

@@ -6,17 +6,19 @@
 - URL опубликованного Web App GAS передаётся на фронтенд через `config.js`.
 
 ## Аутентификация и контроль доступа
-- Проверка PIN-кодов и ролей (`staff` / `admin`) выполняется исключительно на сервере (`gas/Code.gs`).
+- Проверка PIN-кодов и ролей (`staff` / `manager` / `admin`) выполняется исключительно на сервере (`gas/Code.gs`) в быстром пути без глобального `ScriptLock` (`handleAuthLogin_`). Для роли `manager` все финансовые поля (`cash`, `expenses`, `days`, `shifts`, `productsByDate`, `plan`, себестоимость `ttk`) отфильтровываются на сервере.
+- Универсальный PIN-бэкдор (`1234`) полностью удалён: вход возможен только по личному PIN сотрудника, PIN управляющего/владельца или криптографически проверенной подписи Telegram `initData`.
 - Первичная инициализация (`INITIAL_SETUP_WITH_RANDOM_PIN`) генерирует криптографически стойкий 8-значный одноразовый PIN и выставляет флаг `ADMIN_PIN_CHANGE_REQUIRED='1'`, обязывающий владельца задать собственный PIN (6–12 цифр) при первом входе.
 - Все рабочие вызовы API принимают только серверный `sessionToken`; передача сырых `pin`/`pinHash` разрешена только в точках входа и смены PIN (`auth_login`, `change_admin_pin`, `change_staff_pin`).
-- Хранение PIN-кодов использует солёный хеш `v2$` с `PIN_PEPPER`; новые PIN проходят проверку политикой `validateNewPin_` (запрет слабых, повторяющихся и последовательных комбинаций).
-- Для Telegram Mini App проверяется HMAC-SHA256 подпись `initData` за постоянное время (`timingSafeEqualStr_`), действует лимит свежести `TG_LOGIN_MAX_AGE_SEC = 1800` (30 минут) и ограничение до 5 одновременных сессий на пользователя Telegram с вытеснением самой старой.
-- Защита от перебора (brute-force): счётчики в `CacheService` (generation-based) с ограничением блокировки владельца до 15 минут (`[60, 300, 900]` после 10 попыток) и аварийным сбросом через `resetRateLimits_()`.
+- Хранение PIN-кодов использует солёный хеш `v2$` с `PIN_PEPPER`; `pinHash` никогда не отдаётся клиенту (`getStaffList_`); новые PIN проходят проверку политикой `validateNewPin_`.
+- Для Telegram Mini App проверяется HMAC-SHA256 подпись `initData` с корректными UTF-8 `Byte[]` ключом и строкой за постоянное время (`timingSafeEqualStr_`), действует лимит свежести `TG_LOGIN_MAX_AGE_SEC = 86400` (24 часа) и replay-защита по `CacheService`.
+- Защита от перебора (brute-force): изолированные счётчики `rl_staff_<name>`, `rl_manager`, `rl_admin` в `CacheService` (generation-based) с ограничением блокировки до 15 минут (`[60, 300, 900]` после 10 попыток) и аварийным сбросом через `RESET_RATE_LIMITS()`.
 - Сессии привязываются к эпохе (`EPOCH_*`, кэшируется на 300 с с мгновенной инвалидацией в `bumpSessionEpoch_`) для немедленного отзыва доступа.
 
 ## Контентная безопасность (CSP) и клиентское состояние
-- `index.html` и `dashboard.html` работают под строгим `<meta http-equiv="Content-Security-Policy">` без `'unsafe-inline'` в `script-src` и с `object-src 'none'`.
+- `index.html`, `dashboard.html` и `owner.html` работают под строгим `<meta http-equiv="Content-Security-Policy">` без `'unsafe-inline'` в `script-src` и с `object-src 'none'`.
 - При сохранении PIN сотрудников в дашборде значение `s.pin` удаляется из локального `STORE_KEY` сразу после постановки операции в очередь; при выходе бариста вызывается `scrubSensitiveState()`.
+- Внешние URL медиа проверяются белым списком схем (`CoffeeShared.safeMediaUrl`), а бэкапы Drive создаются с приватным доступом `DriveApp.Access.PRIVATE`.
 
 ## Медиафайлы, права Drive и логирование
 - Фото и видео чек-листов ограничены `MAX_MEDIA_BYTES = 8 МБ` (по декодированному размеру base64) и загружаются в Google Drive с приватным доступом (`DriveApp.Access.PRIVATE`), если явно не включён флаг `ALLOW_PUBLIC_PHOTO_LINKS=1`.

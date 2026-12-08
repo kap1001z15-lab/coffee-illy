@@ -44,6 +44,7 @@ updateFile('sw.js', (s) =>
   s
     .replace(/Service Worker v\d+\.\d+\.\d+/g, `Service Worker v${VERSION}`)
     .replace(/const VERSION = '[^']+';/g, `const VERSION = '${VERSION}';`)
+    .replace(/\?v=\d+\.\d+\.\d+/g, `?v=${VERSION}`)
 );
 
 // 3. gas/Code.gs
@@ -51,22 +52,28 @@ updateFile('gas/Code.gs', (s) =>
   s
     .replace(/(var SERVER_VERSION\s*=\s*')v\d+\.\d+\.\d+(';)/g, `$1v${VERSION}$2`)
     .replace(/(\* Coffee Illy ERP & Checklist — Backend )v\d+\.\d+\.\d+/g, `$1v${VERSION}`)
-    .replace(/(v99\.\d+\.\d+)/g, `v${VERSION}`)
 );
 
-// 4. HTML & JS version query strings / display badges
-for (const rel of ['index.html', 'dashboard.html', 'config.js', 'config.example.js', 'js/app-index.js', 'js/app-dashboard.js', 'js/cloud-sync.js', 'js/sw-register.js', 'js/dashboard-boot.js']) {
+// 4. HTML, CSS & JS version query strings / display badges
+for (const rel of [
+  'index.html', 'dashboard.html', 'owner.html',
+  'config.js', 'config.example.js',
+  'js/shared-ui.js', 'js/app-index.js', 'js/app-dashboard.js',
+  'js/cloud-sync.js', 'js/sw-register.js', 'js/camera.js',
+  'js/pos-csv-parser.js', 'js/custom-select.js', 'js/time-picker.js',
+  'js/owner-redirect.js', 'css/m3-soft.css'
+]) {
   updateFile(rel, (s) =>
     s
-      .replace(/v=99\.\d+\.\d+/g, `v=${VERSION}`)
-      .replace(/v99\.\d+\.\d+/g, `v${VERSION}`)
-      .replace(/APP_VERSION\s*=\s*'99\.\d+\.\d+'/g, `APP_VERSION = '${VERSION}'`)
+      .replace(/v=\d+\.\d+\.\d+/g, `v=${VERSION}`)
+      .replace(/\bv(?:99|100)\.\d+\.\d+/g, `v${VERSION}`)
+      .replace(/APP_VERSION\s*=\s*'(?:99|100)\.\d+\.\d+'/g, `APP_VERSION = '${VERSION}'`)
   );
 }
 
 // 5. Docs
-for (const rel of ['gas/DEPLOY_GAS.md', 'DEPLOY_GAS.md', 'README.md']) {
-  updateFile(rel, (s) => s.replace(/v99\.\d+\.\d+/g, `v${VERSION}`));
+for (const rel of ['gas/DEPLOY_GAS.md', 'DEPLOY_GAS.md', 'README.md', 'SECURITY.md', 'HUMAN_CHECKLIST.md', '.env.example']) {
+  updateFile(rel, (s) => s.replace(/\bv(?:99|100)\.\d+\.\d+/g, `v${VERSION}`));
 }
 
 console.log(`Version stamping complete: v${VERSION} (${BUILD_DATE})`);

@@ -16,6 +16,12 @@
       activeOverlay.parentNode.removeChild(activeOverlay);
     }
     activeOverlay = null;
+    if (document.body) document.body.style.overflow = '';
+    try {
+      var tgB = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.BackButton;
+      if (tgB && typeof tgB.offClick === 'function' && window._m3SelBackFn) tgB.offClick(window._m3SelBackFn);
+      if (tgB && typeof tgB.hide === 'function') tgB.hide();
+    } catch (_) {}
   }
 
   function getSelectLabel(sel) {
@@ -77,7 +83,8 @@
     sheet.appendChild(head);
 
     var list = document.createElement('div');
-    list.className = 'm3-sel-list';
+    list.className = 'm3-sel-list open';
+    list.setAttribute('role', 'listbox');
 
     var opts = Array.prototype.slice.call(sel.options || []);
     var selectedEl = null;
@@ -85,6 +92,8 @@
       var item = document.createElement('button');
       item.type = 'button';
       item.className = 'm3-sel-opt' + (idx === sel.selectedIndex ? ' active' : '');
+      item.setAttribute('role', 'option');
+      item.setAttribute('aria-selected', idx === sel.selectedIndex ? 'true' : 'false');
       item.disabled = !!opt.disabled;
 
       var txt = document.createElement('span');
@@ -122,7 +131,13 @@
     };
 
     document.body.appendChild(overlay);
+    document.body.style.overflow = 'hidden';
     activeOverlay = overlay;
+    try {
+      var tgB = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.BackButton;
+      window._m3SelBackFn = closeSheet;
+      if (tgB && typeof tgB.onClick === 'function') { tgB.onClick(closeSheet); tgB.show(); }
+    } catch (_) {}
 
     if (!escBound) {
       escBound = true;
@@ -191,6 +206,12 @@
           if (m.type === 'childList') {
             if (m.target && m.target.tagName === 'SELECT') {
               syncTrigger(m.target, m.target._m3SelectBtn);
+            }
+            for (var r = 0; r < m.removedNodes.length; r++) {
+              var rn = m.removedNodes[r];
+              if (rn && rn.nodeType === 1 && rn._m3SelectBtn && rn._m3SelectBtn.parentNode) {
+                rn._m3SelectBtn.parentNode.removeChild(rn._m3SelectBtn);
+              }
             }
             for (var j = 0; j < m.addedNodes.length; j++) {
               var n = m.addedNodes[j];
@@ -268,10 +289,10 @@
 
   // P3-1 A11y keyboard navigation for open custom-select listbox
   document.addEventListener('keydown', function (e) {
-    var openList = document.querySelector('.csel-list.open, .csel-menu.open, [role="listbox"].open');
+    var openList = document.querySelector('.m3-sel-overlay .m3-sel-list, [role="listbox"].open');
     if (!openList) return;
     if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'Home' && e.key !== 'End' && e.key !== 'Enter') return;
-    var items = Array.prototype.slice.call(openList.querySelectorAll('[role="option"], .csel-opt, .csel-item'));
+    var items = Array.prototype.slice.call(openList.querySelectorAll('.m3-sel-opt:not(:disabled), [role="option"]:not(:disabled)'));
     if (!items.length) return;
     var activeIdx = items.findIndex(function (el) { return el === document.activeElement || el.classList.contains('active') || el.getAttribute('aria-selected') === 'true'; });
     if (e.key === 'ArrowDown') {

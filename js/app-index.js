@@ -1,7 +1,11 @@
 const LIVE_SNAPSHOT = {"location":"ILLY","plan":2200,"minAvgCheck":35,"planChecks":75,"staff":[],"blocks":[],"tasks":[],"cash":[],"expenses":[],"checklists":[],"incidents":[],"plans":[{"day":"Пн","rev":2200,"avg":35,"checks":70,"roster":""},{"day":"Вт","rev":2200,"avg":35,"checks":70,"roster":""},{"day":"Ср","rev":2200,"avg":35,"checks":70,"roster":""},{"day":"Чт","rev":2200,"avg":35,"checks":70,"roster":""},{"day":"Пт","rev":2500,"avg":35,"checks":80,"roster":""},{"day":"Сб","rev":2800,"avg":35,"checks":85,"roster":""},{"day":"Вс","rev":2400,"avg":35,"checks":75,"roster":""}],"goodDeeds":[],"ttk":[],"audits":[],"salesLog":[],"inventory":[],"inventoryMoves":[],"expiryItems":[]};
 const STORE_KEY = 'coffee_illy_v90_live_state';
 const THEME_KEY = 'coffee_illy_v90_theme';
-function formatLocalISO(dt) { const d = (dt && typeof dt.getTime === 'function' && !isNaN(dt.getTime())) ? dt : new Date(); try { const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Chisinau', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(d); const y = parts.find((p) => p.type === 'year')?.value; const m = parts.find((p) => p.type === 'month')?.value; const day = parts.find((p) => p.type === 'day')?.value; if (y && m && day) return `${y}-${m}-${day}`; } catch (_) {} return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function formatLocalISO(dt) {
+  if (window.CoffeeShared && window.CoffeeShared.formatLocalISO) return window.CoffeeShared.formatLocalISO(dt);
+  const d = dt ? new Date(dt) : new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
 function getTodayISO() { return (window.CoffeeCloudV93 && window.CoffeeCloudV93.localISO ? window.CoffeeCloudV93.localISO() : formatLocalISO(new Date())); }
 const TIME_OPTIONS = ['06:00','06:30','07:00','07:30','08:00','08:30','09:00','09:30','10:00','10:23','10:30','10:34','11:00','11:30','12:00','12:30','13:00','14:00','15:00','16:00','17:00','18:00','18:30','19:00','20:00','21:00','21:30','22:00','22:30','23:00','23:30','23:59'];
 const PLAN_OPTS = [1500,1800,2000,2200,2500,3000,3500,4000,5000];
@@ -48,61 +52,34 @@ function saveSharedState(st, actor, desc) {
   if (syncCh) try { syncCh.postMessage({ type: 'state', rev: st.rev, ts: Date.now() }); } catch(_) {}
   if (window.CoffeeCloudV93 && desc) window.CoffeeCloudV93.dispatchStateChange(st, actor, desc);
 }
-function fmtRub(n) { return (Number(n) || 0).toLocaleString('ru-RU') + ' ₽'; }
-function esc(s) { return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
-function toMin(hhmm) { const m = String(hhmm || '00:00').match(/(\d{1,2}):(\d{2})/); return m ? Number(m[1])*60 + Number(m[2]) : 0; }
+function fmtRub(n) { return (window.CoffeeShared && window.CoffeeShared.fmtRub) ? window.CoffeeShared.fmtRub(n) : ((Number(n) || 0).toLocaleString('ru-RU') + ' ₽'); }
+function esc(s) { return (window.CoffeeShared && window.CoffeeShared.esc) ? window.CoffeeShared.esc(s) : String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
+function toMin(hhmm) { return (window.CoffeeShared && window.CoffeeShared.toMin) ? window.CoffeeShared.toMin(hhmm) : 0; }
 function optList(arr, sel, fn) {
+  if (window.CoffeeShared && window.CoffeeShared.optList) return window.CoffeeShared.optList(arr, sel, fn);
   const v = arr.slice();
   if (sel != null && sel !== '' && !v.some(x => String(x) === String(sel))) v.unshift(sel);
   return v.map(x => `<option value="${esc(x)}" ${String(x)===String(sel)?'selected':''}>${esc(fn ? fn(x) : x)}</option>`).join('');
 }
 let _tTimer = null;
-function showToast(msg) { if (window.CoffeeHaptic) { var _sm = String(msg||''); if (/Неверный|Ошибка|ошибка|⚠|Недоступ|истек/i.test(_sm)) window.CoffeeHaptic.error(); else if (/✓|Сохранено|завершён|активна/i.test(_sm)) window.CoffeeHaptic.success(); } if (/Неверный PIN|PIN_INVALID/i.test(String(msg||''))) { var _pe = document.querySelector('.pin-dots, #ap-in'); if (_pe) { _pe.classList.remove('pin-shake'); void _pe.offsetWidth; _pe.classList.add('pin-shake'); } } 
+function showToast(msg) {
+  if (window.CoffeeHaptic) {
+    var _sm = String(msg || '');
+    if (/Неверный|Ошибка|ошибка|⚠|Недоступ|истек/i.test(_sm)) window.CoffeeHaptic.error();
+    else if (/✓|Сохранено|завершён|активна/i.test(_sm)) window.CoffeeHaptic.success();
+  }
+  if (/Неверный PIN|PIN_INVALID/i.test(String(msg || ''))) {
+    var _pe = document.querySelector('.pin-dots, #ap-in');
+    if (_pe) { _pe.classList.remove('pin-shake'); void _pe.offsetWidth; _pe.classList.add('pin-shake'); }
+  }
+  if (window.CoffeeShared && window.CoffeeShared.showToast) { window.CoffeeShared.showToast(msg, '', 2800); return; }
   const el = document.getElementById('toast');
+  if (!el) return;
   el.textContent = msg; el.classList.add('show');
-  clearTimeout(_tTimer); _tTimer = setTimeout(() => el.classList.remove('show'), 2600);
+  clearTimeout(_tTimer); _tTimer = setTimeout(() => el.classList.remove('show'), 2800);
 }
 function initTheme(btnId) {
-  const mql = window.matchMedia('(prefers-color-scheme: dark)');
-  let mode = 'auto';
-  try { mode = localStorage.getItem(THEME_KEY) || 'auto'; } catch(_) {}
-  function sysTheme() {
-    try {
-      const tgScheme = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.colorScheme;
-      if (tgScheme === 'dark' || tgScheme === 'light') return tgScheme;
-    } catch (_) {}
-    return mql.matches ? 'dark' : 'light';
-  }
-  function effTheme() { return mode === 'auto' ? sysTheme() : mode; }
-  function apply() {
-    const eff = effTheme();
-    document.documentElement.setAttribute('data-theme', eff);
-    const b = document.getElementById(btnId);
-    if (b) {
-      b.innerHTML = mode === 'auto'
-        ? '<svg class="ui-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 3v18"/></svg>'
-        : (mode === 'light'
-          ? '<svg class="ui-ico" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>'
-          : '<svg class="ui-ico" viewBox="0 0 24 24"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>');
-      b.title = mode === 'auto' ? ('Тема: Авто (' + (eff === 'dark' ? 'тёмная' : 'светлая') + ' как на устройстве)') : (mode === 'light' ? 'Тема: Светлая' : 'Тема: Тёмная');
-    }
-  }
-  if (mql && typeof mql.addEventListener === 'function') mql.addEventListener('change', () => { if (mode === 'auto') apply(); });
-  try {
-    const tg = window.Telegram && window.Telegram.WebApp;
-    if (tg && typeof tg.onEvent === 'function') tg.onEvent('themeChanged', () => { if (mode === 'auto') apply(); });
-  } catch (_) {}
-  window.addEventListener('storage', (e) => { if (e.key === THEME_KEY) { mode = e.newValue || 'auto'; apply(); } });
-  const b = document.getElementById(btnId);
-  if (b) b.onclick = () => {
-    mode = mode === 'auto' ? 'light' : (mode === 'light' ? 'dark' : 'auto');
-    try { localStorage.setItem(THEME_KEY, mode); } catch(_) {}
-    apply();
-    if (typeof showToast === 'function') {
-      showToast(mode === 'auto' ? '🌓 Тема: Авто (как на устройстве)' : (mode === 'light' ? '☀️ Тема: Светлая' : '🌙 Тема: Тёмная'));
-    }
-  };
-  apply();
+  if (window.CoffeeShared && window.CoffeeShared.initTheme) return window.CoffeeShared.initTheme(btnId, THEME_KEY);
 }
 
 (function() {
@@ -124,39 +101,53 @@ function initTheme(btnId) {
   let finishedBlock = '';
   let baseCat = '';
   let ttkQ = '';
+  let stepPhotoPromises = {};
+  let cashDraft = null;
+  let _autoLoginInFlight = false;
+  let _modalTriggerEl = null;
+
+  function syncBusyEditingFlag() {
+    const ae = document.activeElement;
+    const isInput = !!(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName));
+    const mb = document.getElementById('modal-bg');
+    const modalOpen = !!(mb && mb.classList.contains('open'));
+    window.__COFFEE_BUSY_EDITING__ = !!(activePhotoUploads > 0 || loginPending || modalOpen || isInput);
+  }
+  document.addEventListener('focusin', syncBusyEditingFlag, true);
+  document.addEventListener('focusout', () => setTimeout(syncBusyEditingFlag, 80), true);
 
   initTheme('btn-theme');
-  function openModal(t, h) { document.getElementById('modal-title').textContent = t; document.getElementById('modal-body').innerHTML = h; document.getElementById('modal-bg').classList.add('open'); try { const tgB = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.BackButton; if (tgB) { if (!window._tgBackBtnBound) { window._tgBackBtnBound = true; tgB.onClick(() => { const mb = document.getElementById('modal-bg'); if (mb && mb.classList.contains('open')) closeModal(); }); } tgB.show(); } } catch (_) {} }
-  function closeModal() { document.getElementById('modal-bg').classList.remove('open'); try { const tgB = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.BackButton; if (tgB) tgB.hide(); } catch (_) {} }
+  function openModal(t, h) {
+    _modalTriggerEl = document.activeElement;
+    document.getElementById('modal-title').textContent = t;
+    const bodyEl = document.getElementById('modal-body');
+    bodyEl.innerHTML = h;
+    document.getElementById('modal-bg').classList.add('open');
+    syncBusyEditingFlag();
+    const firstFocus = bodyEl.querySelector('input,select,textarea,button');
+    if (firstFocus) { try { firstFocus.focus(); } catch (_) {} }
+    try { const tgB = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.BackButton; if (tgB) { if (!window._tgBackBtnBound) { window._tgBackBtnBound = true; tgB.onClick(() => { const mb = document.getElementById('modal-bg'); if (mb && mb.classList.contains('open')) closeModal(); }); } tgB.show(); } } catch (_) {}
+  }
+  function closeModal() {
+    document.getElementById('modal-bg').classList.remove('open');
+    syncBusyEditingFlag();
+    if (_modalTriggerEl && typeof _modalTriggerEl.focus === 'function') {
+      try { _modalTriggerEl.focus(); } catch (_) {}
+    }
+    _modalTriggerEl = null;
+    try { const tgB = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.BackButton; if (tgB) tgB.hide(); } catch (_) {}
+  }
   function appConfirm(title, message, okLabel, isDanger) {
-    return new Promise((resolve) => {
-      const bg = document.createElement('div');
-      bg.className = 'modal-bg open';
-      bg.style.zIndex = '9999';
-      bg.innerHTML = `<div class="modal-card" style="max-width:400px;">
-        <div class="card-head" style="margin-bottom:8px;"><h3 class="card-title">${esc(title || 'Подтвердите действие')}</h3><button type="button" class="chip-btn" data-cf="0">✕</button></div>
-        <div style="font-size:13.5px;line-height:1.45;color:var(--ink);margin-bottom:16px;">${esc(message || '')}</div>
-        <div style="display:flex;gap:8px;justify-content:flex-end;">
-          <button type="button" class="chip-btn" data-cf="0" style="padding:10px 16px;">Отмена</button>
-          <button type="button" class="chip-btn ${isDanger ? 'bad' : 'accent'}" data-cf="1" style="padding:10px 18px;font-weight:700;">${esc(okLabel || 'Подтвердить')}</button>
-        </div>
-      </div>`;
-      const finish = (val) => {
-        document.removeEventListener('keydown', onKey);
-        if (bg.parentNode) bg.parentNode.removeChild(bg);
-        resolve(!!val);
-      };
-      const onKey = (ev) => { if (ev.key === 'Escape') finish(false); };
-      document.addEventListener('keydown', onKey);
-      bg.addEventListener('click', (ev) => { if (ev.target === bg) finish(false); });
-      bg.querySelectorAll('[data-cf]').forEach(b => b.onclick = () => finish(b.dataset.cf === '1'));
-      document.body.appendChild(bg);
-    });
+    if (window.CoffeeShared && window.CoffeeShared.appConfirm) {
+      return window.CoffeeShared.appConfirm(title, message, okLabel, isDanger);
+    }
+    return Promise.resolve(false);
   }
   document.getElementById('modal-close').onclick = closeModal;
   document.addEventListener('keydown', (e) => {
     const mb = document.getElementById('modal-bg');
     const modalOpen = !!(mb && mb.classList.contains('open'));
+    if (e.key === 'Escape' && document.getElementById('app-confirm-overlay')) return;
     if (e.key === 'Escape' && modalOpen) { closeModal(); return; }
     if (!authed && !modalOpen && !loginPending) {
       const ae = document.activeElement;
@@ -171,11 +162,8 @@ function initTheme(btnId) {
   function activeStaff() { return state.staff.filter(s=>s.active!==false); }
   function getSt(nm) { return state.staff.find(s=>s.name===nm); }
   function normTaskKey(title) {
-    return String(title || '')
-      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, ' ')
-      .replace(/\bфото\b/gi, ' ')
-      .replace(/[+\-—·•:().,!?\d]+/g, ' ')
-      .replace(/\s+/g, ' ').trim().toLowerCase();
+    if (window.CoffeeShared && window.CoffeeShared.normTaskKey) return window.CoffeeShared.normTaskKey(title);
+    return String(title || '').toLowerCase().replace(/(?:^|[^a-zа-яё0-9_])фото(?=$|[^a-zа-яё0-9_])/gi, ' ').replace(/[+\-—·•:().,!?]+/g, ' ').replace(/\s+/g, ' ').trim();
   }
   function blockTasks(nm) {
     const raw = (state.tasks || []).filter(t => t && t.block === nm && t.active !== false);
@@ -288,7 +276,7 @@ function initTheme(btnId) {
     applyDeepLinkIfNeeded();
     saveSharedState(state, staffName, 'Отмечен на работе (' + checkedInAt + ')');
     showToast('🟢 ' + welcomeBanner);
-    if (window.CoffeeCameraV94) { window.CoffeeCameraV94.prewarm({ keepAlive: true }); }
+    if (window.CoffeeCameraV94) { window.CoffeeCameraV94.prewarm({ keepAlive: false }); }
     if (typeof terminalCloudLoop !== 'undefined' && terminalCloudLoop && terminalCloudLoop.pullNow) {
       terminalCloudLoop.pullNow(true);
     }
@@ -296,11 +284,16 @@ function initTheme(btnId) {
   }
 
   async function runAutoLogin() {
-    if (authed || !window.CoffeeCloudV93) return;
+    if (authed || _autoLoginInFlight || !window.CoffeeCloudV93) return;
+    _autoLoginInFlight = true;
     autoLoginTried = true;
-    const res = await window.CoffeeCloudV93.autoLoginEmployee(state);
-    if (res && res.ok && res.staffName && (!res.role || res.role === 'staff')) {
-      completeStaffSignIn(res.staffName, res.checkedInAt, res.welcomeMessage, res.tgId);
+    try {
+      const res = await window.CoffeeCloudV93.autoLoginEmployee(state);
+      if (res && res.ok && res.staffName && (!res.role || res.role === 'staff')) {
+        completeStaffSignIn(res.staffName, res.checkedInAt, res.welcomeMessage, res.tgId);
+      }
+    } finally {
+      _autoLoginInFlight = false;
     }
   }
 
@@ -308,12 +301,7 @@ function initTheme(btnId) {
   let loginErrorMsg = '';
   let activePhotoUploads = 0;
   function pluralFiles(n) {
-    const a = Math.abs(Number(n) || 0) % 100;
-    const b = a % 10;
-    if (a >= 11 && a <= 19) return n + ' файлов';
-    if (b === 1) return n + ' файл';
-    if (b >= 2 && b <= 4) return n + ' файла';
-    return n + ' файлов';
+    return (window.CoffeeShared && window.CoffeeShared.pluralFiles) ? window.CoffeeShared.pluralFiles(n) : (n + ' файлов');
   }
   function updateSyncPill() {
     const pill = document.getElementById('hdr-sync-pill');
@@ -392,10 +380,6 @@ function initTheme(btnId) {
       loginErrorMsg = '';
       const srvTime = (res.checkedInAt) || window.CoffeeCloudV93.localHHMM();
       const srvMsg = res.welcomeMessage || '';
-      if (liveTg && !st.tgId) {
-        st.tgId = liveTg;
-        saveSharedState(state, st.name, 'Привязан Telegram ID ' + liveTg + ' при входе');
-      }
       completeStaffSignIn(st.name, srvTime, srvMsg, liveTg || st.tgId || '');
       if (res.pinChangeRequired) {
         showToast('Требуется сменить временный PIN-код');
@@ -478,8 +462,8 @@ function render() {
               <select id="st-sel">${optList(names, pickStaff)}</select>
             </div>
           ` : `
-            <div class="card-soft" style="margin-bottom:12px;text-align:center;font-size:13px;color:var(--muted);">
-              Список сотрудников загружается из Google Таблицы...
+            <div class="card-soft" style="margin-bottom:12px;text-align:center;font-size:13px;color:${state.syncError ? 'var(--bad)' : 'var(--muted)'};">
+              ${state.syncError ? ('⚠️ Не удалось загрузить список сотрудников: ' + esc(String(state.syncError).slice(0, 120))) : 'Список сотрудников загружается из Google Таблицы...'}
               <div style="margin-top:8px;"><button type="button" class="chip-btn" id="btn-reload-staff">🔄 Обновить список сотрудников</button></div>
             </div>
           `}
@@ -527,7 +511,9 @@ function render() {
         if (window.CoffeeCloudV93.authLogout) await window.CoffeeCloudV93.authLogout('staff');
       }
       if (state.staffPresence && state.staffPresence[prevName]) state.staffPresence[prevName].status = 'off_shift';
-      authed = null; checkedInAt = ''; welcomeBanner = ''; pinBuf = ''; closeModal(); render();
+      authed = null; checkedInAt = ''; welcomeBanner = ''; pinBuf = '';
+      stepPhotos = {}; stepPhotoPromises = {}; activeBlock = null; stepIdx = 0; confirmFinish = false; finishedBlock = ''; cashDraft = null;
+      closeModal(); render();
     };
     uc.innerHTML = `<span class="badge good uc-shift"><span class="shift-dot"></span> <span class="hide-xs">На работе · </span>${esc(checkedInAt||state.simTime||'08:00')}</span><button class="chip-btn uc-notif" id="b-notif" aria-label="Настройки уведомлений" title="Настройки уведомлений Telegram">${_npOn ? '🔔' : '🔕'}</button><button class="chip-btn uc-pin" id="b-pin" title="Профиль, тема, PIN и выход">${esc(authed)} ▾</button>`;
     const _bnBtn = document.getElementById('b-notif');
@@ -655,11 +641,12 @@ function render() {
     if (tab === 'checklists') {
       const welcomeHtml = welcomeBanner ? `<div class="card-soft" id="welcome-card" style="margin-bottom:4px;border:1px solid var(--good);display:flex;justify-content:space-between;align-items:center;gap:10px;"><div style="font-size:13px;"><b>👋 ${esc(welcomeBanner)}</b></div><button class="chip-btn" id="w-close" style="padding:3px 8px;">✕</button></div>` : '';
       const nc = state.blocks.filter(b=>!b.isCash && b.active!==false);
-      const doneCnt = nc.filter(b=>isDoneToday(b.name, authed)).length;
+      const schedBlocks = nc.filter(b => isBlockScheduledForBarista(b));
+      const doneCnt = schedBlocks.filter(b=>isDoneToday(b.name, authed)).length;
       const curBlk = finishedBlock ? null : ensureBlk();
 
       // Screenshot 1: Таймлайн + clean ▾ chevron
-      let h = `<button class="chip-btn" id="tg-st" style="width:100%;justify-content:space-between;padding:11px 16px;"><span>Таймлайн (${doneCnt}/${nc.length})</span><span style="font-size:14px;">${stagesOpen?'▴':'▾'}</span></button>`;
+      let h = `<button class="chip-btn" id="tg-st" style="width:100%;justify-content:space-between;padding:11px 16px;"><span>Таймлайн (${doneCnt}/${schedBlocks.length})</span><span style="font-size:14px;">${stagesOpen?'▴':'▾'}</span></button>`;
       if (stagesOpen) {
         h += `<div class="stack">` + nc.map(b => {
           const st = getBlkSt(b);
@@ -700,6 +687,7 @@ function render() {
             const needPh = !!(task.photo || state.photoAll), pk = curBlk.name+':'+task.id, mediaObj = stepPhotos[pk], hasPh = !!mediaObj;
             let mediaPreviewHtml = '';
             const safeMediaUrl = (u) => {
+              if (window.CoffeeShared && window.CoffeeShared.safeMediaUrl) return window.CoffeeShared.safeMediaUrl(u);
               const s = String(u || '').trim();
               if (/^(?:data:(?:image\/(?:jpeg|png|webp|gif|svg\+xml)|video\/(?:mp4|webm|quicktime));base64,|blob:|https:\/\/)/i.test(s)) return s;
               return '';
@@ -761,29 +749,45 @@ function render() {
               preferFront: isSelfie,
               onCaptured: async (dataUri, meta) => {
                 const mType = (meta && meta.mediaType) || (String(dataUri||'').startsWith('data:video/') ? 'video' : 'image');
-                stepPhotos[key] = { preview: dataUri, mediaType: mType, uploading: true, url: '' };
+                stepPhotos[key] = Object.assign({}, stepPhotos[key] || {}, { preview: dataUri, mediaType: mType, uploading: true, url: '', photoOpId: '' });
                 showToast(mType === 'video' ? '☁ Сохранение видео…' : '☁ Сохранение фото…');
+                syncBusyEditingFlag();
                 render();
                 if (window.CoffeeCloudV94) {
                   activePhotoUploads++;
-                  try {
-                    const up = await window.CoffeeCloudV94.uploadMediaToDrive({
-                    dataUri: dataUri,
-                    userName: authed || 'Бариста',
-                    block: curBlk.name,
-                    taskId: t.id,
-                    kind: mType === 'video' ? 'checklist_video' : 'checklist'
-                  });
-                    stepPhotos[key] = { preview: dataUri, mediaType: mType, uploading: false, url: (up && up.url) || '', fileId: (up && up.fileId) || '', queued: !!(up && up.queued) };
-                    showToast(mType === 'video' ? '✓ Видео сохранено' : '✓ Фото сохранено');
-                  } catch (upErr) {
-                    stepPhotos[key] = { preview: dataUri, mediaType: mType, uploading: false, url: '', queued: true };
-                    showToast('⚠️ Фото сохранено локально (проверьте интернет)');
-                  } finally {
-                    activePhotoUploads = Math.max(0, activePhotoUploads - 1);
-                  }
+                  syncBusyEditingFlag();
+                  const upProm = (async () => {
+                    try {
+                      const up = await window.CoffeeCloudV94.uploadMediaToDrive({
+                        dataUri: dataUri,
+                        userName: authed || 'Бариста',
+                        block: curBlk.name,
+                        taskId: t.id,
+                        kind: mType === 'video' ? 'checklist_video' : 'checklist'
+                      });
+                      stepPhotos[key] = Object.assign({}, stepPhotos[key] || {}, {
+                        preview: dataUri,
+                        mediaType: mType,
+                        uploading: false,
+                        url: (up && up.url) || '',
+                        fileId: (up && up.fileId) || '',
+                        photoOpId: (up && up.operationId) || '',
+                        queued: !!(up && up.queued)
+                      });
+                      showToast(mType === 'video' ? '✓ Видео сохранено' : '✓ Фото сохранено');
+                    } catch (_) {
+                      stepPhotos[key] = Object.assign({}, stepPhotos[key] || {}, { preview: dataUri, mediaType: mType, uploading: false, url: '', queued: true });
+                      showToast('⚠️ Фото сохранено локально (проверьте интернет)');
+                    } finally {
+                      activePhotoUploads = Math.max(0, activePhotoUploads - 1);
+                      delete stepPhotoPromises[key];
+                      syncBusyEditingFlag();
+                    }
+                  })();
+                  stepPhotoPromises[key] = upProm;
+                  await upProm;
                 } else {
-                  stepPhotos[key] = { preview: dataUri, mediaType: mType, uploading: false, url: '' };
+                  stepPhotos[key] = Object.assign({}, stepPhotos[key] || {}, { preview: dataUri, mediaType: mType, uploading: false, url: '' });
                 }
                 render();
               }
@@ -810,7 +814,25 @@ function render() {
         bcy.textContent = '⏳ Отправка в таблицу...';
         try {
           const tasks = blockTasks(curBlk.name);
-          const _blkItems = tasks.map(tk => { const p = stepPhotos[curBlk.name+':'+tk.id]; return { id: tk.id, title: tk.title, photo_url: (p && p.url) || '', isIncident: !!(p && p.isIncident) }; });
+          const pendingUploads = tasks.map(tk => stepPhotoPromises[curBlk.name + ':' + tk.id]).filter(Boolean);
+          if (pendingUploads.length) {
+            await Promise.race([
+              Promise.allSettled(pendingUploads),
+              new Promise(res => setTimeout(res, 6000))
+            ]);
+          }
+          const _blkItems = tasks.map(tk => {
+            const k = curBlk.name + ':' + tk.id;
+            const p = stepPhotos[k];
+            return {
+              id: tk.id,
+              title: tk.title,
+              photo_url: (p && p.url) || '',
+              photo_op_id: (p && p.photoOpId) || '',
+              isIncident: !!(p && p.isIncident),
+              incidentReported: !!(p && p.incidentReported)
+            };
+          });
           const _blkPhotos = _blkItems.map(x=>x.photo_url).filter(Boolean);
           const _blkProblems = _blkItems.filter(x => x.isIncident).length;
           const _nowHm = window.CoffeeCloudV94 ? window.CoffeeCloudV94.localHHMM() : '13:25';
@@ -858,16 +880,20 @@ function render() {
           ${hasExistingPhoto ? '<button type="button" class="btn-lg" id="is" style="width:100%;background:var(--surface-2);">Отправить с текущим фото →</button>' : ''}
         `);
 
-        function finalizeProblemAndAdvance(photoUrl, dataUri) {
+        function finalizeProblemAndAdvance(photoUrl, dataUri, photoOpId) {
+          const incId = 'INC-' + Math.floor(100 + Math.random() * 899);
           const priorityVal = (document.getElementById('ip') && document.getElementById('ip').value) || 'Критично';
           const textVal = (document.getElementById('it') && document.getElementById('it').value.trim()) || 'Проблема по чек-листу';
           stepPhotos[stepKey] = Object.assign({}, stepPhotos[stepKey] || {}, {
             url: photoUrl || (existingPh && existingPh.url) || '',
             dataUri: dataUri || (existingPh && existingPh.dataUri) || '',
-            isIncident: true
+            photoOpId: photoOpId || (existingPh && existingPh.photoOpId) || '',
+            isIncident: true,
+            incidentId: incId,
+            incidentReported: true
           });
           state.incidents.unshift({
-            id: 'INC-' + Math.floor(100 + Math.random() * 899),
+            id: incId,
             date: getTodayISO(),
             time: (window.CoffeeCloudV94 ? window.CoffeeCloudV94.localHHMM() : '13:25'),
             block: curBlk.name,
@@ -877,7 +903,8 @@ function render() {
             status: 'Новая проблема',
             who: authed,
             owner: 'Администратор',
-            photoUrl: photoUrl || (existingPh && existingPh.url) || ''
+            photoUrl: photoUrl || (existingPh && existingPh.url) || '',
+            photoOpId: photoOpId || (existingPh && existingPh.photoOpId) || ''
           });
           if (stepIdx < tasks.length - 1) {
             stepIdx++;
@@ -916,7 +943,10 @@ function render() {
                 url: '',
                 preview: dataUri,
                 dataUri: dataUri,
-                isIncident: true
+                photoOpId: '',
+                isIncident: true,
+                incidentId: incId,
+                incidentReported: true
               });
               state.incidents.unshift({
                 id: incId,
@@ -946,22 +976,35 @@ function render() {
 
               (async () => {
                 let uploadedUrl = '';
+                let uploadedOpId = '';
                 try {
                   if (window.CoffeeCloudV94 && window.CoffeeCloudV94.uploadMediaToDrive) {
-                    const up = await window.CoffeeCloudV94.uploadMediaToDrive({
-                      dataUri,
-                      userName: actorName,
-                      block: blkName,
-                      taskId: taskId,
-                      kind: mType === 'video' ? 'incident_video' : 'incident'
-                    });
-                    uploadedUrl = (up && up.url) || '';
+                    activePhotoUploads++;
+                    syncBusyEditingFlag();
+                    try {
+                      const up = await window.CoffeeCloudV94.uploadMediaToDrive({
+                        dataUri,
+                        userName: actorName,
+                        block: blkName,
+                        taskId: taskId,
+                        kind: mType === 'video' ? 'incident_video' : 'incident'
+                      });
+                      uploadedUrl = (up && up.url) || '';
+                      uploadedOpId = (up && up.operationId) || '';
+                    } finally {
+                      activePhotoUploads = Math.max(0, activePhotoUploads - 1);
+                      syncBusyEditingFlag();
+                    }
                   }
                 } catch (_) {}
-                if (uploadedUrl) {
-                  if (stepPhotos[stepKey]) stepPhotos[stepKey].url = uploadedUrl;
-                  const incObj = (state.incidents || []).find(x => x.id === incId);
-                  if (incObj) incObj.photoUrl = uploadedUrl;
+                if (stepPhotos[stepKey]) {
+                  if (uploadedUrl) stepPhotos[stepKey].url = uploadedUrl;
+                  if (uploadedOpId) stepPhotos[stepKey].photoOpId = uploadedOpId;
+                }
+                const incObj = (state.incidents || []).find(x => x.id === incId);
+                if (incObj) {
+                  if (uploadedUrl) incObj.photoUrl = uploadedUrl;
+                  if (uploadedOpId) incObj.photoOpId = uploadedOpId;
                 }
                 if (window.CoffeeCloudV94 && window.CoffeeCloudV94.enqueueOp) {
                   window.CoffeeCloudV94.enqueueOp('report_standalone_incident', {
@@ -977,7 +1020,8 @@ function render() {
                     date: getTodayISO(),
                     photoUrl: uploadedUrl,
                     photo_url: uploadedUrl,
-                    photo: uploadedUrl
+                    photo: uploadedUrl,
+                    photoOpId: uploadedOpId
                   });
                 }
                 saveSharedState(state, actorName, '');
@@ -995,37 +1039,65 @@ function render() {
     }
 
     if (tab === 'cash') {
-      // Screenshot 6 & 7: Centered CSV / XLS button, Сохранить button, clean enterkeyhint="done"
+      const cashToday = getTodayISO();
+      const savedCashToday = (state.cash || []).find(x => String(x && x.date || '').slice(0, 10) === cashToday);
+      if (!cashDraft || cashDraft.date !== cashToday) {
+        cashDraft = {
+          date: cashToday,
+          c: savedCashToday && savedCashToday.cash != null ? String(savedCashToday.cash) : '',
+          d: savedCashToday && savedCashToday.card != null ? String(savedCashToday.card) : '',
+          k: savedCashToday && savedCashToday.checks != null ? String(savedCashToday.checks) : '',
+          w: savedCashToday && savedCashToday.writeoff != null ? String(savedCashToday.writeoff) : '0',
+          cOpen: savedCashToday && savedCashToday.cashOpening != null ? String(savedCashToday.cashOpening) : '',
+          cEnc: savedCashToday && savedCashToday.cashEncashment != null ? String(savedCashToday.cashEncashment) : '',
+          cFact: savedCashToday && savedCashToday.cashFact != null ? String(savedCashToday.cashFact) : '',
+          secBarista: (savedCashToday && savedCashToday.secondBarista) || '',
+          parsedBatch: null,
+          zPhotoUrl: (savedCashToday && savedCashToday.zPhotoUrl) || '',
+          zPhotoOpId: ''
+        };
+      }
       body.innerHTML = `<div class="step-card">
-        <div class="step-counter"><span>Закрытие кассы</span><span>${getTodayISO()}</span></div>
+        <div class="step-counter"><span>Закрытие кассы</span><span>${esc(cashToday)}</span></div>
         <h3 class="step-title">Отчёт (${esc(authed)})</h3>
-        <div class="grid-2"><div class="field"><label>Наличные (₽)</label><input id="cc" type="number" inputmode="decimal" enterkeyhint="done" min="0" value="1500"></div><div class="field"><label>Безнал (₽)</label><input id="cd" type="number" inputmode="decimal" enterkeyhint="done" min="0" value="950"></div></div>
-        <div class="grid-2"><div class="field"><label>Чеков</label><input id="ck" type="number" inputmode="numeric" enterkeyhint="done" min="0" value="72"></div><div class="field"><label>Списания (₽)</label><input id="cw" type="number" inputmode="decimal" enterkeyhint="done" min="0" value="0"></div></div>
-        <div class="field" style="margin-bottom:8px;"><label style="font-size:12px;">👥 Второй бариста на смене (для сдвоенной смены в табеле)</label><select id="c-barista2"><option value="">— Работал(а) один(одна) —</option>${(state.staff || []).filter(s => s.active !== false && String(s.name || '').trim() && String(s.name || '').trim().toLowerCase() !== String(authed || '').trim().toLowerCase() && String(s.role || '').toLowerCase() !== 'администратор').map(s => `<option value="${esc(s.name)}">${esc(s.name)}</option>`).join('')}</select></div>
+        <div class="grid-2"><div class="field"><label>Наличные (₽)</label><input id="cc" type="number" inputmode="decimal" enterkeyhint="done" min="0" placeholder="0" value="${esc(cashDraft.c)}"></div><div class="field"><label>Безнал (₽)</label><input id="cd" type="number" inputmode="decimal" enterkeyhint="done" min="0" placeholder="0" value="${esc(cashDraft.d)}"></div></div>
+        <div class="grid-2"><div class="field"><label>Чеков</label><input id="ck" type="number" inputmode="numeric" enterkeyhint="done" min="0" placeholder="0" value="${esc(cashDraft.k)}"></div><div class="field"><label>Списания (₽)</label><input id="cw" type="number" inputmode="decimal" enterkeyhint="done" min="0" placeholder="0" value="${esc(cashDraft.w)}"></div></div>
+        <div class="field" style="margin-bottom:8px;"><label style="font-size:12px;">👥 Второй бариста на смене (для сдвоенной смены в табеле)</label><select id="c-barista2"><option value="">— Работал(а) один(одна) —</option>${(state.staff || []).filter(s => s.active !== false && String(s.name || '').trim() && String(s.name || '').trim().toLowerCase() !== String(authed || '').trim().toLowerCase() && String(s.role || '').toLowerCase() !== 'администратор').map(s => `<option value="${esc(s.name)}" ${cashDraft.secBarista === s.name ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
         <div class="card-soft" style="margin:8px 0 10px;padding:10px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;flex-wrap:wrap;">
             <b style="font-size:12.5px;">🧾 Сверка наличных и фото Z-отчёта</b>
             <span id="c-diff-badge" class="badge">Введите факт в ящике</span>
           </div>
           <div class="grid-3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px;">
-            <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Размен утром</label><input id="c-open" type="number" inputmode="decimal" min="0" placeholder="0"></div>
-            <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Инкассация</label><input id="c-enc" type="number" inputmode="decimal" min="0" placeholder="0"></div>
-            <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Факт в ящике</label><input id="c-fact" type="number" inputmode="decimal" min="0" placeholder="₽"></div>
+            <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Размен утром</label><input id="c-open" type="number" inputmode="decimal" min="0" placeholder="0" value="${esc(cashDraft.cOpen)}"></div>
+            <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Инкассация</label><input id="c-enc" type="number" inputmode="decimal" min="0" placeholder="0" value="${esc(cashDraft.cEnc)}"></div>
+            <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Факт в ящике</label><input id="c-fact" type="number" inputmode="decimal" min="0" placeholder="₽" value="${esc(cashDraft.cFact)}"></div>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
             <button type="button" class="chip-btn accent" id="c-zphoto-btn">📷 Фото Z-отчёта</button>
-            <span id="c-zphoto-st" style="font-size:11.5px;color:var(--muted);">Фото не прикреплено</span>
+            <span id="c-zphoto-st" style="font-size:11.5px;color:var(--muted);">${cashDraft.zPhotoUrl ? '✓ Фото Z-отчёта сохранено' : (cashDraft.zPhotoOpId ? '✓ Снято (в очереди)' : 'Фото не прикреплено')}</span>
           </div>
         </div>
         <div class="center-action-wrap">
           <label class="chip-btn accent" style="cursor:pointer;padding:10px 22px;">CSV / XLS<input id="t-csv-in" type="file" accept=".csv,.xls,.xlsx,text/csv" multiple style="display:none;"></label>
-          <div id="t-csv-info" style="font-size:12px;color:var(--muted);margin-top:6px;text-align:center;"></div>
+          <div id="t-csv-info" style="font-size:12px;color:var(--muted);margin-top:6px;text-align:center;">${cashDraft.parsedBatch && cashDraft.parsedBatch.summary ? ('✓ Распознано: ' + cashDraft.parsedBatch.summary.daysCount + ' дн. · ' + fmtRub(cashDraft.parsedBatch.summary.totalRevenue)) : ''}</div>
         </div>
         <button class="btn-lg primary" id="cs">Сохранить</button>
       </div>`;
-      let parsedCashBatch = null;
-      let zReportPhotoUrl = '';
+      const syncCashDraftFromInputs = () => {
+        if (!cashDraft) return;
+        const g = (id) => { const el = document.getElementById(id); return el ? el.value : ''; };
+        cashDraft.c = g('cc');
+        cashDraft.d = g('cd');
+        cashDraft.k = g('ck');
+        cashDraft.w = g('cw');
+        cashDraft.cOpen = g('c-open');
+        cashDraft.cEnc = g('c-enc');
+        cashDraft.cFact = g('c-fact');
+        cashDraft.secBarista = g('c-barista2');
+      };
       const updateCashDiffUi = () => {
+        syncCashDraftFromInputs();
         const bEl = document.getElementById('c-diff-badge');
         if (!bEl) return;
         const cashVal = Number((document.getElementById('cc') || {}).value) || 0;
@@ -1041,7 +1113,9 @@ function render() {
         else if (Math.abs(diff) < 50) { bEl.className = 'badge warn'; bEl.textContent = 'Расхождение: ' + (diff > 0 ? '+' : '') + diff + ' ₽'; }
         else { bEl.className = 'badge bad'; bEl.textContent = '⚠️ Расхождение: ' + (diff > 0 ? '+' : '') + diff + ' ₽'; }
       };
-      ['cc','c-open','c-enc','c-fact'].forEach(id => { const el = document.getElementById(id); if (el) el.oninput = updateCashDiffUi; });
+      updateCashDiffUi();
+      ['cc','cd','ck','cw','c-open','c-enc','c-fact'].forEach(id => { const el = document.getElementById(id); if (el) el.oninput = updateCashDiffUi; });
+      const b2El = document.getElementById('c-barista2'); if (b2El) b2El.onchange = syncCashDraftFromInputs;
       const zpBtn = document.getElementById('c-zphoto-btn');
       if (zpBtn) zpBtn.onclick = () => {
         if (!window.CoffeeCameraV94) { showToast('Камера недоступна'); return; }
@@ -1053,16 +1127,21 @@ function render() {
             if (stEl) stEl.textContent = '☁ Загрузка Z-отчёта...';
             if (window.CoffeeCloudV94 && window.CoffeeCloudV94.uploadMediaToDrive) {
               activePhotoUploads++;
+              syncBusyEditingFlag();
               updateSyncPill();
               try {
                 const up = await window.CoffeeCloudV94.uploadMediaToDrive({ dataUri, userName: authed || 'Бариста', block: 'Касса', taskId: 'z_report', kind: 'z_report' });
-                zReportPhotoUrl = (up && up.url) || '';
-                if (stEl) stEl.textContent = zReportPhotoUrl ? '✓ Фото Z-отчёта сохранено' : '✓ Снято (в очереди)';
+                if (cashDraft) {
+                  cashDraft.zPhotoUrl = (up && up.url) || '';
+                  cashDraft.zPhotoOpId = (up && up.operationId) || '';
+                }
+                if (stEl) stEl.textContent = (up && up.url) ? '✓ Фото Z-отчёта сохранено' : '✓ Снято (в очереди)';
                 showToast('✓ Фото Z-отчёта прикреплено');
               } catch (_) {
                 if (stEl) stEl.textContent = '⚠️ Сохранено локально';
               } finally {
                 activePhotoUploads = Math.max(0, activePhotoUploads - 1);
+                syncBusyEditingFlag();
                 updateSyncPill();
               }
             }
@@ -1076,31 +1155,32 @@ function render() {
         if (!window.CoffeePosCsvV93) { showToast('Модуль парсера CSV не загружен'); return; }
         const loaded = await Promise.all(files.map(f => (window.CoffeePosCsvV93 && window.CoffeePosCsvV93.readCsvFile ? window.CoffeePosCsvV93.readCsvFile(f) : f.text()).then(text => ({ name: f.name, text }))));
         const staffNames = (state.staff || []).map(s => s.name).filter(Boolean);
-        parsedCashBatch = window.CoffeePosCsvV93.parsePosBatch(loaded, staffNames);
+        const batch = window.CoffeePosCsvV93.parsePosBatch(loaded, staffNames);
+        cashDraft.parsedBatch = batch;
         ev.target.value = '';
         const info = document.getElementById('t-csv-info');
-        if (!parsedCashBatch.days.length) {
-          const errMsg = (parsedCashBatch.errors && parsedCashBatch.errors[0] && parsedCashBatch.errors[0].error) || 'Проверьте формат выписки (Транзакции / Продажи CSV)';
+        if (!batch.days.length) {
+          const errMsg = (batch.errors && batch.errors[0] && batch.errors[0].error) || 'Проверьте формат выписки (Транзакции / Продажи CSV)';
           if (info) info.textContent = '⚠️ ' + errMsg;
           openModal('Ошибка чтения выписки', `<div class="card-soft" style="border:1px solid var(--bad);font-size:13px;">${esc(errMsg)}</div>`);
           return;
         }
-        const d0 = parsedCashBatch.days[parsedCashBatch.days.length - 1];
+        const d0 = batch.days[batch.days.length - 1];
         document.getElementById('cc').value = d0.cash;
         document.getElementById('cd').value = d0.card;
         document.getElementById('ck').value = d0.checks;
-        if (info) info.textContent = '✓ Распознано: ' + parsedCashBatch.summary.daysCount + ' дн. · ' + fmtRub(parsedCashBatch.summary.totalRevenue) + ' · Чеков: ' + parsedCashBatch.summary.totalChecks;
-        // Автоматическое всплывающее окно с подробной расшифровкой транзакций и продаж
+        updateCashDiffUi();
+        if (info) info.textContent = '✓ Распознано: ' + batch.summary.daysCount + ' дн. · ' + fmtRub(batch.summary.totalRevenue) + ' · Чеков: ' + batch.summary.totalChecks;
         openModal('Выписка кассы распознана ✓', `
           <div class="card-soft" style="margin-bottom:10px;border:1px solid var(--accent);">
-            <div style="font-size:12px;color:var(--muted);">Файлов: ${parsedCashBatch.summary.filesCount} · Дней: ${parsedCashBatch.summary.daysCount}</div>
-            <div style="font-size:20px;font-weight:800;margin:4px 0;">${fmtRub(parsedCashBatch.summary.totalRevenue)}</div>
-            <div style="font-size:12.5px;">💵 Нал: <b>${fmtRub(parsedCashBatch.summary.totalCash)}</b> · 💳 Безнал/Моб.: <b>${fmtRub(parsedCashBatch.summary.totalCard)}</b></div>
-            <div style="font-size:12.5px;margin-top:2px;">🧾 Чеков: <b>${parsedCashBatch.summary.totalChecks}</b> · ☕ Позиций: <b>${parsedCashBatch.summary.totalProducts}</b></div>
+            <div style="font-size:12px;color:var(--muted);">Файлов: ${batch.summary.filesCount} · Дней: ${batch.summary.daysCount}</div>
+            <div style="font-size:20px;font-weight:800;margin:4px 0;">${fmtRub(batch.summary.totalRevenue)}</div>
+            <div style="font-size:12.5px;">💵 Нал: <b>${fmtRub(batch.summary.totalCash)}</b> · 💳 Безнал/Моб.: <b>${fmtRub(batch.summary.totalCard)}</b></div>
+            <div style="font-size:12.5px;margin-top:2px;">🧾 Чеков: <b>${batch.summary.totalChecks}</b> · ☕ Позиций: <b>${batch.summary.totalProducts}</b></div>
           </div>
           <div class="stack" style="max-height:220px;overflow-y:auto;margin-bottom:12px;">
-            ${parsedCashBatch.days.map(d => `<div class="card-soft" style="font-size:12.5px;">
-              <div><b>${d.date}</b> · ${esc(d.barista || authed)}</div>
+            ${batch.days.map(d => `<div class="card-soft" style="font-size:12.5px;">
+              <div><b>${esc(d.date)}</b> · ${esc(d.barista || authed)}</div>
               <div style="margin-top:2px;">Выручка: <b>${fmtRub(d.revenue)}</b> (Нал ${fmtRub(d.cash)} / Безнал ${fmtRub(d.card)}) · Чеков: ${d.checks}${d.coffeeQty ? ' · Кофе: ' + d.coffeeQty + ' шт.' : ''}</div>
               ${d.topItems ? `<div style="font-size:11.5px;color:var(--muted);margin-top:2px;">Хиты: ${esc(d.topItems)}</div>` : ''}
               ${d.warnings && d.warnings.length ? `<div style="color:var(--warn);font-size:11.5px;margin-top:3px;">⚠️ ${d.warnings.map(esc).join(' · ')}</div>` : ''}
@@ -1114,17 +1194,19 @@ function render() {
         document.getElementById('csv-modal-fill').onclick = () => { closeModal(); showToast('Поля кассы заполнены из выписки'); };
         document.getElementById('csv-modal-save').onclick = async () => {
           const btn = document.getElementById('csv-modal-save');
+          const curBatch = cashDraft && cashDraft.parsedBatch;
+          if (!curBatch || !curBatch.days.length) return;
           if (btn) { btn.disabled = true; btn.textContent = '⏳ Сохраняем в таблицу...'; }
           const api = window.CoffeeCloudV94 || window.CoffeeCloudV93;
-          const res = api && api.importPosBatch ? await api.importPosBatch(parsedCashBatch.days, 'sum') : { ok: false };
+          const res = api && api.importPosBatch ? await api.importPosBatch(curBatch.days, 'sum') : { ok: false };
           if (res && res.ok) {
-            parsedCashBatch.days.forEach(d => {
+            curBatch.days.forEach(d => {
               const ex = state.cash.find(x => x.date === d.date);
               if (ex) { ex.cash = d.cash; ex.card = d.card; ex.revenue = d.revenue; ex.checks = d.checks; ex.barista = d.barista; ex.topItems = d.topItems; }
               else state.cash.unshift({ date: d.date, cash: d.cash, card: d.card, revenue: d.revenue, checks: d.checks, writeoff: 0, topItems: d.topItems, barista: d.barista });
             });
-            saveSharedState(state, authed, 'Импорт выписки кассы: ' + fmtRub(parsedCashBatch.summary.totalRevenue));
-            parsedCashBatch = null;
+            saveSharedState(state, authed, 'Импорт выписки кассы: ' + fmtRub(curBatch.summary.totalRevenue));
+            cashDraft = null;
             closeModal();
             showToast('✓ Выписка загружена! Чеков: ' + (res.txAdded || 0));
             render();
@@ -1134,35 +1216,56 @@ function render() {
           }
         };
       };
-      document.getElementById('cs').onclick = async () => {
-        if (document.activeElement) try { document.activeElement.blur(); } catch(_) {}
-        if (parsedCashBatch && parsedCashBatch.days.length && window.CoffeeCloudV94 && window.CoffeeCloudV94.importPosBatch) {
-          const res = await window.CoffeeCloudV94.importPosBatch(parsedCashBatch.days, 'sum');
-          if (res && res.ok) {
-            parsedCashBatch.days.forEach(d => {
-              const ex = state.cash.find(x => x.date === d.date);
-              if (ex) { ex.cash = d.cash; ex.card = d.card; ex.revenue = d.revenue; ex.checks = d.checks; ex.barista = d.barista; }
-              else state.cash.unshift({ date: d.date, cash: d.cash, card: d.card, revenue: d.revenue, checks: d.checks, writeoff: 0, topItems: d.topItems, barista: d.barista });
-            });
-            showToast('✓ Касса сохранена');
-            parsedCashBatch = null;
-            render();
-            return;
+      const csBtn = document.getElementById('cs');
+      if (csBtn) csBtn.onclick = async () => {
+        if (csBtn.disabled) return;
+        csBtn.disabled = true;
+        const prevCsTxt = csBtn.textContent;
+        csBtn.textContent = '⏳ Сохранение...';
+        try {
+          if (document.activeElement) try { document.activeElement.blur(); } catch(_) {}
+          const curBatch = cashDraft && cashDraft.parsedBatch;
+          if (curBatch && curBatch.days.length && window.CoffeeCloudV94 && window.CoffeeCloudV94.importPosBatch) {
+            const res = await window.CoffeeCloudV94.importPosBatch(curBatch.days, 'sum');
+            if (res && res.ok) {
+              curBatch.days.forEach(d => {
+                const ex = state.cash.find(x => x.date === d.date);
+                if (ex) { ex.cash = d.cash; ex.card = d.card; ex.revenue = d.revenue; ex.checks = d.checks; ex.barista = d.barista; }
+                else state.cash.unshift({ date: d.date, cash: d.cash, card: d.card, revenue: d.revenue, checks: d.checks, writeoff: 0, topItems: d.topItems, barista: d.barista });
+              });
+              showToast('✓ Касса сохранена');
+              cashDraft = null;
+              render();
+              return;
+            }
           }
+          const c=Number(document.getElementById('cc').value)||0, d=Number(document.getElementById('cd').value)||0, k=Number(document.getElementById('ck').value)||0, w=Number(document.getElementById('cw').value)||0;
+          const cOpen = Number((document.getElementById('c-open') || {}).value) || 0;
+          const cEnc = Number((document.getElementById('c-enc') || {}).value) || 0;
+          const factRaw = (document.getElementById('c-fact') || {}).value;
+          const hasFact = (factRaw !== undefined && String(factRaw).trim() !== '');
+          const cFact = hasFact ? (Number(factRaw) || 0) : null;
+          const cDiff = hasFact ? Math.round((cFact - (cOpen + c - cEnc)) * 100) / 100 : null;
+          const ex = state.cash.find(x => x.date === cashToday);
+          const secBarista = String((document.getElementById('c-barista2') || {}).value || '').trim();
+          const metaObj = {
+            zPhotoUrl: (cashDraft && cashDraft.zPhotoUrl) || (ex && ex.zPhotoUrl) || '',
+            zPhotoOpId: (cashDraft && cashDraft.zPhotoOpId) || '',
+            cashOpening: cOpen,
+            cashEncashment: cEnc,
+            cashFact: cFact,
+            cashDiff: cDiff,
+            secondBarista: secBarista
+          };
+          if (ex) { ex.cash=c; ex.card=d; ex.revenue=c+d; ex.checks=k; ex.writeoff=w; ex.barista=authed; Object.assign(ex, metaObj); }
+          else state.cash.unshift(Object.assign({ date: cashToday, cash:c, card:d, revenue:c+d, checks:k, writeoff:w, topItems:'', barista:authed }, metaObj));
+          saveSharedState(state, authed, 'Закрыта касса (' + cashToday + '): ' + fmtRub(c+d));
+          cashDraft = null;
+          showToast('✓ Касса сохранена' + (cDiff !== null && Math.abs(cDiff) >= 50 ? ' (⚠️ расхождение отправлено владельцу)' : ''));
+          render();
+        } finally {
+          if (csBtn && csBtn.isConnected) { csBtn.disabled = false; csBtn.textContent = prevCsTxt; }
         }
-        const c=Number(document.getElementById('cc').value)||0, d=Number(document.getElementById('cd').value)||0, k=Number(document.getElementById('ck').value)||0, w=Number(document.getElementById('cw').value)||0;
-        const cOpen = Number((document.getElementById('c-open') || {}).value) || 0;
-        const cEnc = Number((document.getElementById('c-enc') || {}).value) || 0;
-        const factRaw = (document.getElementById('c-fact') || {}).value;
-        const hasFact = (factRaw !== undefined && String(factRaw).trim() !== '');
-        const cFact = hasFact ? (Number(factRaw) || 0) : null;
-        const cDiff = hasFact ? Math.round((cFact - (cOpen + c - cEnc)) * 100) / 100 : null;
-        const ex = state.cash.find(x=>x.date===getTodayISO());
-        const secBarista = String((document.getElementById('c-barista2') || {}).value || '').trim();
-        const metaObj = { zPhotoUrl: zReportPhotoUrl || (ex && ex.zPhotoUrl) || '', cashOpening: cOpen, cashEncashment: cEnc, cashFact: cFact, cashDiff: cDiff, secondBarista: secBarista };
-        if (ex) { ex.cash=c; ex.card=d; ex.revenue=c+d; ex.checks=k; ex.writeoff=w; ex.barista=authed; Object.assign(ex, metaObj); }
-        else state.cash.unshift(Object.assign({ date:getTodayISO(), cash:c, card:d, revenue:c+d, checks:k, writeoff:w, topItems:'', barista:authed }, metaObj));
-        saveSharedState(state, authed, 'Закрыта касса: ' + fmtRub(c+d)); showToast('✓ Касса сохранена' + (cDiff !== null && Math.abs(cDiff) >= 50 ? ' (⚠️ расхождение отправлено владельцу)' : '')); render();
       };
       return;
     }
@@ -1176,64 +1279,80 @@ function render() {
       const ttkItems = state.ttk || [];
       const otherItems = (state.announcements || []).map(a => ({ title: a.title || 'Стандарт', text: a.text || a.body || '' }));
 
-      let contentHtml = '';
-      if (q) {
-        const hits = [];
-        ttkItems.filter(k => (k.name + ' ' + k.recipe + ' ' + k.cat).toLowerCase().includes(q)).forEach(k => {
-          hits.push(`<div class="card-soft"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;"><b>${esc(k.name)}</b><span class="badge accent">${k.price} ₽</span></div><div style="font-size:11.5px;color:var(--muted);margin:2px 0 4px;">Рецептура · ${esc(k.vol)}</div><div style="font-size:12.5px;">${esc(k.recipe)}</div></div>`);
-        });
-        deedsItems.filter(d => (d.title + ' ' + d.instruction).toLowerCase().includes(q)).forEach(d => {
-          hits.push(`<div class="card-soft"><b>${esc(d.title)}</b><div style="font-size:11.5px;color:var(--muted);margin:2px 0 4px;">Карта добрых дел</div><div style="font-size:12.5px;">${esc(d.instruction)}</div></div>`);
-        });
-        shiftItems.filter(b => b.name.toLowerCase().includes(q)).forEach(b => {
-          hits.push(`<div class="card-soft" style="display:flex;justify-content:space-between;align-items:center;"><div><b>${esc(b.name)}</b><div style="font-size:11.5px;color:var(--muted);">Сделать на смене · ${b.openTime}–${b.deadline}</div></div><button class="chip-btn accent" data-go-blk="${esc(b.name)}">Открыть</button></div>`);
-        });
-        contentHtml = `<div class="stack" style="padding-bottom:64px;">${hits.length ? hits.join('') : '<div class="card-soft" style="text-align:center;color:var(--muted);">Ничего не найдено</div>'}</div>`;
-      } else if (!baseCat) {
-        contentHtml = `<div class="cat-grid" style="padding-bottom:64px;">
-          <button type="button" class="cat-card" data-cat="shift"><span class="cat-ico-wrap"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect width="6" height="4" x="9" y="3" rx="1"/><path d="m9 14 2 2 4-4"/></svg></span><span class="cat-name">Сделать на смене</span><span class="cat-cnt">${shiftItems.length} этапов</span></button>
-          <button type="button" class="cat-card" data-cat="deeds"><span class="cat-ico-wrap"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span><span class="cat-name">Карта добрых дел</span><span class="cat-cnt">${deedsItems.length} пунктов</span></button>
-          <button type="button" class="cat-card" data-cat="ttk"><span class="cat-ico-wrap"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v2M10 2v2M14 2v2"/></svg></span><span class="cat-name">Рецептура</span><span class="cat-cnt">${ttkItems.length} позиций</span></button>
-          <button type="button" class="cat-card" data-cat="other"><span class="cat-ico-wrap"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg></span><span class="cat-name">Прочее</span><span class="cat-cnt">${otherItems.length || 'Стандарты'}</span></button>
-        </div>`;
-      } else {
+      const renderTtkContentHtml = () => {
+        const q = ttkQ.trim().toLowerCase();
+        if (q) {
+          const hits = [];
+          ttkItems.filter(k => (k.name + ' ' + k.recipe + ' ' + k.cat).toLowerCase().includes(q)).forEach(k => {
+            hits.push(`<div class="card-soft"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;"><b>${esc(k.name)}</b><span class="badge accent">${esc(k.price)} ₽</span></div><div style="font-size:11.5px;color:var(--muted);margin:2px 0 4px;">Рецептура · ${esc(k.vol)}</div><div style="font-size:12.5px;">${esc(k.recipe)}</div></div>`);
+          });
+          deedsItems.filter(d => (d.title + ' ' + d.instruction).toLowerCase().includes(q)).forEach(d => {
+            hits.push(`<div class="card-soft"><b>${esc(d.title)}</b><div style="font-size:11.5px;color:var(--muted);margin:2px 0 4px;">Карта добрых дел</div><div style="font-size:12.5px;">${esc(d.instruction)}</div></div>`);
+          });
+          shiftItems.filter(b => b.name.toLowerCase().includes(q)).forEach(b => {
+            hits.push(`<div class="card-soft" style="display:flex;justify-content:space-between;align-items:center;"><div><b>${esc(b.name)}</b><div style="font-size:11.5px;color:var(--muted);">Сделать на смене · ${esc(b.openTime)}–${esc(b.deadline)}</div></div><button class="chip-btn accent" data-go-blk="${esc(b.name)}">Открыть</button></div>`);
+          });
+          return `<div class="stack" style="padding-bottom:64px;">${hits.length ? hits.join('') : '<div class="card-soft" style="text-align:center;color:var(--muted);">Ничего не найдено</div>'}</div>`;
+        }
+        if (!baseCat) {
+          return `<div class="cat-grid" style="padding-bottom:64px;">
+            <button type="button" class="cat-card" data-cat="shift"><span class="cat-ico-wrap"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect width="6" height="4" x="9" y="3" rx="1"/><path d="m9 14 2 2 4-4"/></svg></span><span class="cat-name">Сделать на смене</span><span class="cat-cnt">${shiftItems.length} этапов</span></button>
+            <button type="button" class="cat-card" data-cat="deeds"><span class="cat-ico-wrap"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span><span class="cat-name">Карта добрых дел</span><span class="cat-cnt">${deedsItems.length} пунктов</span></button>
+            <button type="button" class="cat-card" data-cat="ttk"><span class="cat-ico-wrap"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v2M10 2v2M14 2v2"/></svg></span><span class="cat-name">Рецептура</span><span class="cat-cnt">${ttkItems.length} позиций</span></button>
+            <button type="button" class="cat-card" data-cat="other"><span class="cat-ico-wrap"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg></span><span class="cat-name">Прочее</span><span class="cat-cnt">${otherItems.length || 'Стандарты'}</span></button>
+          </div>`;
+        }
         const catTitles = { shift: 'Сделать на смене', deeds: 'Карта добрых дел', ttk: 'Рецептура', other: 'Прочее' };
         let listHtml = '';
         if (baseCat === 'shift') {
           listHtml = shiftItems.map(b => {
             const st = getBlkSt(b);
-            return `<div class="card-soft" style="display:flex;justify-content:space-between;align-items:center;"><div><b>${esc(b.name)}</b><div style="font-size:11.5px;color:var(--muted);">${b.openTime}–${b.deadline} · ${st.label}</div></div>${st.open?`<button class="chip-btn accent" data-go-blk="${esc(b.name)}">Открыть</button>`:`<span class="badge ${st.cls}">${st.code==='done'?'✓':'🔒'}</span>`}</div>`;
+            return `<div class="card-soft" style="display:flex;justify-content:space-between;align-items:center;"><div><b>${esc(b.name)}</b><div style="font-size:11.5px;color:var(--muted);">${esc(b.openTime)}–${esc(b.deadline)} · ${esc(st.label)}</div></div>${st.open?`<button class="chip-btn accent" data-go-blk="${esc(b.name)}">Открыть</button>`:`<span class="badge ${st.cls}">${st.code==='done'?'✓':'🔒'}</span>`}</div>`;
           }).join('');
         } else if (baseCat === 'deeds') {
           listHtml = deedsItems.length
             ? deedsItems.map(d => `<div class="card-soft"><b>${esc(d.title)}</b><div style="font-size:12.5px;color:var(--muted);margin-top:4px;">${esc(d.instruction||'')}</div></div>`).join('')
             : '<div class="card-soft" style="color:var(--muted);text-align:center;">Пункты появятся из Google Таблицы</div>';
         } else if (baseCat === 'ttk') {
-          listHtml = ttkItems.map(k => `<div class="card-soft"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;"><b>${esc(k.name)}</b><span class="badge accent">${k.price} ₽</span></div><div style="font-size:11.5px;color:var(--muted);margin:2px 0 5px;">${esc(k.vol)} · ${esc(k.cat)}</div><div style="font-size:12.5px;">${esc(k.recipe)}</div></div>`).join('');
+          listHtml = ttkItems.map(k => `<div class="card-soft"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;"><b>${esc(k.name)}</b><span class="badge accent">${esc(k.price)} ₽</span></div><div style="font-size:11.5px;color:var(--muted);margin:2px 0 5px;">${esc(k.vol)} · ${esc(k.cat)}</div><div style="font-size:12.5px;">${esc(k.recipe)}</div></div>`).join('');
         } else {
           listHtml = otherItems.length
             ? otherItems.map(o => `<div class="card-soft"><b>${esc(o.title)}</b><div style="font-size:12.5px;color:var(--muted);margin-top:4px;">${esc(o.text)}</div></div>`).join('')
             : '<div class="card-soft"><b>Стандарты Coffee Illy</b><div style="font-size:12.5px;color:var(--muted);margin-top:4px;">Чистота стойки, свежий помол, улыбка каждому гостю.</div></div>';
         }
-        contentHtml = `<div style="display:flex;align-items:center;gap:8px;"><button type="button" class="chip-btn" id="cat-back">← Категории</button><b style="font-size:15px;">${esc(catTitles[baseCat]||'')}</b></div><div class="stack" style="padding-bottom:64px;">${listHtml}</div>`;
-      }
+        return `<div style="display:flex;align-items:center;gap:8px;"><button type="button" class="chip-btn" id="cat-back">← Категории</button><b style="font-size:15px;">${esc(catTitles[baseCat]||'')}</b></div><div class="stack" style="padding-bottom:64px;">${listHtml}</div>`;
+      };
 
-      body.innerHTML = contentHtml + `<div class="bottom-search-wrap"><div class="bottom-search-inner"><span class="bottom-search-ico"><svg class="ui-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><input id="tq" value="${esc(ttkQ)}" placeholder="Найти блюдо, рецепт или этап..." enterkeyhint="search">${ttkQ?'<button type="button" class="bottom-search-clear" id="tq-clr" aria-label="Очистить поиск">✕</button>':''}</div></div>`;
+      const bindTtkHandlers = () => {
+        body.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { baseCat = b.dataset.cat; render(); });
+        const cb = document.getElementById('cat-back'); if (cb) cb.onclick = () => { baseCat = ''; render(); };
+        body.querySelectorAll('[data-go-blk]').forEach(b => b.onclick = () => { tab = 'checklists'; activeBlock = b.dataset.goBlk; finishedBlock = ''; confirmFinish = false; stepIdx = 0; instOpen = true; render(); });
+      };
+
+      body.innerHTML = `<div id="ttk-content">${renderTtkContentHtml()}</div><div class="bottom-search-wrap"><div class="bottom-search-inner"><span class="bottom-search-ico"><svg class="ui-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><input id="tq" value="${esc(ttkQ)}" placeholder="Найти блюдо, рецепт или этап..." enterkeyhint="search"><button type="button" class="bottom-search-clear" id="tq-clr" aria-label="Очистить поиск" style="display:${ttkQ ? 'inline-flex' : 'none'};">✕</button></div></div>`;
+      bindTtkHandlers();
       const tqClr = document.getElementById('tq-clr');
-      if (tqClr) tqClr.onclick = () => { ttkQ = ''; render(); const el = document.getElementById('tq'); if (el) el.focus(); };
+      const updateTtkListOnly = () => {
+        const wrap = document.getElementById('ttk-content');
+        if (wrap) {
+          wrap.innerHTML = renderTtkContentHtml();
+          bindTtkHandlers();
+        }
+        if (tqClr) tqClr.style.display = ttkQ ? 'inline-flex' : 'none';
+      };
+      if (tqClr) tqClr.onclick = () => {
+        ttkQ = '';
+        const el = document.getElementById('tq');
+        if (el) { el.value = ''; el.focus(); }
+        updateTtkListOnly();
+      };
       const tq = document.getElementById('tq');
       if (tq) {
         tq.oninput = e => {
-          const pos = e.target.selectionStart;
           ttkQ = e.target.value;
-          render();
-          const el2 = document.getElementById('tq');
-          if (el2) { el2.focus(); try { el2.setSelectionRange(pos, pos); } catch(_) {} }
+          updateTtkListOnly();
         };
       }
-      body.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { baseCat = b.dataset.cat; render(); });
-      const cb = document.getElementById('cat-back'); if (cb) cb.onclick = () => { baseCat = ''; render(); };
-      body.querySelectorAll('[data-go-blk]').forEach(b => b.onclick = () => { tab = 'checklists'; activeBlock = b.dataset.goBlk; finishedBlock = ''; confirmFinish = false; stepIdx = 0; instOpen = true; render(); });
       return;
     }
 
@@ -1252,33 +1371,52 @@ function render() {
           <button class="btn-lg primary" id="ns">Сохранить</button>
         `);
         let incPhotoUrl = '';
+        let incPhotoOpId = '';
+        let incPhotoPromise = null;
         document.getElementById('n-cam').onclick = () => {
           if (!window.CoffeeCameraV94) return;
           window.CoffeeCameraV94.open({
             title: 'Медиа к задаче',
-            onCaptured: async (dataUri, meta) => {
+            onCaptured: (dataUri, meta) => {
               const mType = (meta && meta.mediaType) || 'image';
               const stEl = document.getElementById('n-cam-st');
               if (stEl) stEl.textContent = '☁ Загрузка…';
               if (window.CoffeeCloudV94) {
                 activePhotoUploads++;
-                try {
-                  const up = await window.CoffeeCloudV94.uploadMediaToDrive({ dataUri, userName: authed || 'Бариста', block: 'Задача', kind: mType === 'video' ? 'incident_video' : 'incident' });
-                  incPhotoUrl = (up && up.url) || '';
-                  if (stEl) stEl.textContent = incPhotoUrl ? (mType === 'video' ? '✓ Видео прикреплено' : '✓ Фото прикреплено') : '✓ Снято';
-                } catch (_) {
-                  if (stEl) stEl.textContent = '⚠️ Ошибка загрузки — сохранено локально';
-                } finally {
-                  activePhotoUploads = Math.max(0, activePhotoUploads - 1);
-                }
+                syncBusyEditingFlag();
+                incPhotoPromise = (async () => {
+                  try {
+                    const up = await window.CoffeeCloudV94.uploadMediaToDrive({ dataUri, userName: authed || 'Бариста', block: 'Задача', kind: mType === 'video' ? 'incident_video' : 'incident' });
+                    incPhotoUrl = (up && up.url) || '';
+                    incPhotoOpId = (up && up.operationId) || '';
+                    if (stEl) stEl.textContent = incPhotoUrl ? (mType === 'video' ? '✓ Видео прикреплено' : '✓ Фото прикреплено') : '✓ Снято (в очереди)';
+                  } catch (_) {
+                    if (stEl) stEl.textContent = '⚠️ Ошибка загрузки — сохранено локально';
+                  } finally {
+                    activePhotoUploads = Math.max(0, activePhotoUploads - 1);
+                    syncBusyEditingFlag();
+                  }
+                })();
               }
             }
           });
         };
-        document.getElementById('ns').onclick = () => {
-          const z = document.getElementById('nz').value;
-          state.incidents.unshift({ id:'INC-'+Math.floor(100+Math.random()*899), date:getTodayISO(), time:(window.CoffeeCloudV94?window.CoffeeCloudV94.localHHMM():'13:25'), step:z, text:document.getElementById('nt').value.trim()||'Задача', priority:document.getElementById('np').value, status:'Новая проблема', who:authed, owner:'Администратор', photoUrl: incPhotoUrl });
-          saveSharedState(state, authed, 'Внеплановая поломка: ' + z); closeModal(); showToast('✓ Задача сохранена'); render();
+        const nsBtn = document.getElementById('ns');
+        if (nsBtn) nsBtn.onclick = async () => {
+          if (nsBtn.disabled) return;
+          nsBtn.disabled = true;
+          const prevNsTxt = nsBtn.textContent;
+          nsBtn.textContent = '⏳ Сохранение...';
+          try {
+            if (incPhotoPromise) {
+              await Promise.race([incPhotoPromise, new Promise(res => setTimeout(res, 5000))]);
+            }
+            const z = document.getElementById('nz').value;
+            state.incidents.unshift({ id:'INC-'+Math.floor(100+Math.random()*899), date:getTodayISO(), time:(window.CoffeeCloudV94?window.CoffeeCloudV94.localHHMM():'13:25'), step:z, text:document.getElementById('nt').value.trim()||'Задача', priority:document.getElementById('np').value, status:'Новая проблема', who:authed, owner:'Администратор', photoUrl: incPhotoUrl, photoOpId: incPhotoOpId });
+            saveSharedState(state, authed, 'Внеплановая поломка: ' + z); closeModal(); showToast('✓ Задача сохранена'); render();
+          } finally {
+            if (nsBtn && nsBtn.isConnected) { nsBtn.disabled = false; nsBtn.textContent = prevNsTxt; }
+          }
         };
       };
     }
@@ -1325,91 +1463,27 @@ function render() {
   document.querySelectorAll('#bnav button').forEach(b => b.onclick = () => { tab = b.dataset.t; render(); var bd = document.getElementById('body'); if (bd) { bd.classList.remove('tab-enter'); void bd.offsetWidth; bd.classList.add('tab-enter'); } });
   render();
 
-  setInterval(() => { const _c = document.getElementById('hdr-clock'); if (_c && window.CoffeeCloudV93) _c.textContent = window.CoffeeCloudV93.localHHMM(); }, 15000);
+  if (document.getElementById('hdr-clock')) {
+    setInterval(() => { const _c = document.getElementById('hdr-clock'); if (_c && window.CoffeeCloudV93) _c.textContent = window.CoffeeCloudV93.localHHMM(); }, 15000);
+  }
   function openSyncStatusModal() {
-    const api = window.CoffeeCloudV94;
-    const stInfo = (api && api.getSyncStatus) ? api.getSyncStatus(state) : { online: navigator.onLine !== false, pendingCount: 0, failedCount: 0, foreignPendingCount: 0, totalUnsynced: 0, lastRttMs: 0 };
-    const pend = (api && api.getPendingOps) ? api.getPendingOps() : [];
-    const failed = (api && api.getFailedOps) ? api.getFailedOps() : [];
-    const labels = {
-      upload_photo: '📷 Фото/видео на Drive',
-      submit_checklist: '✅ Сдача чек-листа',
-      save_checklist_draft: '📝 Прогресс чек-листа',
-      submit_cash: '💰 Закрытие кассы',
-      report_standalone_incident: '⚠️ Поломка',
-      staff_checkin: '👋 Вход на смену',
-      save_staff_notif_prefs: '🔔 Настройки уведомлений'
-    };
-    const renderRow = (op, isFail) => {
-      const title = labels[op.action] || op.action;
-      const blk = (op.payload && op.payload.block) ? (' · «' + esc(op.payload.block) + '»') : '';
-      const who = op.ownerName ? (' · ' + esc(op.ownerName)) : '';
-      const err = op.lastError ? ('<div style="font-size:11px;color:var(--bad);margin-top:2px;">' + esc(String(op.lastError).slice(0, 90)) + '</div>') : '';
-      return `<div class="card-soft" style="padding:8px 10px;font-size:12.5px;"><div style="display:flex;justify-content:space-between;gap:8px;"><b>${title}${blk}</b><span class="badge ${isFail?'bad':'warn'}">${isFail?'Ошибка':'В очереди'}</span></div><div style="font-size:11px;color:var(--muted);">${who.replace(/^ · /,'') || 'Система'} · попыток: ${op.attempts||0}</div>${err}</div>`;
-    };
-    const listHtml = (pend.length || failed.length)
-      ? `<div class="stack" style="max-height:220px;overflow-y:auto;margin-bottom:10px;">${pend.map(x=>renderRow(x,false)).join('')}${failed.map(x=>renderRow(x,true)).join('')}</div>`
-      : `<div class="card-soft" style="text-align:center;padding:14px;margin-bottom:10px;color:var(--good);font-weight:600;">✓ Все данные и файлы сохранены на сервере</div>`;
-    const errBanner = state.syncError ? `<div class="card-soft" style="margin-bottom:10px;font-size:12px;color:var(--bad);border:1px solid rgba(239,68,68,.35);">⚠️ Причина: <b>${esc(String(state.syncError).slice(0, 140))}</b></div>` : '';
-    const verInfo = `<div style="font-size:11.5px;color:var(--muted);margin-bottom:8px;">Приложение: <b>${esc((window.COFFEE_CONFIG && window.COFFEE_CONFIG.APP_VERSION) || 'v99.12.9')}</b>${state.serverVersion ? (' · Сервер: <b>' + esc(state.serverVersion) + '</b>') : ''}${state.lastSyncAt ? (' · Обновлено: ' + esc(state.lastSyncAt)) : ''}</div>`;
-    openModal('Статус синхронизации', `
-      <div class="card-soft" style="margin-bottom:10px;font-size:12.5px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-        <span>Связь: <b style="color:${stInfo.online?'var(--good)':'var(--warn)'};">${stInfo.online?'Онлайн':'Офлайн'}</b>${stInfo.lastRttMs?' · отклик ~'+(stInfo.lastRttMs/1000).toFixed(1)+' с':''}</span>
-        <span>В очереди: <b>${pend.length}</b> · Ошибок: <b>${failed.length}</b></span>
-      </div>
-      ${verInfo}
-      ${errBanner}
-      ${listHtml}
-      <div style="display:flex;gap:8px;flex-wrap:wrap;">
-        <button class="btn-lg primary" id="sync-now-btn" style="flex:1;">⚡ Синхронизировать сейчас</button>
-        ${(pend.length || failed.length) ? '<button class="btn-lg soft" id="sync-clear-btn">🗑 Очистить застрявшие</button>' : ''}
-      </div>
-      <button type="button" class="chip-btn" id="sync-hard-reload" style="width:100%;margin-top:8px;justify-content:center;">🔄 Обновить приложение (сброс кэша)</button>
-    `);
-    const snb = document.getElementById('sync-now-btn');
-    if (snb) snb.onclick = async () => {
-      if (navigator.onLine === false) { showToast('Нет интернета — данные отправятся автоматически при подключении'); return; }
-      snb.disabled = true; snb.textContent = 'Синхронизация...';
-      try {
-        if (api && api.retryFailedOps && failed.length) await api.retryFailedOps();
-        if (api && api.flushOutbox) await api.flushOutbox(true);
-        if (terminalCloudLoop && terminalCloudLoop.pullNow) await terminalCloudLoop.pullNow(true);
-        updateSyncPill();
-        render();
-        const after = (api && api.getSyncStatus) ? api.getSyncStatus(state) : { totalUnsynced: 0, online: true };
-        if (after.totalUnsynced === 0 && after.online) { closeModal(); showToast('✓ Данные обновлены из Google Таблицы!'); }
-        else { openSyncStatusModal(); showToast(after.online ? ('⏳ Осталось: ' + pluralFiles(after.totalUnsynced)) : '⚠️ Нет ответа от сервера — проверьте VPN/сеть'); }
-      } catch (_) {
-        showToast('Ошибка связи с сервером');
-      } finally {
-        if (snb && snb.isConnected) { snb.disabled = false; snb.textContent = '⚡ Синхронизировать сейчас'; }
-      }
-    };
-    const scb = document.getElementById('sync-clear-btn');
-    if (scb) scb.onclick = async () => {
-      if (!(await appConfirm('Очистить очередь?', 'Удалить зависшие неотправленные элементы из локальной очереди? Убедитесь, что они уже не нужны.', 'Очистить', true))) return;
-      if (api && api.clearStaleOps) api.clearStaleOps();
-      updateSyncPill();
-      closeModal();
-      showToast('✓ Зависшие элементы очищены');
-    };
-    const hrb = document.getElementById('sync-hard-reload');
-    if (hrb) hrb.onclick = async () => {
-      try {
-        if ('serviceWorker' in navigator) {
-          const regs = await navigator.serviceWorker.getRegistrations();
-          await Promise.all(regs.map(r => r.unregister()));
-        }
-        if ('caches' in window) {
-          const ks = await caches.keys();
-          await Promise.all(ks.filter(k => k.indexOf('coffee-illy-') === 0).map(k => caches.delete(k)));
-        }
-      } catch (_) {}
-      location.reload();
-    };
+    if (window.CoffeeShared && window.CoffeeShared.openSyncStatusModal) {
+      window.CoffeeShared.openSyncStatusModal({
+        openModal,
+        closeModal,
+        state,
+        cloudApi: window.CoffeeCloudV94 || window.CoffeeCloudV93,
+        pullNow: (force) => terminalCloudLoop && terminalCloudLoop.pullNow && terminalCloudLoop.pullNow(force),
+        onAfterSync: () => { updateSyncPill(); render(); },
+        showToast
+      });
+    }
   }
   const _sp = document.getElementById('hdr-sync-pill');
-  if (_sp) _sp.onclick = () => { updateSyncPill(); openSyncStatusModal(); };
+  if (_sp) {
+    _sp.onclick = () => { updateSyncPill(); openSyncStatusModal(); };
+    _sp.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); _sp.click(); } };
+  }
   let terminalCloudLoop = null;
   runAutoLogin();
   if (window.CoffeeCloudV93) {

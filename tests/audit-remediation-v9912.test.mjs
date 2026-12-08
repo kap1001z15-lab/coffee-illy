@@ -248,12 +248,15 @@ test('Stage 8: saveAllSettings_ pre-validates all items and prevents partial wri
 
 test('Stage 9: app-index.js sanitizes mediaObj.preview URLs (blocks javascript:/data:text/html, allows data:image/blob/https)', () => {
   const idxCode = fs.readFileSync(path.join(ROOT, 'js', 'app-index.js'), 'utf8');
-  assert.ok(idxCode.includes('const safeMediaUrl ='), 'safeMediaUrl helper must exist in js/app-index.js');
+  const sharedCode = fs.readFileSync(path.join(ROOT, 'js', 'shared-ui.js'), 'utf8');
+  assert.ok(idxCode.includes('safeMediaUrl'), 'safeMediaUrl helper must exist in js/app-index.js');
   assert.ok(idxCode.includes('src="${esc(safePreview)}"'), 'media preview src must be escaped via esc(safePreview)');
 
-  const fnMatch = idxCode.match(/const safeMediaUrl = \(u\) => \{[\s\S]*?\};/);
-  assert.ok(fnMatch, 'safeMediaUrl implementation must be extractable');
-  const safeMediaUrl = vm.runInNewContext(`(${fnMatch[0].replace(/^const safeMediaUrl = /, '').replace(/;$/, '')})`);
+  const sbx = { window: {} };
+  sbx.window = sbx;
+  vm.createContext(sbx);
+  vm.runInContext(sharedCode, sbx);
+  const safeMediaUrl = sbx.CoffeeShared.safeMediaUrl;
 
   assert.equal(safeMediaUrl('javascript:alert(1)'), '');
   assert.equal(safeMediaUrl('data:text/html;base64,PHNjcmlwdD4='), '');

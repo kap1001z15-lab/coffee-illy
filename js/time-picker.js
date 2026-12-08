@@ -44,10 +44,17 @@
   }
 
   var activeOverlay = null;
+  var activeCloseFn = null;
+
+  function escTp(s) {
+    return String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
 
   function open(opts) {
     opts = opts || {};
-    if (activeOverlay && activeOverlay.parentNode) {
+    if (typeof activeCloseFn === 'function') {
+      try { activeCloseFn(); } catch (_) {}
+    } else if (activeOverlay && activeOverlay.parentNode) {
       activeOverlay.parentNode.removeChild(activeOverlay);
     }
     var parsed = parseHHMM(opts.value || '08:30');
@@ -64,8 +71,9 @@
     function close() {
       document.removeEventListener('keydown', onKey);
       if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
-      if (activeOverlay === overlay) activeOverlay = null;
+      if (activeOverlay === overlay) { activeOverlay = null; activeCloseFn = null; }
     }
+    activeCloseFn = close;
 
     function syncFromInputs() {
       if (liveH) {
@@ -110,7 +118,7 @@
         '<div class="m3-sel-handle"></div>' +
         '<div class="ios-tp-head">' +
           '<button type="button" class="m3-tp-btn" data-act="cancel">Отмена</button>' +
-          '<div class="ios-tp-title">' + (opts.title || 'Выбор времени') + '</div>' +
+          '<div class="ios-tp-title">' + escTp(opts.title || 'Выбор времени') + '</div>' +
           '<button type="button" class="m3-tp-btn primary" data-act="ok">Готово</button>' +
         '</div>' +
         '<div class="ios-tp-manual" aria-label="Ручной ввод времени">' +
@@ -140,7 +148,8 @@
     var mWheel = overlay.querySelector('[data-wheel="minute"]');
     var liveH = overlay.querySelector('[data-live-h]');
     var liveM = overlay.querySelector('[data-live-m]');
-    var isSyncingWheel = false;
+    var isSyncingHour = false;
+    var isSyncingMin = false;
 
     function markActive(wheel, val) {
       var nodes = wheel.querySelectorAll('.ios-tp-item');
@@ -151,14 +160,20 @@
 
     function scrollWheelTo(wheel, val, smooth) {
       if (!wheel) return;
-      isSyncingWheel = true;
+      if (wheel === hWheel) isSyncingHour = true;
+      else isSyncingMin = true;
+      var firstIt = wheel.querySelector('.ios-tp-item');
+      if (firstIt && firstIt.offsetHeight > 20) ITEM_H = firstIt.offsetHeight;
       if (smooth && wheel.scrollTo) {
         wheel.scrollTo({ top: val * ITEM_H, behavior: 'smooth' });
       } else {
         wheel.scrollTop = val * ITEM_H;
       }
       markActive(wheel, val);
-      setTimeout(function () { isSyncingWheel = false; }, 160);
+      setTimeout(function () {
+        if (wheel === hWheel) isSyncingHour = false;
+        else isSyncingMin = false;
+      }, 160);
     }
 
     function setHour(v, fromInput) {
@@ -230,7 +245,7 @@
     function wireWheel(wheel, maxVal, onChange) {
       var snapTimer = null;
       wheel.addEventListener('scroll', function () {
-        if (isSyncingWheel) return;
+        if (wheel === hWheel ? isSyncingHour : isSyncingMin) return;
         var idx = Math.max(0, Math.min(maxVal, Math.round(wheel.scrollTop / ITEM_H)));
         onChange(idx);
         clearTimeout(snapTimer);
@@ -348,7 +363,7 @@
     inp.addEventListener('input', function () {
       var raw = String(inp.value || '');
       var cleaned = raw.replace(/[^\d:]/g, '');
-      if (cleaned.indexOf(':') === -1 && cleaned.length >= 3) {
+      if (cleaned.indexOf(':') === -1 && cleaned.length >= 4) {
         cleaned = cleaned.slice(0, 2) + ':' + cleaned.slice(2, 4);
       }
       if (cleaned.length > 5) cleaned = cleaned.slice(0, 5);

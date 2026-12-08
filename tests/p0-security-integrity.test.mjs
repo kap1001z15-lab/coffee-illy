@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(__dirname, '..');
@@ -185,7 +185,7 @@ test('P0.5 POS CSV re-import is idempotent for warehouse deduction and uses comp
   const tok = ch.sessionToken;
 
   const beans0 = sandbox.getSeededInventory_(mockSs).find((x) => x.id === 'inv_beans_illy').stock;
-  const csvMod = await import(csvPath);
+  const csvMod = await import(pathToFileURL(csvPath).href);
   const csvParser = csvMod.default || csvMod;
   const sampleCsv = 'Дата;Кассир;Товар;Количество;Сумма\n2026-11-20;Сырбу;Капучино;10;190';
   const parsed = csvParser.parsePosBatch([{ name: 'report_2026-11-20.csv', text: sampleCsv }]);
@@ -223,7 +223,7 @@ test('P0.5 POS CSV re-import is idempotent for warehouse deduction and uses comp
 
 test('P0.1/P0.4/P1.4/P1.5/Sec6/Sec7 Audit Hardening: strict admin/staff session isolation, submit_checklist contract, honest finance label, single SW registration', () => {
   const cs = fs.readFileSync(path.join(root, 'js/cloud-sync.js'), 'utf8');
-  const dash = (fs.readFileSync(path.join(root, 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
+  const dash = (fs.readFileSync(path.join(root, 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'shared-ui.js'), 'utf8'));
   const gasPath = fs.existsSync(path.join(root, 'gas/Code.gs'))
     ? path.join(root, 'gas/Code.gs')
     : path.join(root, 'gas', 'Code.gs');

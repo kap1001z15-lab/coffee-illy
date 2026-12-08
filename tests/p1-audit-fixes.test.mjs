@@ -13,20 +13,21 @@ const gasPath = fs.existsSync(path.resolve(root, 'gas/Code.gs'))
   : path.resolve(root, 'Code.gs');
 const hasGas = fs.existsSync(gasPath);
 
-test('Audit #1: sw.js uses v99-12-9, ignoreSearch:true, and never returns index.html for offline JS/CSS', () => {
+test('Audit #1: sw.js uses v100-0-0, versioned ?v= cache matching, and never returns index.html for offline JS/CSS', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(root, 'package.json'), 'utf8'));
+  const ver = String(pkg.version || '100.0.0');
   const sw = fs.readFileSync(path.resolve(root, 'sw.js'), 'utf8');
-  assert.ok(sw.includes("const VERSION = '99.12.9'") && sw.includes("CACHE_NAME = 'coffee-illy-v' + VERSION.replace"), 'CACHE_NAME must match v99.12.9');
-  assert.ok(sw.includes('ignoreSearch: true'), 'caches.match must use ignoreSearch: true for ?v= query strings');
+  assert.ok(sw.includes(`const VERSION = '${ver}'`) && sw.includes("CACHE_NAME = 'coffee-illy-v' + VERSION.replace"), 'CACHE_NAME must match package version');
   assert.ok(sw.includes('status: 503'), 'Offline JS/CSS fallback must return 503 instead of HTML');
   for (const fn of ['index.html', 'dashboard.html']) {
     const h = fs.readFileSync(path.resolve(root, fn), 'utf8');
     assert.equal(h.includes('?v=97.9.0'), false, `${fn} must not keep stale ?v=97.9.0 query strings`);
-    assert.ok(h.includes('?v=99.12.9'), `${fn} must reference ?v=99.12.9`);
+    assert.ok(h.includes(`?v=${ver}`), `${fn} must reference ?v=${ver}`);
   }
 });
 
 test('Audit #2 & #3: dashboard.html has no colliding modal IDs (sp/sa/sn/ea) and no plaintext s.pin in staff modal', () => {
-  const dash = (fs.readFileSync(path.resolve(root, 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
+  const dash = (fs.readFileSync(path.resolve(root, 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'shared-ui.js'), 'utf8'));
   const countId = (id) => (dash.match(new RegExp(`id=["']${id}["']`, 'g')) || []).length;
   assert.ok(countId('sp') <= 1, 'id="sp" must not collide');
   assert.ok(countId('sa') <= 1, 'id="sa" must not collide');
@@ -110,11 +111,13 @@ test('Audit #6 & #7: Code.gs enforces 9KB PropertiesService guard and blocks pro
   }
 });
 
-test('Audit #8, #9, #10, #11, #12: defer Telegram SDK, m3-soft.css linked, owner.html redirect, CI workflow present', () => {
+test('Audit #8, #9, #10, #11, #12: async Telegram SDK, m3-soft.css linked, owner.html redirect, CI workflow present', () => {
+  const pkg = JSON.parse(fs.readFileSync(path.resolve(root, 'package.json'), 'utf8'));
+  const ver = String(pkg.version || '100.0.0');
   for (const fn of ['index.html', 'dashboard.html']) {
     const h = fs.readFileSync(path.resolve(root, fn), 'utf8');
-    assert.ok(h.includes('telegram-web-app.js" defer'), `${fn} must load telegram-web-app.js with defer`);
-    assert.ok(h.includes('css/m3-soft.css?v=99.12.9'), `${fn} must link css/m3-soft.css`);
+    assert.ok(/telegram-web-app\.js"\s+(?:async|defer)/.test(h), `${fn} must load telegram-web-app.js non-blockingly`);
+    assert.ok(h.includes(`css/m3-soft.css?v=${ver}`), `${fn} must link css/m3-soft.css?v=${ver}`);
   }
   const m3 = fs.readFileSync(path.resolve(root, 'css/m3-soft.css'), 'utf8');
   assert.ok(m3.includes('@media (max-width: 380px)'), 'm3-soft.css must support <= 380px narrow screens');

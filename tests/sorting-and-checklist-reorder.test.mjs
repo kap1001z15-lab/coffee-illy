@@ -196,7 +196,7 @@ test('GAS save_task update bumps DATA_REV immediately so barista terminals recei
 });
 
 test('Dashboard UI: Sales & Finances have per-column sorting on every table and Checklists have full controls + task reordering', () => {
-  const dash = (fs.readFileSync(path.join(rootDir, 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
+  const dash = (fs.readFileSync(path.join(rootDir, 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'shared-ui.js'), 'utf8'));
   const cs = fs.readFileSync(path.join(rootDir, 'js/cloud-sync.js'), 'utf8');
 
   // Sales Top Products: all 6 columns sortable

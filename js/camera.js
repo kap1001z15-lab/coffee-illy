@@ -1,5 +1,5 @@
 /**
- * Coffee Illy — Cross-Platform Apple Liquid Glass Camera Module (v99.8.0)
+ * Coffee Illy — Cross-Platform Apple Liquid Glass Camera Module (v100.0.0)
  * Единый модуль камеры с однократным запросом разрешения при входе в терминал:
  * - prewarm({ keepAlive: true }) запрашивает доступ 1 раз при входе и держит поток
  *   в энергосберегающей паузе (track.enabled = false) без повторных запросов getUserMedia
@@ -42,6 +42,14 @@
     zoomLevel: 1,
     digitalZoom: 1
   };
+
+  function escCamHtml(str) {
+    return String(str == null ? '' : str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
 
   function mapCameraError(err) {
     if (!err) return 'Не удалось открыть камеру.';
@@ -93,15 +101,17 @@
     return false;
   }
 
-  function pauseStream() {
+  function pauseStream(abortRec) {
     if (state.recTimer) {
       clearInterval(state.recTimer);
       state.recTimer = null;
     }
     if (state.mediaRecorder && state.recording) {
+      if (abortRec) state.recAborted = true;
       try { state.mediaRecorder.stop(); } catch (_) {}
     }
     state.recording = false;
+    state.recStarting = false;
     if (state.stream && typeof state.stream.getTracks === 'function') {
       try {
         state.stream.getTracks().forEach(function (t) {
@@ -183,23 +193,17 @@
     return state.stream;
   }
 
-  async function prewarm(opts) {
-    var keepAlive = !!(opts && opts.keepAlive);
-    state.keepAliveSession = keepAlive;
-    if (state.prewarmed && (!keepAlive || hasLiveStream())) {
+  async function prewarm() {
+    state.keepAliveSession = false;
+    if (state.prewarmed) {
       return { ok: true, prewarmed: true, reused: true };
     }
     try {
       var s = await acquireStream(false, false);
       var trackCount = s && typeof s.getTracks === 'function' ? s.getTracks().length : 0;
-      if (keepAlive) {
-        // Оставляем разрешение и поток в тихом standby-режиме: ни одного повторного запроса камеры на шагах чек-листа
-        pauseStream();
-      } else {
-        stopStream();
-        state.prewarmed = true;
-      }
-      return { ok: true, prewarmed: true, keepAlive: keepAlive, tracks: trackCount };
+      stopStream();
+      state.prewarmed = true;
+      return { ok: true, prewarmed: true, keepAlive: false, tracks: trackCount };
     } catch (err) {
       return { ok: false, error: mapCameraError(err) };
     }
@@ -245,8 +249,15 @@
 
   function open(opts) {
     opts = opts || {};
+    if (typeof state.activeCancel === 'function') {
+      try { state.activeCancel(); } catch (_) {}
+    }
     state.multiMode = opts.multi !== false;
     state.allowVideo = opts.allowVideo !== false;
+    state.facingMode = opts.preferFront ? 'user' : 'environment';
+    state.selectedDeviceId = '';
+    state.recStarting = false;
+    state.recAborted = false;
     state.capturedItems = [];
     state.zoomLevel = 1;
     state.digitalZoom = 1;
@@ -258,6 +269,7 @@
       function finish(items, cancelled) {
         if (resolved) return;
         resolved = true;
+        state.activeCancel = null;
         cleanupUi();
         if (cancelled) {
           resolve(null);
@@ -279,6 +291,7 @@
         }
         resolve(out);
       }
+      state.activeCancel = function () { finish([], true); };
 
       function onKeyDown(ev) {
         if (ev && ev.key === 'Escape') finish([], true);
@@ -296,15 +309,11 @@
         try {
           var tgB2 = global && global.Telegram && global.Telegram.WebApp && global.Telegram.WebApp.BackButton;
           if (tgB2 && typeof tgB2.offClick === 'function') tgB2.offClick(onTgBack);
+          if (tgB2 && typeof tgB2.hide === 'function') tgB2.hide();
         } catch (_) {}
         var vEl = state.overlay && state.overlay.querySelector ? state.overlay.querySelector('video') : null;
         if (vEl) { try { vEl.srcObject = null; } catch (_) {} }
-        if (state.keepAliveSession) {
-          // Сохраняем разрешение камеры активным в standby для следующего шага чек-листа
-          pauseStream();
-        } else {
-          stopStream();
-        }
+        stopStream();
         if (state.overlay && state.overlay.parentNode) {
           state.overlay.parentNode.removeChild(state.overlay);
         }
@@ -314,7 +323,7 @@
       async function onVisibility() {
         if (!state.overlay) return;
         if (document.hidden) {
-          pauseStream();
+          pauseStream(true);
         } else {
           try {
             var v = state.overlay.querySelector('video');
@@ -330,6 +339,7 @@
 
       var camMode = 'photo';
       var showGrid = true;
+      var safeTitle = escCamHtml(opts.title || 'Камера');
       var ov = document.createElement('div');
       ov.className = 'lg-cam-overlay ios-cam';
       ov.innerHTML =
@@ -340,13 +350,17 @@
           '<div class="lg-cam-focus" data-cam="focus"></div>' +
           '<div class="lg-cam-top">' +
             '<button type="button" class="lg-cam-icon" data-cam="close" aria-label="Закрыть камеру">' + ICO_CLOSE + '</button>' +
-            '<div class="lg-cam-title" title="' + String(opts.title || 'Камера').replace(/"/g, '&quot;') + '">' + (opts.title || 'Камера') + '</div>' +
+            '<div class="lg-cam-title" title="' + safeTitle + '">' + safeTitle + '</div>' +
             '<button type="button" class="lg-cam-icon is-active" data-cam="gridbtn" aria-label="Сетка кадра">' + ICO_GRID + '</button>' +
           '</div>' +
           '<div data-cam="recbadge" class="lg-cam-rec" style="display:none;">00:00</div>' +
           '<div data-cam="lenses" class="lg-cam-lenses" style="display:none;"></div>' +
           '<select data-cam="devices" class="lg-cam-select" style="display:none;"></select>' +
-          '<div data-cam="err" class="lg-cam-err" style="display:none;"></div>' +
+          '<div data-cam="err" class="lg-cam-err" style="display:none;flex-direction:column;gap:12px;">' +
+            '<div data-cam="errmsg"></div>' +
+            '<button type="button" class="btn sm" data-cam="native-pick">📷 Открыть системную камеру</button>' +
+          '</div>' +
+          '<input type="file" accept="image/*' + (state.allowVideo ? ',video/*' : '') + '" capture="environment" data-cam="filein" style="display:none;">' +
         '</div>' +
         '<div class="lg-cam-bottom">' +
           '<div data-cam="strip" class="lg-cam-strip" style="display:none;"></div>' +
@@ -369,6 +383,9 @@
       var stageEl = ov.querySelector('.lg-cam-stage');
       var videoEl = ov.querySelector('video');
       var errEl = ov.querySelector('[data-cam="err"]');
+      var errMsgEl = ov.querySelector('[data-cam="errmsg"]');
+      var nativePickBtn = ov.querySelector('[data-cam="native-pick"]');
+      var fileInEl = ov.querySelector('[data-cam="filein"]');
       var stripEl = ov.querySelector('[data-cam="strip"]');
       var doneBtn = ov.querySelector('[data-cam="done"]');
       var shutterBtn = ov.querySelector('[data-cam="shutter"]');
@@ -510,35 +527,82 @@
         shutterBtn.setAttribute('aria-label', camMode === 'video' ? (state.recording ? 'Остановить запись' : 'Начать запись видео') : 'Сделать фото');
       }
 
+      function showCamError(msg) {
+        if (errMsgEl) errMsgEl.textContent = msg;
+        else errEl.textContent = msg;
+        errEl.style.display = 'flex';
+      }
+
+      if (nativePickBtn && fileInEl) {
+        nativePickBtn.onclick = function () { fileInEl.click(); };
+        fileInEl.onchange = function () {
+          var f = fileInEl.files && fileInEl.files[0];
+          if (!f) return;
+          var isVid = /^video\//i.test(f.type || '');
+          var reader = new FileReader();
+          reader.onloadend = function () {
+            var dataUrl = String(reader.result || '');
+            if (!dataUrl) return;
+            state.capturedItems.push({
+              kind: isVid ? 'video' : 'photo',
+              mimeType: f.type || (isVid ? 'video/mp4' : 'image/jpeg'),
+              dataUrl: dataUrl,
+              createdAt: new Date().toISOString()
+            });
+            errEl.style.display = 'none';
+            if (!state.multiMode) finish(state.capturedItems, false);
+            else updateStrip();
+          };
+          reader.readAsDataURL(f);
+          fileInEl.value = '';
+        };
+      }
+
       async function toggleVideoRecording() {
         if (state.recording) {
           if (state.mediaRecorder) try { state.mediaRecorder.stop(); } catch (_) {}
           return;
         }
+        if (state.recStarting) return;
         if (typeof MediaRecorder === 'undefined') {
-          errEl.textContent = 'Запись видео не поддерживается в этом браузере. Сделайте фото.';
-          errEl.style.display = 'flex';
+          showCamError('Запись видео не поддерживается в этом браузере. Используйте фото или системную камеру.');
           return;
         }
+        state.recStarting = true;
+        state.recAborted = false;
         try {
           await bootCamera(false, false);
+          if (!state.stream) { state.recStarting = false; return; }
           var mime = pickSupportedVideoMime();
           state.recChunks = [];
-          state.mediaRecorder = mime ? new MediaRecorder(state.stream, { mimeType: mime }) : new MediaRecorder(state.stream);
+          var recOpts = { videoBitsPerSecond: 1200000 };
+          if (mime) recOpts.mimeType = mime;
+          try {
+            state.mediaRecorder = new MediaRecorder(state.stream, recOpts);
+          } catch (_) {
+            state.mediaRecorder = mime ? new MediaRecorder(state.stream, { mimeType: mime }) : new MediaRecorder(state.stream);
+          }
+          var actualMime = (state.mediaRecorder && state.mediaRecorder.mimeType) || mime || 'video/webm';
           state.mediaRecorder.ondataavailable = function (ev) {
             if (ev.data && ev.data.size > 0) state.recChunks.push(ev.data);
           };
           state.mediaRecorder.onstop = function () {
             state.recording = false;
+            state.recStarting = false;
             clearInterval(state.recTimer);
             recBadge.style.display = 'none';
             syncModeUi();
-            var blob = new Blob(state.recChunks, { type: mime || 'video/webm' });
+            if (state.recAborted || !state.recChunks.length) {
+              state.recAborted = false;
+              state.recChunks = [];
+              return;
+            }
+            var blob = new Blob(state.recChunks, { type: actualMime });
             var reader = new FileReader();
             reader.onloadend = function () {
               state.capturedItems.push({
                 kind: 'video',
-                mimeType: blob.type || 'video/webm',
+                mimeType: blob.type || actualMime,
                 dataUrl: String(reader.result || ''),
                 durationSec: state.recSec,
                 createdAt: new Date().toISOString()
@@ -550,6 +614,7 @@
           };
           state.recSec = 0;
           state.recording = true;
+          state.recStarting = false;
           recBadge.style.display = 'inline-flex';
           recBadge.textContent = '● 00:00 / 00:' + MAX_VIDEO_SEC;
           syncModeUi();
@@ -562,8 +627,8 @@
             }
           }, 1000);
         } catch (err) {
-          errEl.textContent = mapCameraError(err);
-          errEl.style.display = 'flex';
+          state.recStarting = false;
+          showCamError(mapCameraError(err));
         }
       }
 
@@ -578,8 +643,7 @@
           }
           renderLensPills();
         } catch (err) {
-          errEl.textContent = mapCameraError(err);
-          errEl.style.display = 'flex';
+          showCamError(mapCameraError(err));
         }
       }
 
@@ -612,8 +676,8 @@
           toggleVideoRecording();
           return;
         }
-        if (!state.stream || state.recording) return;
-        if (global && global.CoffeeHaptic && global.CoffeeHaptic.impact) global.CoffeeHaptic.impact('medium');
+        if (!state.stream || state.recording || videoEl.readyState < 2 || !videoEl.videoWidth) return;
+        if (global && global.CoffeeHaptic && global.CoffeeHaptic.tap) global.CoffeeHaptic.tap('medium');
         triggerFlash();
         var item = capturePhotoFromVideo(videoEl);
         state.capturedItems.push(item);
@@ -632,7 +696,7 @@
   }
 
   var api = {
-    version: 'v99.8.0',
+    version: 'v100.0.0',
     MAX_VIDEO_SEC: MAX_VIDEO_SEC,
     prewarm: prewarm,
     open: open,

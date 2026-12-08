@@ -1,0 +1,102 @@
+name: Coffee Illy CI & Deploy GitHub Pages
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: Syntax, Security & Tests (Node ${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node-version: ['20', '22']
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node-version }}
+
+      - name: Run full syntax and test suite
+        run: npm run test:full
+
+      - name: Run test coverage report (Node 22)
+        if: matrix.node-version == '22'
+        run: node --test --experimental-test-coverage tests/*.test.mjs
+
+      - name: Scan for accidental hardcoded secrets and default PINs
+        run: |
+          if grep -rnE '([0-9]{8,12}:[A-Za-z0-9_-]{30,}|ADMIN_PIN[[:space:]]*[:=][[:space:]]*['"'"'"][0-9]{4,})' --exclude-dir=.git --exclude-dir=.github --exclude-dir=tests .; then
+            echo "ERROR: Potential hardcoded secret detected!"
+            exit 1
+          fi
+          if grep -rn 'AKfycb' --exclude-dir=.git --exclude-dir=.github --exclude-dir=tests --exclude=config.js --exclude=config.example.js --exclude='*.md' .; then
+            echo "ERROR: Unexpected GAS Web App URL (AKfycb) outside config.js!"
+            exit 1
+          fi
+          if grep -rnE '(УСТАНОВИТЬ_ПАРОЛЬ_1234|DEFAULT_ADMIN_PIN|ADMIN_PIN[[:space:]]*=[[:space:]]*['"'"'"]1234)' gas/*.gs; then
+            echo "ERROR: Default PIN 1234 detected in gas/*.gs!"
+            exit 1
+          fi
+          echo "Secret and default-PIN scan passed."
+
+  deploy:
+    name: Package Clean PWA & Deploy GitHub Pages
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    needs: verify
+    if: github.ref == 'refs/heads/main' && github.event_name == 'push'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build clean public dist/ (excludes gas/, tests/, .github/)
+        run: |
+          rm -rf dist
+          mkdir -p dist
+          cp -r index.html dashboard.html owner.html config.js version.js sw.js manifest.webmanifest css js icons dist/
+
+      - name: Verify dist/ contains no private or server artifacts (P1-5)
+        run: |
+          for forbidden in gas tests .github scripts; do
+            if [ -e "dist/$forbidden" ]; then
+              echo "ERROR: Forbidden directory dist/$forbidden found!"
+              exit 1
+            fi
+          done
+          if find dist -maxdepth 2 \( -name '*.md' -o -name '.env*' -o -name '*.gs' \) | grep -q .; then
+            echo "ERROR: Forbidden .md/.env/.gs files leaked into dist/!"
+            exit 1
+          fi
+          echo "dist/ artifact guard passed."
+
+      - name: Setup Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload clean dist artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: 'dist'
+
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4

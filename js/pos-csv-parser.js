@@ -11,8 +11,21 @@
 
   function parseNum(raw) {
     if (raw == null) return 0;
-    const cleaned = String(raw).replace(/[\s\u00A0\u202F]+/g, '').replace(',', '.').replace(/[^0-9.-]/g, '');
-    const n = Number(cleaned);
+    let s = String(raw).replace(/[\s\u00A0\u202F]+/g, '').replace(/[^0-9.,-]/g, '');
+    if (!s) return 0;
+    const hasComma = s.indexOf(',') >= 0;
+    const hasDot = s.indexOf('.') >= 0;
+    if (hasComma && hasDot) {
+      // 1,250.50 -> comma is thousands; 1.250,50 -> dot is thousands
+      if (s.lastIndexOf(',') > s.lastIndexOf('.')) {
+        s = s.replace(/\./g, '').replace(',', '.');
+      } else {
+        s = s.replace(/,/g, '');
+      }
+    } else if (hasComma) {
+      s = /,\d{3}(?:,\d{3})*$/.test(s) && s.split(',').length > 2 ? s.replace(/,/g, '') : s.replace(',', '.');
+    }
+    const n = Number(s);
     return isFinite(n) ? n : 0;
   }
 
@@ -36,11 +49,19 @@
     return ',';
   }
 
-  // Full RFC-4180 CSV parser supporting quoted commas & escaped "" quotes
+  // Full RFC-4180 CSV parser supporting quoted commas & escaped "" quotes + leading delimiter scan
   function parseCsvRows(text) {
     const clean = stripBom(text).replace(/\r\n/g, '\n').replace(/\r/g, '\n');
-    const firstLine = clean.split('\n')[0] || '';
-    const delim = detectDelimiter(firstLine);
+    const sampleLines = clean.split('\n').slice(0, 10);
+    let bestDelimLine = sampleLines[0] || '';
+    for (let i = 0; i < sampleLines.length; i++) {
+      if (/[;,\t]/.test(sampleLines[i])) {
+        const scoreCur = (sampleLines[i].match(/[;,\t]/g) || []).length;
+        const scoreBest = (bestDelimLine.match(/[;,\t]/g) || []).length;
+        if (scoreCur > scoreBest) bestDelimLine = sampleLines[i];
+      }
+    }
+    const delim = detectDelimiter(bestDelimLine);
     const rows = [];
     let row = [];
     let field = '';
@@ -60,7 +81,7 @@
           field += ch;
         }
       } else {
-        if (ch === '"') {
+        if (ch === '"' && field === '') {
           inQuotes = true;
         } else if (ch === delim) {
           row.push(field.trim());
@@ -82,27 +103,32 @@
     return rows;
   }
 
+  function isValidIso(y, m, d) {
+    const yy = Number(y), mm = Number(m), dd = Number(d);
+    if (!isFinite(yy) || mm < 1 || mm > 12 || dd < 1 || dd > 31) return false;
+    const dt = new Date(Date.UTC(yy, mm - 1, dd));
+    return dt.getUTCFullYear() === yy && dt.getUTCMonth() === mm - 1 && dt.getUTCDate() === dd;
+  }
+
   function parseDateFromFilename(fileName) {
     const fn = String(fileName || '');
-    // YYYY-MM-DD
     let m = fn.match(/(20\d{2})[-._](\d{1,2})[-._](\d{1,2})/);
-    if (m) return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
-    // DD_MM_YYYY or DD.MM.YYYY
+    if (m && isValidIso(m[1], m[2], m[3])) return `${m[1]}-${String(m[2]).padStart(2, '0')}-${String(m[3]).padStart(2, '0')}`;
     m = fn.match(/(?:^|[^0-9])(\d{1,2})[-._](\d{1,2})[-._](20\d{2})(?:[^0-9]|$)/);
-    if (m) return `${m[3]}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
+    if (m && isValidIso(m[3], m[2], m[1])) return `${m[3]}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
     return '';
   }
 
   function parseRuDateTime(raw) {
     const s = String(raw || '').trim();
     const m = s.match(/(\d{1,2})\.(\d{1,2})\.(20\d{2})(?:\s+(\d{1,2}:\d{2}(?::\d{2})?))?/);
-    if (m) {
+    if (m && isValidIso(m[3], m[2], m[1])) {
       const date = `${m[3]}-${String(m[2]).padStart(2, '0')}-${String(m[1]).padStart(2, '0')}`;
       const time = m[4] ? m[4].replace(/^(\d):/, '0$1:') : '';
       return { date, time };
     }
-    const iso = s.match(/(20\d{2}-\d{2}-\d{2})(?:[T\s]+(\d{2}:\d{2}(?::\d{2})?))?/);
-    if (iso) return { date: iso[1], time: iso[2] || '' };
+    const iso = s.match(/(20\d{2})-(\d{2})-(\d{2})(?:[T\s]+(\d{2}:\d{2}(?::\d{2})?))?/);
+    if (iso && isValidIso(iso[1], iso[2], iso[3])) return { date: `${iso[1]}-${iso[2]}-${iso[3]}`, time: iso[4] || '' };
     return { date: '', time: '' };
   }
 
@@ -161,45 +187,54 @@
 
   function parseSingleCsvFile(fileName, text, knownStaffNames) {
     const rows = parseCsvRows(text);
-    const csvHash = hashString(fileName + '|' + stripBom(text).trim());
+    const csvHash = hashString(stripBom(text).trim());
     if (!rows.length) return { ok: false, fileName, error: 'Файл пустой' };
 
-    const header = rows[0].map((h) => String(h || '').toLowerCase().trim());
-    const colIdx = (patterns) => header.findIndex((h) => patterns.some((p) => h.indexOf(p) >= 0));
-
-    // Check Type 1: Продажи (handles POS typo "Номиенклатура" and standard "Номенклатура")
-    const iName = colIdx(['номиенклатур', 'номенклатур', 'товар', 'позиция', 'наименован']);
-    const iQty = colIdx(['количеств', 'кол-во', 'qty']);
-    const iSum = colIdx(['сумма']);
-    const iPrice = colIdx(['цена']);
-
-    // Check Type 2: Транзакции
-    const iDate = colIdx(['дата']);
-    const iNum = colIdx(['номер', 'чек']);
-    const iPay = colIdx(['способ оплаты', 'оплата', 'тип оплаты']);
-    const iDocSum = colIdx(['сумма документа', 'сумма']);
-    const iUser = colIdx(['пользовател', 'кассир', 'бариста', 'сотрудник']);
+    let headerIdx = 0;
+    let header = [];
+    let iName = -1, iQty = -1, iSum = -1, iPrice = -1;
+    let iDate = -1, iNum = -1, iPay = -1, iDocSum = -1, iUser = -1;
+    for (let hi = 0; hi < Math.min(10, rows.length); hi++) {
+      const candHdr = rows[hi].map((h) => String(h || '').toLowerCase().trim());
+      const colIdx = (patterns) => candHdr.findIndex((h) => patterns.some((p) => h.indexOf(p) >= 0));
+      const cName = colIdx(['номиенклатур', 'номенклатур', 'товар', 'позиция', 'наименован']);
+      const cQty = colIdx(['количеств', 'кол-во', 'qty']);
+      const cSum = colIdx(['сумма']);
+      const cDate = colIdx(['дата']);
+      const cNum = colIdx(['номер', 'чек']);
+      const cPay = colIdx(['способ оплаты', 'оплата', 'тип оплаты']);
+      const cDocSum = colIdx(['сумма документа', 'сумма']);
+      if ((cDate >= 0 && cNum >= 0 && cPay >= 0 && cDocSum >= 0) || (cName >= 0 && cQty >= 0 && cSum >= 0)) {
+        headerIdx = hi;
+        header = candHdr;
+        iName = cName; iQty = cQty; iSum = cSum; iPrice = colIdx(['цена']);
+        iDate = cDate; iNum = cNum; iPay = cPay; iDocSum = cDocSum;
+        iUser = colIdx(['пользовател', 'кассир', 'бариста', 'сотрудник']);
+        break;
+      }
+    }
 
     if (iDate >= 0 && iNum >= 0 && iPay >= 0 && iDocSum >= 0) {
       const transactions = [];
-      let cash = 0, card = 0;
+      let cash = 0, card = 0, positiveChecks = 0;
       const datesCount = {};
       const baristasCount = {};
       const fnBarista = extractBaristaFromFilename(fileName, knownStaffNames);
 
-      for (let r = 1; r < rows.length; r++) {
+      for (let r = headerIdx + 1; r < rows.length; r++) {
         const cols = rows[r];
         const receiptNo = String(cols[iNum] || '').trim();
         const dtInfo = parseRuDateTime(cols[iDate]);
         const amount = parseNum(cols[iDocSum]);
         if (!receiptNo && !dtInfo.date) continue;
-        if (amount <= 0) continue;
+        if (amount === 0) continue;
 
         const payRaw = String(cols[iPay] || '').trim();
         const isCard = /(мобильн|карт|безнал|qr|перевод|терминал|эквайр)/i.test(payRaw);
         const payType = isCard ? 'card' : 'cash';
         if (isCard) card += amount;
         else cash += amount;
+        if (amount > 0) positiveChecks++;
 
         const userRaw = iUser >= 0 ? String(cols[iUser] || '').trim() : '';
         const barista = mapPosUserToBarista(userRaw, knownStaffNames) || fnBarista || 'Бариста';
@@ -213,6 +248,7 @@
           paymentRaw: payRaw,
           paymentType: payType,
           amount: amount,
+          isRefund: amount < 0,
           userRaw: userRaw,
           barista: barista,
           csvHash: csvHash
@@ -232,7 +268,7 @@
         cash: Math.round(cash * 100) / 100,
         card: Math.round(card * 100) / 100,
         total: Math.round((cash + card) * 100) / 100,
-        checks: transactions.length,
+        checks: positiveChecks,
         transactions: transactions
       };
     }
@@ -244,7 +280,7 @@
       const fnDate = parseDateFromFilename(fileName);
       const fnBarista = extractBaristaFromFilename(fileName, knownStaffNames) || 'Бариста';
 
-      for (let r = 1; r < rows.length; r++) {
+      for (let r = headerIdx + 1; r < rows.length; r++) {
         const cols = rows[r];
         const name = String(cols[iName] || '').trim();
         const qty = parseNum(cols[iQty]);
@@ -340,7 +376,19 @@
     // Aggregate by date -> shifts by barista
     const daysMap = {};
     function ensureDay(dt) {
-        const _now = new Date(); const _todayLocal = _now.getFullYear() + '-' + String(_now.getMonth() + 1).padStart(2, '0') + '-' + String(_now.getDate()).padStart(2, '0'); const key = dt || _todayLocal;
+      let todayLocal = '';
+      try {
+        const parts = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Chisinau', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(new Date());
+        const y = parts.find((p) => p.type === 'year')?.value;
+        const m = parts.find((p) => p.type === 'month')?.value;
+        const d = parts.find((p) => p.type === 'day')?.value;
+        if (y && m && d) todayLocal = `${y}-${m}-${d}`;
+      } catch (_) {}
+      if (!todayLocal) {
+        const _now = new Date();
+        todayLocal = _now.getFullYear() + '-' + String(_now.getMonth() + 1).padStart(2, '0') + '-' + String(_now.getDate()).padStart(2, '0');
+      }
+      const key = dt || todayLocal;
       if (!daysMap[key]) {
         daysMap[key] = {
           date: key,
@@ -376,16 +424,24 @@
     }
 
     txFiles.forEach((tf) => {
-      const day = ensureDay(tf.date);
-      const sh = ensureShift(day, tf.barista);
-      sh.cash += tf.cash;
-      sh.card += tf.card;
-      sh.checks += tf.checks;
-      sh.txSum += tf.total;
-      sh.hasTx = true;
-      day.transactions.push(...tf.transactions);
-      if (day.csvHashes.indexOf(tf.csvHash) < 0) day.csvHashes.push(tf.csvHash);
-      day.files.push({ name: tf.fileName, type: 'transactions', barista: tf.barista, sum: tf.total, checks: tf.checks });
+      const touchedDays = new Set();
+      (tf.transactions || []).forEach((tx) => {
+        const rowDt = (tx && tx.date) || tf.date;
+        const day = ensureDay(rowDt);
+        const sh = ensureShift(day, (tx && tx.barista) || tf.barista);
+        const amt = Number(tx.amount) || 0;
+        if (tx.paymentType === 'card') sh.card += amt;
+        else sh.cash += amt;
+        if (amt > 0) sh.checks += 1;
+        sh.txSum += amt;
+        sh.hasTx = true;
+        day.transactions.push(tx);
+        if (day.csvHashes.indexOf(tf.csvHash) < 0) day.csvHashes.push(tf.csvHash);
+        if (!touchedDays.has(day.date)) {
+          touchedDays.add(day.date);
+          day.files.push({ name: tf.fileName, type: 'transactions', barista: tf.barista, sum: tf.total, checks: tf.checks });
+        }
+      });
     });
 
     salesFiles.forEach((sf) => {

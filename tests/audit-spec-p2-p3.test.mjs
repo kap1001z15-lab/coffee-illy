@@ -90,6 +90,7 @@ test('P2-5: sw.js implements strict critical install, SWR for JS/CSS, and 1500ms
   let fetchCalls = 0;
   const sandbox = {
     self: {
+      location: { origin: 'https://kap1001z15-lab.github.io' },
       addEventListener: (ev, fn) => { listeners[ev] = fn; },
       skipWaiting: () => {},
       clients: { claim: () => Promise.resolve() },
@@ -116,7 +117,7 @@ test('P2-5: sw.js implements strict critical install, SWR for JS/CSS, and 1500ms
   vm.runInContext(swCode, sandbox, { filename: 'sw.js' });
 
   // 1) Strict critical install: if a critical asset fails, install waitUntil MUST reject
-  addShouldFailFor = './js/cloud-sync.js';
+  addShouldFailFor = './js/cloud-sync.js?v=100.0.0';
   let waitPromise = null;
   listeners.install({ waitUntil: (p) => { waitPromise = p; } });
   await assert.rejects(waitPromise, /404/);

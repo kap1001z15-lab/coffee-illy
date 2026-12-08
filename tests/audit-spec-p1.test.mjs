@@ -162,7 +162,7 @@ test('P1-2: Owner lockout caps at 15 min (10 attempts) and resetRateLimits_ clea
   assert.equal(okLogin.ok, true);
 });
 
-test('P1-3: Telegram initData older than 1800s rejected with EXPIRED_INIT_DATA & 6th login evicts oldest session', () => {
+test('P1-3: Telegram initData older than 86400s rejected with EXPIRED_INIT_DATA & 6th login evicts oldest session', () => {
   const { ctx, post, propsStore } = createSandbox();
   const sr = ctx.INITIAL_SETUP_WITH_RANDOM_PIN('P1_TEST_SHEET');
   const l0 = post({ action: 'auth_login', role: 'admin', pin: sr.initialAdminPin });
@@ -179,8 +179,8 @@ test('P1-3: Telegram initData older than 1800s rejected with EXPIRED_INIT_DATA &
     return `auth_date=${authDateSec}&user=${encodeURIComponent(userStr)}&hash=${hash}`;
   };
 
-  // Expired (>1800s) rejected
-  const oldInit = makeInit(Math.floor(Date.now() / 1000) - 2000);
+  // Expired (>86400s) rejected
+  const oldInit = makeInit(Math.floor(Date.now() / 1000) - 86500);
   const expRes = post({ action: 'auth_login', role: 'staff', autoLogin: true, tgId: '555111', initData: oldInit });
   assert.equal(expRes.ok, false);
   assert.match(String(expRes.error), /EXPIRED_INIT_DATA/);

@@ -5,7 +5,9 @@ import path from 'node:path';
 import vm from 'node:vm';
 import crypto from 'node:crypto';
 
-const baseDir = path.dirname(new URL(import.meta.url).pathname);
+import { fileURLToPath, pathToFileURL } from 'node:url';
+
+const baseDir = path.dirname(fileURLToPath(import.meta.url));
 const gasPath = path.resolve(baseDir, '../gas/Code.gs');
 const cloudPath = path.resolve(baseDir, '../js/cloud-sync.js');
 const csvPath = path.resolve(baseDir, '../js/pos-csv-parser.js');
@@ -209,7 +211,7 @@ test('E2E Multi-Device Sync: POS CSV batch import updates salesLog, auto-deducts
   await owner.loop.pullNow(true);
 
   const beansBefore = owner.state.inventory.find((x) => x.id === 'inv_beans_illy').stock;
-  const csvMod = await import(csvPath);
+  const csvMod = await import(pathToFileURL(csvPath).href);
   const csvParser = csvMod.default || csvMod;
   const sampleCsv = 'Дата;Кассир;Товар;Количество;Сумма\n2026-11-20;Сырбу;Капучино;10;190\n2026-11-20;Сырбу;Чизкейк;2;50';
   const parsed = csvParser.parsePosBatch([{ name: 'report_2026-11-20.csv', text: sampleCsv }]);
@@ -367,7 +369,7 @@ test('E2E PC Web Dashboard <-> GAS <-> Telegram Web App (signed HMAC initData): 
       return Array.from(crypto.createHmac('sha256', kBuf).update(vBuf).digest()).map((b) => (b > 127 ? b - 256 : b));
     };
   }
-  sandbox.saveStaff_(sandbox.getTargetSpreadsheet_(), { name: 'Соня', role: 'Бариста', pin: '4321', active: 'да', tgId: 'TG-555444333' });
+  sandbox.saveStaff_(sandbox.getTargetSpreadsheet_(), { name: 'Соня', role: 'Бариста', pin: '4829', active: 'да', tgId: 'TG-555444333' });
 
   // Build genuine Telegram WebApp HMAC-SHA256 signed initData
   const authDate = String(Math.floor(Date.now() / 1000));

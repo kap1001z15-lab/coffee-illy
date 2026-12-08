@@ -2,7 +2,7 @@
 <html lang="ru" data-theme="dark">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://drive.google.com https://lh3.googleusercontent.com https://*.googleusercontent.com; media-src 'self' data: blob: https://drive.google.com https://*.googleusercontent.com; connect-src 'self' https://script.google.com https://script.googleusercontent.com; base-uri 'self'; form-action 'self';">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; object-src 'none'; script-src 'self' https://telegram.org; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://drive.google.com https://lh3.googleusercontent.com https://*.googleusercontent.com; media-src 'self' data: blob: https://drive.google.com https://*.googleusercontent.com; frame-src https://drive.google.com; connect-src 'self' https://script.google.com https://script.googleusercontent.com; base-uri 'self'; form-action 'self';">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#F6F3EF" media="(prefers-color-scheme: light)">
 <meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)">
@@ -97,7 +97,7 @@ tr:last-child td { border-bottom:none; }
 .modal-bg { position:fixed; inset:0; background:rgba(0,0,0,0.48); z-index:80; display:none; align-items:center; justify-content:center; padding:16px; }
 .modal-bg.open { display:flex; }
 .modal-card { background:var(--card); border:1px solid var(--border); border-radius:28px; max-width:480px; width:100%; padding:20px; box-shadow:0 20px 50px rgba(0,0,0,0.3); max-height:86vh; overflow-y:auto; }
-.toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(20px); background:var(--ink); color:var(--bg); padding:10px 18px; border-radius:999px; font-size:13.5px; font-weight:600; opacity:0; pointer-events:none; z-index:90; transition:opacity .2s,transform .2s; box-shadow:0 8px 24px rgba(0,0,0,0.22); }
+.toast { position:fixed; bottom:20px; left:50%; transform:translateX(-50%) translateY(20px); background:var(--ink); color:var(--bg); padding:10px 18px; border-radius:999px; font-size:13.5px; font-weight:600; opacity:0; pointer-events:none; z-index:100500; transition:opacity .2s,transform .2s; box-shadow:0 8px 24px rgba(0,0,0,0.22); }
 .toast.show { opacity:1; transform:translateX(-50%) translateY(0); }
 
 .wrap { max-width: 1200px; margin: 0 auto; padding: 18px; }
@@ -244,7 +244,7 @@ body { overflow-x: clip; padding-left: env(safe-area-inset-left); padding-right:
   .sort-ind { font-size:10px; opacity:.65; margin-left:3px; }
   th.sortable.active .sort-ind { opacity:1; }
 
-/* === Modern Typography & Cross-Platform Surface Polish (v99.12.9) === */
+/* === Modern Typography & Cross-Platform Surface Polish (v100.0.0) === */
 body { line-height: 1.5; letter-spacing: -0.005em; min-height: 100dvh; }
 .brand-title, .card-title, .kpi-val, .btn-lg, h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.018em; }
 .topbar { background: var(--topbar-bg); backdrop-filter: blur(14px) saturate(160%); -webkit-backdrop-filter: blur(14px) saturate(160%); }
@@ -262,12 +262,14 @@ tbody tr { transition: background .14s ease; }
 </style>
   <link rel="apple-touch-icon" href="icons/icon-192.png">
   <link rel="manifest" href="manifest.webmanifest" />
-  <script src="https://telegram.org/js/telegram-web-app.js" defer></script>
-  <script src="config.js?v=99.12.9"></script>
-  <script src="js/cloud-sync.js?v=99.12.9"></script>
-<script src="js/pos-csv-parser.js?v=99.12.9"></script>
-  <script src="js/custom-select.js?v=99.12.9" defer></script>
-  <link rel="stylesheet" href="css/m3-soft.css?v=99.12.9">
+  <script src="https://telegram.org/js/telegram-web-app.js" async></script>
+  <script src="version.js?v=100.0.0"></script>
+  <script src="config.js?v=100.0.0"></script>
+  <script src="js/shared-ui.js?v=100.0.0"></script>
+  <script src="js/cloud-sync.js?v=100.0.0"></script>
+  <script src="js/pos-csv-parser.js?v=100.0.0"></script>
+  <script src="js/custom-select.js?v=100.0.0" defer></script>
+  <link rel="stylesheet" href="css/m3-soft.css?v=100.0.0">
 </head>
 <body>
 <header class="topbar dash-topbar">
@@ -313,16 +315,13 @@ tbody tr { transition: background .14s ease; }
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="js/app-dashboard.js?v=99.12.9" defer></script>
-  <script src="./js/time-picker.js?v=99.12.9"></script>
+  <script src="js/app-dashboard.js?v=100.0.0" defer></script>
+  <script src="js/time-picker.js?v=100.0.0"></script>
 
   <div id="kb-dismiss-bar" class="kb-dismiss-bar" aria-hidden="true">
     <button type="button" class="kb-dismiss-btn">Готово ⌄</button>
   </div>
-  <script src="js/sw-register.js?v=99.12.9" defer></script>
-
-
-  <script src="js/dashboard-boot.js?v=99.12.9" defer></script>
+  <script src="js/sw-register.js?v=100.0.0" defer></script>
 
 </body>
 </html>

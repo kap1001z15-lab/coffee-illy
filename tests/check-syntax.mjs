@@ -2,19 +2,22 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 
-const root = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
+import { fileURLToPath } from 'node:url';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 const jsFiles = [
   'config.js',
   'config.example.js',
   'version.js',
   'sw.js',
+  'js/shared-ui.js',
+  'js/owner-redirect.js',
   'js/camera.js',
   'js/cloud-sync.js',
   'js/pos-csv-parser.js',
   'js/time-picker.js',
   'js/custom-select.js',
-  'js/dashboard-boot.js',
   'js/sw-register.js',
   'js/app-dashboard.js',
   'js/app-index.js'

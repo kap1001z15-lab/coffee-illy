@@ -398,13 +398,13 @@ test('Apple Liquid Retina TimePicker parses & formats manual keyboard inputs (21
 });
 
 test('Dashboard pins BOTH #admin-nav and #date-filter-bar in .dash-sticky-dock and uses overflow-x: clip', () => {
-  const dashHtml = (fs.readFileSync(path.join(ROOT, 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
+  const dashHtml = (fs.readFileSync(path.join(ROOT, 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'shared-ui.js'), 'utf8'));
   assert.match(dashHtml, /id="dash-sticky-dock"/);
   assert.match(dashHtml, /body\s*\{\s*overflow-x:\s*clip;/);
   assert.ok(!dashHtml.includes('readonly data-time-picker="1"'), 'Time inputs must allow direct keyboard typing');
 });
 
-test('Camera keepAlive prewarm requests OS permission ONCE and reuses standby stream across checklist steps without re-prompting', async () => {
+test('Camera prewarm({ keepAlive: false }) acquires permission ONCE without keeping standby camera hardware draining battery', async () => {
   let gumCalls = 0;
   let stopped = false;
   const fakeTrack = {
@@ -426,18 +426,14 @@ test('Camera keepAlive prewarm requests OS permission ONCE and reuses standby st
     }
   });
   camera.stopStream();
-  const r1 = await camera.prewarm({ keepAlive: true });
+  const r1 = await camera.prewarm({ keepAlive: false });
   assert.equal(r1.ok, true);
-  assert.equal(gumCalls, 1, 'prewarm({ keepAlive: true }) must call getUserMedia once');
-  assert.equal(stopped, false, 'keepAlive prewarm must pause track instead of stopping it');
-  assert.equal(fakeTrack.enabled, false, 'track must be paused (enabled=false) in standby');
-  assert.equal(camera.hasLiveStream(), true, 'live stream remains ready for next checklist step');
-  // Second prewarm call reuses stream without another OS prompt
-  const r2 = await camera.prewarm({ keepAlive: true });
+  assert.equal(gumCalls, 1, 'prewarm({ keepAlive: false }) must call getUserMedia once');
+  assert.equal(stopped, true, 'Battery-safe prewarm must stop temporary test stream immediately');
+  assert.equal(camera.hasLiveStream(), false, 'No standby hardware stream held open after prewarm');
+  const r2 = await camera.prewarm({ keepAlive: false });
   assert.equal(r2.ok, true);
-  assert.equal(gumCalls, 1, 'Repeated prewarm must NOT trigger another OS camera permission prompt');
-  camera.stopStream();
-  assert.equal(stopped, true, 'Explicit stopStream() on logout releases hardware cleanly');
+  assert.equal(gumCalls, 1, 'Repeated prewarm must NOT re-trigger OS camera permission prompt');
 });
 
 test('v99.8.0 Online/Offline Green-Yellow Pill, Unsynced Files Counter & Offline Photo->Checklist URL Chaining', async () => {
@@ -510,7 +506,7 @@ test('v99.8.0 Online/Offline Green-Yellow Pill, Unsynced Files Counter & Offline
     // 3. Verify Green/Yellow pill CSS & UI wiring in both clients
     const css = fs.readFileSync(path.join(process.cwd(), 'css/m3-soft.css'), 'utf8');
     const idxHtml = (fs.readFileSync(path.join(process.cwd(), 'index.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-index.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8'));
-    const dashHtml = (fs.readFileSync(path.join(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'dashboard-boot.js'), 'utf8'));
+    const dashHtml = (fs.readFileSync(path.join(process.cwd(), 'dashboard.html'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'app-dashboard.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'sw-register.js'), 'utf8') + "\n" + fs.readFileSync(path.resolve('js', 'shared-ui.js'), 'utf8'));
     assert.match(css, /\.live-pill\.is-online/);
     assert.match(css, /\.live-pill\.is-offline/);
     assert.match(idxHtml, /id="hdr-sync-pill"/);

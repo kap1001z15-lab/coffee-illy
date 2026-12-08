@@ -86,9 +86,9 @@ test('v99.12.1 Login UX & Button Wiring: clear Dashboard Owner/Manager gate, Bar
   for (const [, id] of idxHtml.matchAll(/<button[^>]*\sid="([^"]+)"/g)) {
     assert.ok(idxJs.includes(id), `index.html button #${id} must be wired`);
   }
-  const bootJs = fs.readFileSync(path.join(ROOT, 'js', 'dashboard-boot.js'), 'utf8');
+  const sharedJs = fs.readFileSync(path.join(ROOT, 'js', 'shared-ui.js'), 'utf8');
   for (const [, id] of dashHtml.matchAll(/<button[^>]*\sid="([^"]+)"/g)) {
-    assert.ok(dashJs.includes(id) || bootJs.includes(id), `dashboard.html button #${id} must be wired`);
+    assert.ok(dashJs.includes(id) || sharedJs.includes(id), `dashboard.html button #${id} must be wired`);
   }
   for (const [, act] of csJs.matchAll(/gasPost\(\s*['"]([a-z0-9_]+)['"]/g)) {
     assert.ok(gasCode.includes(`'${act}'`) || gasCode.includes(`"${act}"`), `GAS doPost must handle action "${act}"`);
@@ -110,14 +110,14 @@ test('v99.12.9 Session & Sync Fix: no tokenless online login, auto-purge stuck b
   assert.ok(idx.includes('terminalCloudLoop.pullNow(true)'), 'completeStaffSignIn must immediately pull staff_bootstrap');
 });
 
-test('v99.12.9 Universal Staff PIN 1234: all active employees can sign in with 1234, inactive staff & admin remain blocked', () => {
+test('v100.0.0 Option 1A Staff Personal PIN: universal 1234 backdoor rejected, personal hashed PIN succeeds, inactive staff & admin blocked', () => {
   const propsStore = { ADMIN_PIN_HASH: 'v2$salt$deadbeef' };
   const cacheStore = {};
   const staffRows = [
     ['ID', 'Имя', 'Роль', 'Точка', 'Активен', 'PIN', 'TG ID'],
-    ['s1', 'Алина', 'Бариста', 'ILLY', 'да', '••', ''],
-    ['s2', 'Борис', 'Бариста', 'ILLY', 'да', '', '@maximowbo'],
-    ['s3', 'Уволенный', 'Бариста', 'ILLY', 'нет', '••', ''],
+    ['s1', 'Алина', 'Бариста', 'ILLY', 'да', '4829', ''],
+    ['s2', 'Борис', 'Бариста', 'ILLY', 'да', '5913', '@maximowbo'],
+    ['s3', 'Уволенный', 'Бариста', 'ILLY', 'нет', '6142', ''],
   ];
   const makeSheet = (rows) => ({
     getLastRow: () => rows.length,
@@ -156,15 +156,20 @@ test('v99.12.9 Universal Staff PIN 1234: all active employees can sign in with 1
   vm.createContext(sandbox);
   vm.runInContext(fs.readFileSync(path.join(ROOT, 'gas', 'Code.gs'), 'utf8'), sandbox);
 
-  const alinaRes = sandbox.handleAuthLogin_(ss, { role: 'staff', staffName: 'Алина', pin: '1234' });
-  assert.equal(alinaRes.ok, true, 'Алина must sign in with 1234');
+  propsStore['STAFF_PIN_HASH_Алина'] = sandbox.hashPinV2_('4829');
+  propsStore['STAFF_PIN_HASH_Борис'] = sandbox.hashPinV2_('5913');
+  propsStore['STAFF_PIN_HASH_Уволенный'] = sandbox.hashPinV2_('6142');
+
+  assert.throws(() => sandbox.handleAuthLogin_(ss, { role: 'staff', staffName: 'Алина', pin: '1234' }), /PIN_INVALID/);
+  const alinaRes = sandbox.handleAuthLogin_(ss, { role: 'staff', staffName: 'Алина', pin: '4829' });
+  assert.equal(alinaRes.ok, true, 'Алина must sign in with her personal PIN');
   assert.ok(alinaRes.sessionToken && alinaRes.sessionToken.startsWith('st_'), 'Алина must get valid sessionToken');
 
-  const borisRes = sandbox.handleAuthLogin_(ss, { role: 'staff', staffName: 'Борис', pin: '1234' });
-  assert.equal(borisRes.ok, true, 'Борис must sign in with 1234');
+  const borisRes = sandbox.handleAuthLogin_(ss, { role: 'staff', staffName: 'Борис', pin: '5913' });
+  assert.equal(borisRes.ok, true, 'Борис must sign in with his personal PIN');
   assert.ok(borisRes.sessionToken && borisRes.sessionToken.startsWith('st_'), 'Борис must get valid sessionToken');
 
-  assert.throws(() => sandbox.handleAuthLogin_(ss, { role: 'staff', staffName: 'Уволенный', pin: '1234' }), /STAFF_DISABLED|PIN_INVALID/);
+  assert.throws(() => sandbox.handleAuthLogin_(ss, { role: 'staff', staffName: 'Уволенный', pin: '6142' }), /STAFF_DISABLED|PIN_INVALID/);
   assert.throws(() => sandbox.handleAuthLogin_(ss, { role: 'admin', pin: '1234' }), /PIN_INVALID|PIN_REQUIRED|AUTH_INVALID_PIN/);
 });
 
@@ -179,12 +184,14 @@ test('v99.12.9 Race Guard, 24h Session & Mobile Fetch Retry: fresh PIN login nev
   assert.ok(idx.includes('if (authed && !curTok)'), 'onAuthRequired must not kick out user when valid staffToken exists');
 });
 
-test('v99.12.9 Fast PIN Login: authLogin retries SERVER_BUSY, autoLoginEmployee deduplicates startup calls, and GAS authLock waits 12s', () => {
+test('v100.0.0 Fast Lock-Free PIN Login: authLogin retries SERVER_BUSY, autoLoginEmployee deduplicates startup calls, and GAS handleAuthLogin_ runs without ScriptLock', () => {
   const cs = fs.readFileSync(path.join(ROOT, 'js', 'cloud-sync.js'), 'utf8');
   const gs = fs.readFileSync(path.join(ROOT, 'gas', 'Code.gs'), 'utf8');
   const idx = fs.readFileSync(path.join(ROOT, 'js', 'app-index.js'), 'utf8');
 
-  assert.ok(gs.includes('authLock.tryLock(12000)'), 'GAS authLock must wait up to 12s');
+  const authStart = gs.indexOf('function handleAuthLogin_(');
+  const authBody = gs.slice(authStart, authStart + 5000);
+  assert.equal(authBody.includes('getScriptLock'), false, 'GAS handleAuthLogin_ must stay lock-free without ScriptLock');
   assert.ok(cs.includes('SERVER_BUSY|LOCK|BUSY'), 'authLogin must auto-retry SERVER_BUSY');
   assert.ok(cs.includes('_autoLoginInFlight'), 'autoLoginEmployee must deduplicate concurrent startup calls');
   assert.ok(idx.includes('Сервер занят, повторите через пару секунд'), 'formatAuthError must translate SERVER_BUSY');

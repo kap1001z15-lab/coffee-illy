@@ -1,14 +1,18 @@
-/* Coffee Illy v94.0 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
+/* Coffee Illy v100.0.0 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
 (function () {
   const CFG = window.COFFEE_CONFIG || {};
   const API_URL = CFG.API_URL || '';
   const OUTBOX_KEY = 'coffee_illy_v93_outbox';
+  const PHOTO_URLS_KEY = 'coffee_illy_v100_photo_urls';
   const SESSION_KEY = 'coffee_illy_v93_session';
+  const LEGACY_STORE_KEY = 'coffee_illy_v19';
 
 
-  // v97.0.0: Антигоночный счётчик локальных мутаций и экспоненциальная задержка outbox
+  // v100.0.0: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
   let _localMutationSeq = 0;
   let _pullInFlight = false;
+  let _sessionGen = 0;
+  let _activeMode = 'terminal';
 
   function computeBackoffMs(attempt, baseMs, maxMs) {
     const base = Number(baseMs) || (window.COFFEE_CONFIG && window.COFFEE_CONFIG.OFFLINE_BASE_DELAY_MS) || 1500;
@@ -41,14 +45,24 @@
   }
   function localHHMM() {
     const d = new Date();
+    try {
+      const parts = new Intl.DateTimeFormat('en-GB', { timeZone: 'Europe/Chisinau', hour: '2-digit', minute: '2-digit', hour12: false }).formatToParts(d);
+      const h = parts.find((p) => p.type === 'hour')?.value;
+      const m = parts.find((p) => p.type === 'minute')?.value;
+      if (h && m) return `${h}:${m}`;
+    } catch (_) {}
     return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0');
   }
 
+  let _memSession = {};
   function getSession() {
-    try { return JSON.parse(localStorage.getItem(SESSION_KEY) || '{}') || {}; } catch (_) { return {}; }
+    let ls = {};
+    try { ls = JSON.parse(localStorage.getItem(SESSION_KEY) || '{}') || {}; } catch (_) { ls = {}; }
+    return Object.assign({}, _memSession, ls);
   }
   function setSession(patch) {
-    const cur = Object.assign(getSession(), patch || {});
+    const cur = Object.assign({}, getSession(), patch || {});
+    _memSession = cur;
     try { localStorage.setItem(SESSION_KEY, JSON.stringify(cur)); } catch (_) {}
     return cur;
   }
@@ -72,6 +86,18 @@
   ]);
   let _idbDb = null;
   let _outboxMem = null;
+  let _failedOutboxMem = null;
+  let _photoUrlsMem = {};
+
+  function cleanOutboxArr(arr) {
+    return (Array.isArray(arr) ? arr : []).filter((it) => {
+      if (!it) return false;
+      if (it.action === 'bind_telegram_user' && ((Number(it.attempts) || 0) > 0 || !(it.payload && (it.payload.staffName || it.payload.name)))) {
+        return false;
+      }
+      return true;
+    });
+  }
 
   function openOutboxIdb() {
     if (typeof indexedDB === 'undefined') return Promise.resolve(null);
@@ -99,39 +125,58 @@
     }).catch(() => {});
   }
 
-  // Hydrate memory cache from IndexedDB on startup if available
-  openOutboxIdb().then((db) => {
+  function readIdbKey(db, key) {
+    return new Promise((resolve) => {
+      try {
+        const tx = db.transaction('kv', 'readonly');
+        const req = tx.objectStore('kv').get(key);
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => resolve(undefined);
+      } catch (_) { resolve(undefined); }
+    });
+  }
+
+  // Барьер гидратации IndexedDB (v100.0.0): flushOutbox ждёт завершения чтения IDB до старта отправки
+  const outboxReady = (async () => {
+    const db = await openOutboxIdb();
     if (!db) return;
     try {
-      const tx = db.transaction('kv', 'readonly');
-      const req = tx.objectStore('kv').get(OUTBOX_KEY);
-      req.onsuccess = () => {
-        if (Array.isArray(req.result) && req.result.length) {
-          const lsArr = readOutbox();
-          const seen = new Set(lsArr.map((x) => x && x.payload && x.payload.operationId).filter(Boolean));
-          const merged = lsArr.slice();
-          req.result.forEach((it) => {
-            const oid = it && it.payload && it.payload.operationId;
-            if (!oid || !seen.has(oid)) merged.push(it);
-          });
-          _outboxMem = merged;
-        }
-      };
+      const [idbOutbox, idbFailed, idbPhotos] = await Promise.all([
+        readIdbKey(db, OUTBOX_KEY),
+        readIdbKey(db, FAILED_OUTBOX_KEY),
+        readIdbKey(db, PHOTO_URLS_KEY)
+      ]);
+      const lsArr = readOutbox();
+      if (Array.isArray(idbOutbox) && idbOutbox.length) {
+        const seen = new Set(lsArr.map((x) => x && x.payload && x.payload.operationId).filter(Boolean));
+        const merged = lsArr.slice();
+        cleanOutboxArr(idbOutbox).forEach((it) => {
+          const oid = it && it.payload && it.payload.operationId;
+          if (!oid || !seen.has(oid)) merged.push(it);
+        });
+        _outboxMem = merged;
+      }
+      if (Array.isArray(idbFailed) && idbFailed.length) {
+        const lsFailed = readFailedOutbox();
+        const seenF = new Set(lsFailed.map((x) => x && x.payload && x.payload.operationId).filter(Boolean));
+        const mergedF = lsFailed.slice();
+        idbFailed.forEach((it) => {
+          const oid = it && it.payload && it.payload.operationId;
+          if (!oid || !seenF.has(oid)) mergedF.push(it);
+        });
+        _failedOutboxMem = mergedF.slice(-100);
+      }
+      if (idbPhotos && typeof idbPhotos === 'object') {
+        _photoUrlsMem = Object.assign({}, idbPhotos, _photoUrlsMem);
+      }
     } catch (_) {}
-  }).catch(() => {});
+  })();
 
   function readOutbox() {
     if (Array.isArray(_outboxMem)) return _outboxMem.slice();
     try {
       const arr = JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]') || [];
-      const cleaned = Array.isArray(arr) ? arr.filter((it) => {
-        if (!it) return false;
-        // Автоочистка застрявших некритичных bind_telegram_user из прошлых сессий
-        if (it.action === 'bind_telegram_user' && ((Number(it.attempts) || 0) > 0 || !(it.payload && (it.payload.staffName || it.payload.name)))) {
-          return false;
-        }
-        return true;
-      }) : [];
+      const cleaned = cleanOutboxArr(arr);
       _outboxMem = cleaned;
       if (Array.isArray(arr) && cleaned.length !== arr.length) {
         try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(cleaned)); } catch (_) {}
@@ -142,25 +187,35 @@
 
   function writeOutbox(arr) {
     const list = Array.isArray(arr) ? arr.slice() : [];
-    // Никогда не удаляем неподтверждённые финансовые операции автоматически;
-    // при росте > 500 нефинансовых записей обрезаем только старые черновики/прогресс.
     const safeList = list.length > 500
       ? list.filter((it, idx) => FINANCIAL_ACTIONS.has(it && it.action) || idx >= list.length - 500)
       : list;
     _outboxMem = safeList;
     persistIdbKey(OUTBOX_KEY, safeList);
-    try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(safeList)); } catch (_) {
-      // При QuotaExceededError в localStorage (например, из-за фото base64) данные сохранены в IndexedDB
-    }
+    try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(safeList)); } catch (_) {}
   }
 
   function readFailedOutbox() {
-    try { return JSON.parse(localStorage.getItem(FAILED_OUTBOX_KEY) || '[]') || []; } catch (_) { return []; }
+    if (Array.isArray(_failedOutboxMem)) return _failedOutboxMem.slice();
+    try {
+      _failedOutboxMem = JSON.parse(localStorage.getItem(FAILED_OUTBOX_KEY) || '[]') || [];
+      return _failedOutboxMem.slice();
+    } catch (_) { return []; }
   }
   function writeFailedOutbox(arr) {
     const list = (Array.isArray(arr) ? arr : []).slice(-100);
+    _failedOutboxMem = list;
     persistIdbKey(FAILED_OUTBOX_KEY, list);
     try { localStorage.setItem(FAILED_OUTBOX_KEY, JSON.stringify(list)); } catch (_) {}
+  }
+  function savePhotoUrlCache(key, url) {
+    if (!key || !url) return;
+    _photoUrlsMem[String(key)] = String(url);
+    const keys = Object.keys(_photoUrlsMem);
+    if (keys.length > 150) {
+      keys.slice(0, keys.length - 150).forEach((k) => { delete _photoUrlsMem[k]; });
+    }
+    persistIdbKey(PHOTO_URLS_KEY, _photoUrlsMem);
   }
 
   async function fetchWithTimeout(url, opts, timeoutMs) {
@@ -216,7 +271,7 @@
   }
 
   const ADMIN_ONLY_ACTIONS = {
-    admin: 1, dashboard: 1, report: 1,
+    admin: 1, dashboard: 1, report: 1, change_admin_pin: 1, switch_shop_location: 1,
     save_staff: 1, delete_staff: 1, save_staff_pins: 1, save_payroll_rate: 1,
     save_checklist_blocks: 1, add_checklist_block: 1, delete_checklist_block: 1,
     save_task: 1, save_tasks_batch: 1, delete_task: 1, reorder_tasks: 1, reorder_task: 1,
@@ -238,7 +293,7 @@
     save_staff_notif_prefs: 1, submit_cash: 1, batch_submit_cash: 1, upload_photo: 1,
     report_standalone_incident: 1, bind_telegram_user: 1, change_staff_pin: 1,
     staff_checkin: 1, staff_checkout: 1, ack_announcement: 1,
-    add_expiry_item: 1, dispose_expiry_item: 1, switch_shop_location: 1
+    add_expiry_item: 1, dispose_expiry_item: 1
   };
 
   function resolveTokenForAction(action, payload, sess) {
@@ -246,8 +301,10 @@
     if (payload && payload._role === 'admin') return sess.adminToken || '';
     if (payload && payload._role === 'staff') return sess.staffToken || '';
     if (ADMIN_ONLY_ACTIONS[action]) return sess.adminToken || '';
-    if (action === 'batch_submit_cash' || action === 'staff_bootstrap') {
-      return sess.staffToken || sess.adminToken || '';
+    if (action === 'batch_submit_cash' || action === 'staff_bootstrap' || action === 'save_staff_notif_prefs' || action === 'delta_sync') {
+      return _activeMode === 'owner'
+        ? (sess.adminToken ? sess.adminToken : (sess.staffToken || ''))
+        : (sess.staffToken ? sess.staffToken : (sess.adminToken || ''));
     }
     if (STAFF_ONLY_ACTIONS[action]) return sess.staffToken || '';
     return '';
@@ -261,6 +318,8 @@
       operationId: (payload && payload.operationId) || ('op_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7))
     }, payload || {});
     delete body._role;
+    const fromOutbox = !!body._fromOutbox;
+    delete body._fromOutbox;
     if (!body.sessionToken) body.sessionToken = resolveTokenForAction(action, payload, sess);
     if (STAFF_ONLY_ACTIONS[action] && !body.staffSessionToken && sess.staffToken) {
       body.staffSessionToken = sess.staffToken;
@@ -287,10 +346,21 @@
         r = await fetchWithTimeout(API_URL, reqOpts, postTimeout);
       }
       if (!r.ok) throw new Error('HTTP ' + r.status);
-      const j = await r.json();
+      let j = await r.json();
+      if (!isReadOnly && !fromOutbox && action !== 'auth_login' && j && j.ok === false && /SERVER_BUSY|LOCK_TIMEOUT/i.test(String(j.error || '')) && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
+        for (let bTry = 0; bTry < 2 && j && j.ok === false && /SERVER_BUSY|LOCK_TIMEOUT/i.test(String(j.error || '')); bTry++) {
+          await new Promise((res) => setTimeout(res, 700 + bTry * 600));
+          const rRetry = await fetchWithTimeout(API_URL, reqOpts, postTimeout);
+          if (rRetry.ok) j = await rRetry.json();
+        }
+      }
       if (!isReadOnly && j && j.ok) {
         markLocalMutation();
-        if (j.rev != null) _lastServerRev = String(j.rev);
+        if (j.rev != null && _lastServerRev && Number(j.rev) === Number(_lastServerRev) + 1) {
+          _lastServerRev = String(j.rev);
+        } else {
+          _lastServerRev = '';
+        }
       }
       return j;
     } finally {
@@ -313,6 +383,7 @@
     try { if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') window.dispatchEvent(new CustomEvent('coffee-sync-status')); } catch (_) {}
   }
   async function flushOutbox(forceRetry) {
+    await outboxReady;
     if (!API_URL || (typeof navigator !== 'undefined' && navigator.onLine === false)) return { flushed: 0, pending: readOutbox().length };
     if (_flushPromise) {
       if (forceRetry) _needFollowupFlush = true;
@@ -326,23 +397,21 @@
       const q = readOutbox();
       if (!q.length) return { flushed: 0, pending: 0 };
       const doneIds = new Set();
+      const failedIds = new Set();
       const retryPatches = new Map();
-      const uploadedPhotoUrls = {}; // key: block + '|' + taskId -> Drive URL
+      const uploadedPhotoUrls = Object.assign({}, _photoUrlsMem);
       const curSess = getSession();
 
-      // Разделяем на: 1) фото (можно грузить параллельно по 3 — GAS не держит Sheets Lock), 2) остальные операции
       const photoBatch = [];
       const seqBatch = [];
       for (let i = 0; i < q.length; i++) {
         const item = q[i];
         const opId = (item.payload && item.payload.operationId) || (item.action + '_' + item.ts + '_' + i);
-        // Автоочистка устаревших (>24ч) технических черновиков прогресса
         if ((item.action === 'save_checklist_draft' || item.action === 'staff_checkin') && item.ts && (now - Number(item.ts)) > 86400000) {
           doneIds.add(opId);
           continue;
         }
         if (!forceRetry && item.nextRetryAt && Number(item.nextRetryAt) > now) continue;
-        // P1-7: Никогда не отправляем операцию бариста А под токеном бариста Б на общем устройстве
         if (item.ownerRole === 'staff' && item.ownerName && curSess.staffName && item.ownerName !== curSess.staffName) {
           continue;
         }
@@ -353,74 +422,117 @@
       async function sendOne(item, opId) {
         if (item.action === 'submit_checklist' && item.payload && Array.isArray(item.payload.items)) {
           const blk = String(item.payload.block || '');
+          let waitingPhoto = false;
+          let failedPhoto = false;
           item.payload.items.forEach((stepIt) => {
             if (!stepIt || stepIt.photo_url) return;
+            const byOp = stepIt.photoOpId && uploadedPhotoUrls[stepIt.photoOpId];
             const uKey = blk + '|' + String(stepIt.id || '');
-            if (uploadedPhotoUrls[uKey]) stepIt.photo_url = uploadedPhotoUrls[uKey];
+            const byKey = uploadedPhotoUrls[uKey];
+            if (byOp || byKey) {
+              stepIt.photo_url = byOp || byKey;
+            } else if (stepIt.photoOpId) {
+              if (failedIds.has(stepIt.photoOpId)) failedPhoto = true;
+              else if (photoBatch.some((p) => p.opId === stepIt.photoOpId && !doneIds.has(p.opId))) waitingPhoto = true;
+            }
           });
+          if (waitingPhoto) {
+            retryPatches.set(opId, { attempts: Number(item.attempts) || 0, nextRetryAt: Date.now() + 2500, lastError: 'WAITING_PHOTO_UPLOAD' });
+            return;
+          }
+          if (failedPhoto && !item.payload.items.some((s) => s && s.photo_url)) {
+            retryPatches.set(opId, { attempts: (Number(item.attempts) || 0) + 1, nextRetryAt: Date.now() + 10000, lastError: 'PHOTO_UPLOAD_FAILED' });
+            return;
+          }
+        }
+        if (item.action === 'report_standalone_incident' && item.payload && item.payload.photoOpId && !item.payload.photoUrl) {
+          const pUrl = uploadedPhotoUrls[item.payload.photoOpId];
+          if (pUrl) {
+            item.payload.photoUrl = pUrl;
+            item.payload.photo_url = pUrl;
+            item.payload.photo = pUrl;
+          } else if (photoBatch.some((p) => p.opId === item.payload.photoOpId && !doneIds.has(p.opId))) {
+            retryPatches.set(opId, { attempts: Number(item.attempts) || 0, nextRetryAt: Date.now() + 2500, lastError: 'WAITING_PHOTO_UPLOAD' });
+            return;
+          }
         }
         try {
+          const usedTok = resolveTokenForAction(item.action, item.payload, getSession());
           const t0 = Date.now();
-          let res = await gasPost(item.action, item.payload);
+          const outboxPayload = Object.assign({}, item.payload, { _fromOutbox: true });
+          let res = await gasPost(item.action, outboxPayload);
           _lastRttMs = Math.max(1, Date.now() - t0);
           if (res && res.ok === false && /STAFF_AUTH_REQUIRED|AUTH_REQUIRED|EXPIRED|INVALID_SESSION/i.test(String(res.error || '')) && item.ownerRole !== 'admin') {
-            const tgLive = getTelegramUser();
-            if (tgLive && tgLive.initData) {
-              try {
-                setSession({ staffToken: '' });
-                const reAuth = await autoLoginEmployee(null);
-                if (reAuth && reAuth.ok && getSession().staffToken) {
-                  const retryPayload = Object.assign({}, item.payload);
-                  delete retryPayload.sessionToken;
-                  delete retryPayload.staffSessionToken;
-                  res = await gasPost(item.action, retryPayload);
-                }
-              } catch (_) {}
+            const latestTok = getSession().staffToken || '';
+            if (latestTok && usedTok && latestTok !== usedTok) {
+              const retryFresh = Object.assign({}, item.payload);
+              delete retryFresh.sessionToken;
+              delete retryFresh.staffSessionToken;
+              res = await gasPost(item.action, retryFresh);
+            } else {
+              const tgLive = getTelegramUser();
+              if (tgLive && tgLive.initData) {
+                try {
+                  if (!usedTok || getSession().staffToken === usedTok) setSession({ staffToken: '' });
+                  const reAuth = await autoLoginEmployee(null);
+                  if (reAuth && reAuth.ok && getSession().staffToken) {
+                    const retryPayload = Object.assign({}, item.payload);
+                    delete retryPayload.sessionToken;
+                    delete retryPayload.staffSessionToken;
+                    res = await gasPost(item.action, retryPayload);
+                  }
+                } catch (_) {}
+              }
             }
           }
           if (res && res.ok === false) {
             const errMsg = String(res.error || 'SERVER_ERROR');
             const attempts = (Number(item.attempts) || 0) + 1;
             const isAuthErr = /STAFF_AUTH_REQUIRED|AUTH_REQUIRED|EXPIRED|INVALID_SESSION/i.test(errMsg);
+            const isPermanentErr = /VALIDATION_FAILED|FORBIDDEN|BAD_REQUEST|AUTH_INVALID_PIN|STAFF_DISABLED/i.test(errMsg);
             if (item.action === 'bind_telegram_user') {
-              // bind_telegram_user — вспомогательная мета-операция; не даём ей застревать в очереди и ломать синхронизацию
               doneIds.add(opId);
               return;
             }
-            if ((isRetryableServerError(errMsg) || isAuthErr) && attempts < 20) {
+            if (!isPermanentErr && (isRetryableServerError(errMsg) || isAuthErr) && attempts < 20) {
               retryPatches.set(opId, { attempts: attempts, nextRetryAt: Date.now() + (isAuthErr ? 15000 : computeBackoffMs(attempts)), lastError: errMsg });
               return;
             }
             const failedList = readFailedOutbox();
             failedList.push(Object.assign({}, item, { status: 'failed', attempts: attempts, lastError: errMsg, failedAt: Date.now() }));
             writeFailedOutbox(failedList);
+            failedIds.add(opId);
             doneIds.add(opId);
             return;
           }
           if (item.action === 'upload_photo' && res && res.ok && (res.url || res.viewUrl) && item.payload) {
+            const finalPhotoUrl = res.url || res.viewUrl;
             const uKey = String(item.payload.block || '') + '|' + String(item.payload.taskId || '');
-            uploadedPhotoUrls[uKey] = res.url || res.viewUrl;
+            uploadedPhotoUrls[uKey] = finalPhotoUrl;
+            uploadedPhotoUrls[opId] = finalPhotoUrl;
+            savePhotoUrlCache(uKey, finalPhotoUrl);
+            savePhotoUrlCache(opId, finalPhotoUrl);
           }
           doneIds.add(opId);
           flushed++;
         } catch (err) {
           const attempts = (Number(item.attempts) || 0) + 1;
-          if (attempts < 12 || FINANCIAL_ACTIONS.has(item.action)) {
+          const maxAtt = FINANCIAL_ACTIONS.has(item.action) ? 25 : 12;
+          if (attempts < maxAtt) {
             retryPatches.set(opId, { status: 'pending', attempts: attempts, nextRetryAt: Date.now() + computeBackoffMs(attempts), lastError: String((err && err.message) || err) });
           } else {
             const failedList = readFailedOutbox();
             failedList.push(Object.assign({}, item, { status: 'failed', attempts: attempts, lastError: String((err && err.message) || err), failedAt: Date.now() }));
             writeFailedOutbox(failedList);
+            failedIds.add(opId);
             doneIds.add(opId);
           }
         }
       }
 
-      // 1. Параллельная отправка фото по 3 одновременно (ускоряет синхронизацию в 3 раза)
       for (let i = 0; i < photoBatch.length; i += 3) {
         await Promise.all(photoBatch.slice(i, i + 3).map((x) => sendOne(x.item, x.opId)));
       }
-      // 2. Последовательная отправка остальных операций (чек-листы получают уже готовые Drive URL!)
       for (let i = 0; i < seqBatch.length; i++) {
         await sendOne(seqBatch[i].item, seqBatch[i].opId);
       }
@@ -455,26 +567,28 @@
 
   function enqueueOp(action, payload) {
     markLocalMutation();
-    if (!action) return;
-    const opId = 'op_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+    if (!action) return '';
+    const opId = (payload && payload.operationId) || ('op_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
     const sessNow = getSession();
-    const ownerRole = ADMIN_ONLY_ACTIONS[action] ? 'admin' : 'staff';
-    const ownerName = ownerRole === 'admin' ? 'Администратор' : String((payload && (payload.userName || payload.staffName || payload.barista)) || sessNow.staffName || '').trim();
+    const isAdminAct = ADMIN_ONLY_ACTIONS[action] || (payload && payload._role === 'admin') || (_activeMode === 'owner' && action === 'batch_submit_cash');
+    const ownerRole = isAdminAct ? 'admin' : 'staff';
+    const ownerName = ownerRole === 'admin' ? (sessNow.adminName || 'Администратор') : String((payload && (payload.userName || payload.staffName || payload.barista)) || sessNow.staffName || '').trim();
+    const cleanPayload = Object.assign({ operationId: opId }, payload || {});
     let q = readOutbox();
-    // v97.22: Схлопываем повторяющиеся черновики прогресса и чек-ины, чтобы очередь не раздувалась при быстром прокликивании
-    if (action === 'save_checklist_draft' && payload && payload.block) {
-      const bLow = String(payload.block).trim().toLowerCase();
+    if (action === 'save_checklist_draft' && cleanPayload.block) {
+      const bLow = String(cleanPayload.block).trim().toLowerCase();
       q = q.filter((x) => !(x && x.action === 'save_checklist_draft' && x.ownerName === ownerName && String((x.payload && x.payload.block) || '').trim().toLowerCase() === bLow));
     } else if (action === 'staff_checkin') {
       q = q.filter((x) => !(x && x.action === 'staff_checkin' && x.ownerName === ownerName));
     }
-    q.push({ action: action, status: 'pending', ownerRole: ownerRole, ownerName: ownerName, payload: Object.assign({ operationId: opId }, payload || {}), ts: Date.now(), attempts: 0, nextRetryAt: 0 });
+    q.push({ action: action, status: 'pending', ownerRole: ownerRole, ownerName: ownerName, payload: cleanPayload, ts: Date.now(), attempts: 0, nextRetryAt: 0 });
     writeOutbox(q);
     _emitSyncStatusEvent();
     flushOutbox(true).then((res) => {
       if (res && res.flushed > 0) { _lastServerRev = ''; notifyOtherTabs(''); }
       if (_syncCallbacks && _syncCallbacks.pullNow) _syncCallbacks.pullNow(!!(res && res.flushed > 0));
     }).catch(() => {});
+    return opId;
   }
 
   async function uploadPhotoToDrive(opts) {
@@ -488,7 +602,7 @@
     };
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       enqueueOp('upload_photo', payload);
-      return { ok: true, queued: true, url: '' };
+      return { ok: true, queued: true, operationId: payload.operationId, url: '' };
     }
     try {
       const t0 = Date.now();
@@ -497,15 +611,14 @@
       if (res && res.ok) {
         return { ok: true, fileId: res.fileId || '', url: res.url || res.viewUrl || '', fileName: res.fileName || '' };
       }
-      // If session expired or transient error, queue it
       if (res && /STAFF_AUTH_REQUIRED/i.test(String(res.error || ''))) {
         return { ok: false, error: res.error };
       }
       enqueueOp('upload_photo', payload);
-      return { ok: true, queued: true, url: '' };
+      return { ok: true, queued: true, operationId: payload.operationId, url: '' };
     } catch (err) {
       enqueueOp('upload_photo', payload);
-      return { ok: true, queued: true, url: '', error: String(err && err.message || err) };
+      return { ok: true, queued: true, operationId: payload.operationId, url: '', error: String(err && err.message || err) };
     }
   }
 
@@ -523,11 +636,16 @@
       }
       if (res && res.ok === true && res.sessionToken) {
         const srvRole = String(res.role || role || '').toLowerCase();
-        if (role === 'admin' && srvRole !== 'admin' && srvRole !== 'manager') {
+        if ((role === 'admin' || role === 'manager') && srvRole !== 'admin' && srvRole !== 'manager') {
           return { ok: false, error: 'FORBIDDEN: Требуются права владельца или управляющего' };
         }
-        if (role === 'admin') setSession({ adminToken: res.sessionToken, adminRole: srvRole, adminName: res.staffName || '' });
-        else { setSession({ staffToken: res.sessionToken, staffName: res.staffName || (opts && opts.name) || '' }); setTimeout(() => { flushOutbox(true).catch(() => {}); }, 150); }
+        _sessionGen++;
+        if (role === 'admin' || role === 'manager' || srvRole === 'admin' || srvRole === 'manager') {
+          setSession({ adminToken: res.sessionToken, adminRole: srvRole, adminName: res.staffName || '' });
+        } else {
+          setSession({ staffToken: res.sessionToken, staffName: res.staffName || (opts && opts.name) || '', tgId: res.tgId || '', checkedInAt: res.checkedInAt || localHHMM(), checkedInDate: localISO() });
+          setTimeout(() => { flushOutbox(true).catch(() => {}); }, 150);
+        }
         if (_syncCallbacks && _syncCallbacks.pullNow) _syncCallbacks.pullNow(true);
       }
       return res || { ok: false, error: 'Пустой ответ сервера авторизации' };
@@ -581,14 +699,18 @@
 
   async function authLogout(role) {
     const cur = getSession();
-    const tok = role === 'admin' ? cur.adminToken : cur.staffToken;
+    const tok = (role === 'admin' || role === 'manager') ? cur.adminToken : cur.staffToken;
+    _sessionGen++;
+    if (role === 'admin' || role === 'manager') {
+      setSession({ adminToken: '', adminRole: '', adminName: '' });
+    } else {
+      setSession({ staffToken: '', staffName: '', tgId: '', checkedInAt: '', checkedInDate: '' });
+    }
     try {
       if (tok && API_URL && (typeof navigator === 'undefined' || navigator.onLine !== false)) {
         await gasPost('auth_logout', { role: role || 'staff', sessionToken: tok });
       }
     } catch (_) {}
-    if (role === 'admin') setSession({ adminToken: '' });
-    else setSession({ staffToken: '', staffName: '' });
     return { ok: true };
   }
 
@@ -607,7 +729,8 @@
         sessionToken: o.asAdmin ? (sessNow.adminToken || '') : (sessNow.staffToken || '')
       });
       if (res && res.ok === true) {
-        setSession({ staffToken: '', staffName: '' });
+        _sessionGen++;
+        setSession({ staffToken: '', staffName: '', tgId: '', checkedInAt: '', checkedInDate: '' });
       }
       return res || { ok: false, error: 'Пустой ответ сервера' };
     } catch (e) {
@@ -698,8 +821,8 @@
         mapped.forEach((t) => {
           const normTitle = String(t.title || '')
             .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}\uFE0F]/gu, ' ')
-            .replace(/\bфото\b/gi, ' ')
-            .replace(/[+\-—·•:().,!?\d]+/g, ' ')
+            .replace(/(^|\s)фото(?=\s|$)/gi, ' ')
+            .replace(/[+\-—·•:().,!?]+/g, ' ')
             .replace(/\s+/g, ' ').trim().toLowerCase();
           const key = String(t.block || '').trim().toLowerCase() + '|' + normTitle;
           if (!normTitle || !seen.has(key)) {
@@ -1102,7 +1225,9 @@
         items: items
       });
     } else if (desc.indexOf('Закрыта касса') === 0 && st.cash && st.cash.length) {
-      const last = st.cash[0];
+      const mDt = desc.match(/(\d{4}-\d{2}-\d{2})/);
+      const targetDt = mDt ? mDt[1] : '';
+      const last = (targetDt ? st.cash.find((c) => c && c.date === targetDt) : null) || st.cash[0];
       const rev = Number(last.revenue || last.total || ((Number(last.cash) || 0) + (Number(last.card) || 0)));
       enqueueOp('submit_cash', {
         date: last.date || localISO(),
@@ -1179,20 +1304,20 @@
       if (s) {
         enqueueOp('save_staff', { id: s.id, name: s.name, role: s.role, shop: s.shop || st.location || 'ILLY', active: s.active === false ? 'нет' : 'да', tgId: s.tgId || '' });
         if (s.pin) {
-      enqueueOp('save_staff_pins', { pins: [{ name: s.name, pin: s.pin }] });
-      s.pin = '';
-      try {
-        const curSt = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
-        if (curSt && Array.isArray(curSt.staff)) {
-          curSt.staff.forEach((x) => { if (x && x.pin) x.pin = ''; });
-          localStorage.setItem(STORE_KEY, JSON.stringify(curSt));
+          enqueueOp('save_staff_pins', { pins: [{ name: s.name, pin: s.pin }] });
+          s.pin = '';
+          try {
+            const curSt = JSON.parse(localStorage.getItem(LEGACY_STORE_KEY) || 'null');
+            if (curSt && Array.isArray(curSt.staff)) {
+              curSt.staff.forEach((x) => { if (x && x.pin) x.pin = ''; });
+              localStorage.setItem(LEGACY_STORE_KEY, JSON.stringify(curSt));
+            }
+          } catch (_) {}
         }
-      } catch (_) {}
-    }
       }
     } else if (desc.indexOf('Обновлена ТТК') === 0) {
       const nm = desc.replace('Обновлена ТТК ', '').trim();
-      const k = (st.ttk || []).find((x) => x.name === nm);
+      const k = (st.ttk || []).find((x) => String(x.id) === nm || x.name === nm);
       if (k) enqueueOp('save_ttk', Object.assign({}, k, {
         volume: k.vol || k.volume || '250 мл (M)',
         category: k.cat || k.category || 'Классика',
@@ -1226,9 +1351,11 @@
 
   function startCloudLoop(opts) {
     const mode = (opts && opts.mode) || 'terminal';
+    _activeMode = mode;
     const getState = opts && opts.getState;
     const onSynced = opts && opts.onSynced;
     const onAuthRequired = opts && opts.onAuthRequired;
+    let _lastAuthPromptedAt = 0;
 
     // Full Telegram WebApp native adaptation (viewport, safe-area, swipe-lock, theme colors, BackButton)
     function syncTelegramChromeColors(tg) {
@@ -1313,6 +1440,7 @@
       }
 
       _pullInFlight = true;
+      const genAtStart = _sessionGen;
       try {
         const fl = await flushOutbox(!!forceFull);
         if (fl && fl.flushed > 0) _lastServerRev = '';
@@ -1321,31 +1449,44 @@
         }
         const seqBefore = _localMutationSeq;
         const t0 = Date.now();
-        const revRes = await gasGet({ action: 'get_rev', sinceRev: _lastServerRev });
-        _lastRttMs = Math.max(1, Date.now() - t0);
-        const srvRev = revRes && (revRes.rev != null ? String(revRes.rev) : '');
-        if (revRes && revRes.serverVersion && getState) { getState().serverVersion = String(revRes.serverVersion); }
-        if (!forceFull && srvRev && srvRev === _lastServerRev) {
-          if (getState) {
-            const stOk = getState();
-            stOk.liveConnected = true;
-            stOk.syncError = '';
-            stOk.pendingSyncCount = readOutbox().length;
+        let srvRev = '';
+        if (!forceFull) {
+          const revRes = await gasGet({ action: 'get_rev', sinceRev: _lastServerRev });
+          _lastRttMs = Math.max(1, Date.now() - t0);
+          srvRev = revRes && (revRes.rev != null ? String(revRes.rev) : '');
+          if (revRes && revRes.serverVersion && getState) { getState().serverVersion = String(revRes.serverVersion); }
+          if (srvRev && srvRev === _lastServerRev) {
+            if (getState) {
+              const stOk = getState();
+              stOk.liveConnected = true;
+              stOk.syncError = '';
+              stOk.pendingSyncCount = readOutbox().length;
+            }
+            return { changed: false, rev: srvRev };
           }
-          return { changed: false, rev: srvRev };
         }
 
         let data = null;
         const sess = getSession();
         if (mode === 'owner' && sess.adminToken) {
-          data = await gasPost('admin', { sessionToken: sess.adminToken });
+          const usedAdminTok = sess.adminToken;
+          data = await gasPost('admin', { sessionToken: usedAdminTok });
           if (data && data.ok === false && /PIN_REQUIRED|PIN_INVALID|FORBIDDEN|SETUP_REQUIRED/i.test(String(data.error || ''))) {
-            setSession({ adminToken: '' });
-            if (onAuthRequired) onAuthRequired(String(data.error || 'PIN_REQUIRED'));
-            data = await gasGet({ action: 'get_checklists', nocache: '1' });
+            const latestAdminTok = getSession().adminToken || '';
+            if (latestAdminTok && latestAdminTok !== usedAdminTok) {
+              data = await gasPost('admin', { sessionToken: latestAdminTok });
+            } else if (genAtStart === _sessionGen) {
+              setSession({ adminToken: '', adminRole: '', adminName: '' });
+              if (onAuthRequired) onAuthRequired(String(data.error || 'PIN_REQUIRED'));
+              data = await gasGet({ action: 'get_checklists', nocache: '1' });
+            }
           }
         } else if (mode === 'owner' && !sess.adminToken) {
-          if (onAuthRequired) onAuthRequired('PIN_REQUIRED');
+          const nowP = Date.now();
+          if (onAuthRequired && nowP - _lastAuthPromptedAt > 15000) {
+            _lastAuthPromptedAt = nowP;
+            onAuthRequired('PIN_REQUIRED');
+          }
           data = await gasGet({ action: 'get_checklists', nocache: '1' });
         } else if (mode === 'terminal') {
           let activeStaffTok = (getSession().staffToken) || sess.staffToken || '';
@@ -1357,17 +1498,15 @@
                 if (rePre && rePre.ok) activeStaffTok = getSession().staffToken || '';
               } catch (_) {}
             }
-            // Повторно читаем токен: пока шёл autoLogin, пользователь мог уже войти по PIN
             if (!activeStaffTok) activeStaffTok = getSession().staffToken || '';
           }
           if (activeStaffTok) {
             data = await gasPost('staff_bootstrap', { sessionToken: activeStaffTok });
             if (data && data.ok === false && /AUTH_REQUIRED|EXPIRED|INVALID_SESSION/i.test(String(data.error || ''))) {
-              // Не сбрасываем и не выкидываем, если за время запроса пользователь уже получил новый свежий токен
               const latestTok = getSession().staffToken || '';
               if (latestTok && latestTok !== activeStaffTok) {
                 data = await gasPost('staff_bootstrap', { sessionToken: latestTok });
-              } else {
+              } else if (genAtStart === _sessionGen) {
                 setSession({ staffToken: '' });
                 const tgLive = getTelegramUser();
                 if (tgLive && tgLive.initData) {
@@ -1386,14 +1525,24 @@
               }
             }
           } else {
-            // Если пользователь ещё на экране входа (нет токена), просто подтягиваем публичный список сотрудников без ложного «Сессия истекла»
-            if (!getSession().staffToken) {
-              if (onAuthRequired) onAuthRequired('STAFF_AUTH_REQUIRED');
+            if (getSession().staffName && onAuthRequired && Date.now() - _lastAuthPromptedAt > 15000) {
+              _lastAuthPromptedAt = Date.now();
+              onAuthRequired('STAFF_AUTH_REQUIRED');
             }
             data = await gasGet({ action: 'get_checklists', nocache: '1' });
           }
         } else {
           data = await gasGet({ action: 'get_checklists', nocache: '1' });
+        }
+        if (forceFull) {
+          _lastRttMs = Math.max(1, Date.now() - t0);
+          if (data && data.rev != null) srvRev = String(data.rev);
+          if (data && data.serverVersion && getState) { getState().serverVersion = String(data.serverVersion); }
+        }
+        // Если за время сетевого запроса сменился пользователь/токен — не применяем устаревший ответ
+        if (genAtStart !== _sessionGen) {
+          _pullPendingForce = true;
+          return { skipped: true, reason: 'session_changed' };
         }
         // Anti-race guard: skip merge only if an active save or very recent (<10s) own outbox op is in flight.
         // Foreign-staff or older retrying outbox items must NEVER deadlock cross-device sync!
@@ -1444,11 +1593,13 @@
     }
 
     function nextDelay() {
-      if (typeof document !== 'undefined' && document.hidden) return 25000;
+      if (typeof document !== 'undefined' && document.hidden) {
+        return Number(CFG.SYNC_HIDDEN_MS) || 60000;
+      }
       const idle = Date.now() - _lastActive;
-      const a = Number(CFG.SYNC_ACTIVE_MS) || 2000;
-      const w = Number(CFG.SYNC_WARM_MS) || 4500;
-      const idl = Number(CFG.SYNC_IDLE_MS) || 10000;
+      const a = Number(CFG.SYNC_ACTIVE_MS) || Number(CFG.SYNC_INTERVAL_MS) || 5000;
+      const w = Number(CFG.SYNC_WARM_MS) || 10000;
+      const idl = Number(CFG.SYNC_IDLE_MS) || Number(CFG.SYNC_IDLE_INTERVAL_MS) || 30000;
       return idle < 120000 ? a : (idle < 600000 ? w : idl);
     }
 
@@ -1467,10 +1618,10 @@
       let _lastWakeAt = 0;
       const wake = () => {
         const now = Date.now();
-        if (now - _lastWakeAt < 400) return;
+        if (now - _lastWakeAt < 600) return;
         _lastWakeAt = now;
         _lastActive = now;
-        flushOutbox(true).catch(() => {}).then(() => pullNow(true)).finally(schedule);
+        flushOutbox(false).catch(() => {}).then(() => pullNow(false)).finally(schedule);
       };
       window.addEventListener('focus', wake);
       window.addEventListener('online', () => {
@@ -1522,15 +1673,48 @@
     try {
       const tg = window.Telegram && window.Telegram.WebApp;
       if (tg && tg.initDataUnsafe && tg.initDataUnsafe.user) {
+        const u = tg.initDataUnsafe.user;
         return {
-          id: 'TG-' + tg.initDataUnsafe.user.id,
-          rawId: String(tg.initDataUnsafe.user.id),
-          username: String(tg.initDataUnsafe.user.username || '').replace(/^@+/, '').trim(),
+          id: 'TG-' + u.id,
+          rawId: String(u.id),
+          username: String(u.username || '').replace(/^@+/, '').trim(),
           initData: tg.initData || '',
           tgInitData: tg.initData || '',
           clientId: getClientId(),
-          name: tg.initDataUnsafe.user.first_name || ''
+          firstName: u.first_name || '',
+          name: u.first_name || ''
         };
+      }
+      // Fallback до полной загрузки async telegram-web-app.js: читаем #tgWebAppData из location.hash или sessionStorage
+      let rawInitData = '';
+      if (window.location && window.location.hash && window.location.hash.indexOf('tgWebAppData=') >= 0) {
+        const hp = new URLSearchParams(window.location.hash.replace(/^#/, ''));
+        rawInitData = hp.get('tgWebAppData') || '';
+      }
+      if (!rawInitData) {
+        try {
+          const ssParams = JSON.parse(sessionStorage.getItem('__telegram__initParams') || 'null');
+          if (ssParams && ssParams.tgWebAppData) rawInitData = String(ssParams.tgWebAppData);
+        } catch (_) {}
+      }
+      if (rawInitData) {
+        const sp = new URLSearchParams(rawInitData);
+        const userStr = sp.get('user');
+        if (userStr) {
+          const u = JSON.parse(userStr);
+          if (u && u.id != null) {
+            return {
+              id: 'TG-' + u.id,
+              rawId: String(u.id),
+              username: String(u.username || '').replace(/^@+/, '').trim(),
+              initData: rawInitData,
+              tgInitData: rawInitData,
+              clientId: getClientId(),
+              firstName: u.first_name || '',
+              name: u.first_name || ''
+            };
+          }
+        }
       }
     } catch (_) {}
     return null;
@@ -1568,22 +1752,27 @@
     const tg = getTelegramUser();
     const sess = getSession();
     const isOffline = (typeof navigator !== 'undefined' && navigator.onLine === false);
-    // 1. Telegram Mini App auto-login by Telegram User ID or @username
+    // 1. Telegram Mini App auto-login by Telegram User ID or @username (с автоповтором SERVER_BUSY)
     if (tg && (tg.id || tg.rawId || tg.username)) {
       let tgNetFailed = isOffline;
-      if (!isOffline) {
+      if (!isOffline && tg.initData) {
         try {
-          const res = await gasPost('auth_login', {
+          const authPayload = {
             role: 'staff',
             autoLogin: true,
             tgId: tg.id,
             rawTgId: tg.rawId,
-            tgUsername: tg.username || '',
             initData: tg.initData || '',
             tgInitData: tg.initData || '',
             clientId: getClientId()
-          });
+          };
+          let res = await gasPost('auth_login', authPayload);
+          for (let t = 0; t < 2 && res && res.ok === false && /SERVER_BUSY|LOCK|BUSY/i.test(String(res.error || '')); t++) {
+            await new Promise((r) => setTimeout(r, 650 + t * 500));
+            res = await gasPost('auth_login', authPayload);
+          }
           if (res && res.ok && res.sessionToken) {
+            _sessionGen++;
             setSession({ staffToken: res.sessionToken, staffName: res.staffName, tgId: res.tgId || tg.id, checkedInAt: res.checkedInAt || localHHMM(), checkedInDate: localISO() });
             if (_syncCallbacks && _syncCallbacks.pullNow) _syncCallbacks.pullNow(true);
             return res;
@@ -1592,7 +1781,7 @@
           tgNetFailed = true;
         }
       }
-      // Офлайн-фоллбэк запускается ТОЛЬКО при отсутствии интернета (никогда при отказе онлайн-сервера, чтобы не открывать пустой экран без токена)
+      // Офлайн-фоллбэк запускается ТОЛЬКО при отсутствии интернета (никогда при отказе онлайн-сервера)
       if (tgNetFailed && state && Array.isArray(state.staff)) {
         const num = normTgNum(tg.rawId || tg.id);
         const uname = String(tg.username || '').replace(/^@+/, '').trim().toLowerCase();
@@ -1622,8 +1811,13 @@
     if (sess && sess.staffName && sess.staffToken) {
       const hm = (sess.checkedInDate === localISO() && sess.checkedInAt) ? sess.checkedInAt : localHHMM();
       if (!isOffline) {
+        const usedTok = sess.staffToken;
         try {
-          const ci = await gasPost('staff_checkin', { staffName: sess.staffName, tgId: sess.tgId || '', source: 'Авто-вход (устройство)' });
+          let ci = await gasPost('staff_checkin', { staffName: sess.staffName, tgId: sess.tgId || '', source: 'Авто-вход (устройство)' });
+          for (let t = 0; t < 2 && ci && ci.ok === false && /SERVER_BUSY|LOCK|BUSY/i.test(String(ci.error || '')); t++) {
+            await new Promise((r) => setTimeout(r, 650 + t * 500));
+            ci = await gasPost('staff_checkin', { staffName: sess.staffName, tgId: sess.tgId || '', source: 'Авто-вход (устройство)' });
+          }
           if (ci && ci.ok) {
             const cTime = ci.checkedInAt || hm;
             setSession({ checkedInAt: cTime, checkedInDate: localISO() });
@@ -1638,11 +1832,26 @@
               welcomeMessage: 'С возвращением на смену, ' + sess.staffName + '! Вы отмечены на работе с ' + cTime + '.'
             };
           }
-          // Сервер отклонил токен (сессия истекла) — очищаем протухший токен и даём спокойно войти по PIN
-          setSession({ staffToken: '' });
-          return { ok: false, error: (ci && ci.error) || 'STAFF_AUTH_REQUIRED' };
+          const errStr = String((ci && ci.error) || '');
+          // Сбрасываем токен ТОЛЬКО при явной ошибке авторизации (никогда при SERVER_BUSY!)
+          if (/STAFF_AUTH_REQUIRED|AUTH_REQUIRED|EXPIRED|INVALID_SESSION|PIN_REQUIRED|STAFF_DISABLED/i.test(errStr)) {
+            if (getSession().staffToken === usedTok) setSession({ staffToken: '' });
+            return { ok: false, error: errStr || 'STAFF_AUTH_REQUIRED' };
+          }
+          return {
+            ok: true,
+            autoLoggedIn: true,
+            staffName: sess.staffName,
+            tgId: sess.tgId || '',
+            onShift: true,
+            checkedInAt: hm,
+            welcomeMessage: 'С возвращением на смену, ' + sess.staffName + '!'
+          };
         } catch (_) {
-          // Нет сети — пускаем офлайн по сохранённой сессии
+          // Сетевой сбой: НЕ допускаем онлайн-режим без проверки, но если сеть реально упала — пускаем офлайн с сохранённой сессией
+          if (typeof navigator !== 'undefined' && navigator.onLine !== false) {
+            return { ok: false, error: 'NETWORK_ERROR' };
+          }
         }
       }
       return {
@@ -1940,7 +2149,16 @@
       if (!failed.length) return { retried: 0 };
       const q = readOutbox();
       failed.forEach((it) => {
-        q.push({ action: it.action, status: 'pending', payload: it.payload, ts: Date.now(), attempts: 0, nextRetryAt: 0 });
+        q.push({
+          action: it.action,
+          status: 'pending',
+          ownerRole: it.ownerRole || (ADMIN_ONLY_ACTIONS[it.action] ? 'admin' : 'staff'),
+          ownerName: it.ownerName || '',
+          payload: it.payload,
+          ts: Date.now(),
+          attempts: 0,
+          nextRetryAt: 0
+        });
       });
       writeFailedOutbox([]);
       writeOutbox(q);
