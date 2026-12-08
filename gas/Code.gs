@@ -1,6 +1,6 @@
 /**
  * Coffee Illy ERP & Checklist Server — Google Apps Script (V8)
- * Version: v99.12.3 (Production Hardened)
+ * Version: v99.12.4 (Production Hardened)
  *
  * Все секреты и ID хранятся исключительно в PropertiesService.getScriptProperties():
  * - SPREADSHEET_ID (опционально, если скрипт привязан к таблице — используется getActiveSpreadsheet())
@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION = 'v99.12.3';
+var SERVER_VERSION = 'v99.12.4';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -1592,7 +1592,7 @@ function findStaffByTelegramId_(ss, tgIdRaw, tgUsernameRaw) {
     var s = list[i];
     if (!s || s.active === false || String(s.active || 'да').toLowerCase() === 'нет') continue;
     if (num && normTgNumericId_(s.tgId) === num) return s;
-    var sHandle = String(s.tgId || '').replace(/^@+/, '').trim().toLowerCase();
+    var sHandle = String(s.tgId || '').replace(/^@+/, '').trim().toLowerCase().split(/[\s(]/)[0];
     if (uname && sHandle && sHandle === uname) return s;
   }
   var binds = getJsonProp_('COFFEE_TG_USER_BINDINGS_JSON', {});
@@ -1600,7 +1600,8 @@ function findStaffByTelegramId_(ss, tgIdRaw, tgUsernameRaw) {
   for (var j = 0; j < bKeys.length; j++) {
     var bVal = binds[bKeys[j]];
     var bTg = (bVal && typeof bVal === 'object') ? normTgNumericId_(bVal.tgId || bVal.id) : normTgNumericId_(bVal);
-    var bUser = (bVal && typeof bVal === 'object' && bVal.username) ? String(bVal.username).replace(/^@+/, '').trim().toLowerCase() : String(bVal || '').replace(/^@+/, '').trim().toLowerCase();
+    var bUserRaw = (bVal && typeof bVal === 'object') ? (bVal.tgUsername || bVal.username || '') : String(bVal || '');
+    var bUser = String(bUserRaw).replace(/^@+/, '').trim().toLowerCase().split(/[\s(]/)[0];
     var bName = (bVal && typeof bVal === 'object' && bVal.staffName) ? String(bVal.staffName) : String(bKeys[j]);
     if ((num && bTg === num) || (uname && bUser && bUser === uname)) {
       for (var k = 0; k < list.length; k++) {
@@ -2821,7 +2822,7 @@ function autoMigrateSchemaIfNeeded_(ss, forceOpt) {
     if (stList && stList.length) migratedItems.push('Сотрудники (' + stList.length + ')');
   } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
 
-  // 6. v99.12.3 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
+  // 6. v99.12.4 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
 
   if (props) {
     try { props.setProperty('SCHEMA_MIGRATED_VERSION', SERVER_VERSION); } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
@@ -5205,7 +5206,7 @@ function deleteCash_(ss, b) {
       if (fmtIso_(txRows[k][0]) === b.date) shTx.deleteRow(k + 1);
     }
   }
-  // v99.12.3 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
+  // v99.12.4 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
   var stornoCount = 0;
   try {
     var targetDt = String(b.date || '').trim();
@@ -5403,7 +5404,7 @@ function bindTelegramUser_(ss, b) {
     throw new Error((authCheck && authCheck.error) || 'TELEGRAM_BIND_AUTH_REQUIRED: Отказ в привязке Telegram ID');
   }
   var tgId = String((b && b.tgId) || '').trim();
-  var staffName = String((b && b.staffName) || '').trim();
+  var staffName = String((b && (b.staffName || b.name)) || '').trim();
   if (!tgId || !staffName) return { ok: false, error: 'VALIDATION_FAILED: Не указан tgId или staffName' };
   var bindings = getJsonProp_('COFFEE_TG_USER_BINDINGS_JSON', {});
   bindings[tgId] = {
@@ -6326,6 +6327,13 @@ function verifyTelegramInitDataHmac_(initDataRaw, checkReplayOpt, maxAgeSecOpt) 
   var props = (typeof PropertiesService !== 'undefined') ? PropertiesService.getScriptProperties() : null;
   var botToken = props ? (props.getProperty('TG_BOT_TOKEN_SECRET') || props.getProperty('TELEGRAM_BOT_TOKEN') || '') : '';
   if (!botToken) {
+    try {
+      var ssMig = openBoundSpreadsheet_();
+      var tgSec = ssMig ? getTelegramSecrets_(ssMig) : null;
+      if (tgSec && tgSec.token) botToken = tgSec.token;
+    } catch (swErr) { swallow_('verifyTelegramInitDataHmac_.migrate', swErr); }
+  }
+  if (!botToken) {
     return { ok: false, reason: 'BOT_TOKEN_NOT_CONFIGURED' };
   }
 
@@ -6380,7 +6388,7 @@ function verifySafeTelegramBindingV83_(ss, payload) {
     return { ok: false, error: 'SECURITY_VIOLATION: Передача секретного botToken от клиента запрещена' };
   }
 
-  var targetStaff = String(payload.staffName || '').trim();
+  var targetStaff = String(payload.staffName || payload.name || '').trim();
   var targetTgId = String(payload.tgId || '').trim();
   if (!targetStaff || !targetTgId) {
     return { ok: false, error: 'VALIDATION_FAILED: Не указан tgId или staffName' };
@@ -7045,7 +7053,7 @@ function dedupeTasksV94_(tasks) {
 
 
 /* =========================================================================
-   v99.12.3: СКЛАД (24 ПОЗИЦИИ ПО УМОЛЧАНИЮ, УДАЛЕНИЕ, АЛЕРТ НИЗКИХ ОСТАТКОВ)
+   v99.12.4: СКЛАД (24 ПОЗИЦИИ ПО УМОЛЧАНИЮ, УДАЛЕНИЕ, АЛЕРТ НИЗКИХ ОСТАТКОВ)
             И ВСТРОЕННЫЕ АВТОТЕСТЫ ДЛЯ РЕДАКТОРА APPS SCRIPT
    ========================================================================= */
 function getDefaultWarehouseItemsV97_() {
@@ -7450,7 +7458,7 @@ function saveCashMetaAndAlert_(ss, dt, baristaName, b) {
 
 
 // ============================================================================
-// v99.12.3: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
+// v99.12.4: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
 //          АВТОАРХИВ ЛОГОВ И РЕЗЕРВНОЕ КОПИРОВАНИЕ GOOGLE ТАБЛИЦЫ
 // ============================================================================
 

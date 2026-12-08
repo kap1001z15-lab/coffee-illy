@@ -95,3 +95,17 @@ test('v99.12.1 Login UX & Button Wiring: clear Dashboard Owner/Manager gate, Bar
   }
   assert.ok(gasCode.includes("if (typeof onOpen === 'function')"), 'RUN_ONE_CLICK_SETUP must guard onOpen()');
 });
+
+test('v99.12.4 Session & Sync Fix: no tokenless online login, auto-purge stuck bind_telegram_user, and @username (id) matching', () => {
+  const cs = fs.readFileSync(path.join(ROOT, 'js', 'cloud-sync.js'), 'utf8');
+  const gs = fs.readFileSync(path.join(ROOT, 'gas', 'Code.gs'), 'utf8');
+  const idx = fs.readFileSync(path.join(ROOT, 'js', 'app-index.js'), 'utf8');
+
+  assert.ok(cs.includes("if (it.action === 'bind_telegram_user'"), 'readOutbox must auto-purge stuck bind_telegram_user');
+  assert.ok(cs.includes("if (item.action === 'bind_telegram_user')"), 'flushOutbox must never loop bind_telegram_user forever');
+  assert.ok(cs.includes('if (sess && sess.staffName && sess.staffToken)'), 'remembered session requires real staffToken');
+  assert.ok(cs.includes('if (tgNetFailed && state && Array.isArray(state.staff))'), 'offline fallback only runs when actually offline');
+  assert.ok(gs.includes('bVal.tgUsername || bVal.username'), 'findStaffByTelegramId_ must read bVal.tgUsername');
+  assert.ok(gs.includes('(b.staffName || b.name)'), 'bindTelegramUser_ must accept both staffName and name');
+  assert.ok(idx.includes('terminalCloudLoop.pullNow(true)'), 'completeStaffSignIn must immediately pull staff_bootstrap');
+});

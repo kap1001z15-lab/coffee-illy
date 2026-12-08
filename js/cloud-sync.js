@@ -124,7 +124,18 @@
     if (Array.isArray(_outboxMem)) return _outboxMem.slice();
     try {
       const arr = JSON.parse(localStorage.getItem(OUTBOX_KEY) || '[]') || [];
-      _outboxMem = Array.isArray(arr) ? arr : [];
+      const cleaned = Array.isArray(arr) ? arr.filter((it) => {
+        if (!it) return false;
+        // Автоочистка застрявших некритичных bind_telegram_user из прошлых сессий
+        if (it.action === 'bind_telegram_user' && ((Number(it.attempts) || 0) > 0 || !(it.payload && (it.payload.staffName || it.payload.name)))) {
+          return false;
+        }
+        return true;
+      }) : [];
+      _outboxMem = cleaned;
+      if (Array.isArray(arr) && cleaned.length !== arr.length) {
+        try { localStorage.setItem(OUTBOX_KEY, JSON.stringify(cleaned)); } catch (_) {}
+      }
       return _outboxMem.slice();
     } catch (_) { return []; }
   }
@@ -356,6 +367,11 @@
             const errMsg = String(res.error || 'SERVER_ERROR');
             const attempts = (Number(item.attempts) || 0) + 1;
             const isAuthErr = /STAFF_AUTH_REQUIRED|AUTH_REQUIRED|EXPIRED|INVALID_SESSION/i.test(errMsg);
+            if (item.action === 'bind_telegram_user') {
+              // bind_telegram_user — вспомогательная мета-операция; не даём ей застревать в очереди и ломать синхронизацию
+              doneIds.add(opId);
+              return;
+            }
             if ((isRetryableServerError(errMsg) || isAuthErr) && attempts < 20) {
               retryPatches.set(opId, { attempts: attempts, nextRetryAt: Date.now() + (isAuthErr ? 15000 : computeBackoffMs(attempts)), lastError: errMsg });
               return;
@@ -1137,7 +1153,7 @@
     } else if (desc.indexOf('Привязан Telegram ID') === 0) {
       const s = (st.staff || []).find((x) => x.name === actor);
       const tgCur = getTelegramUser();
-      if (s && s.tgId) enqueueOp('bind_telegram_user', { name: s.name, tgId: s.tgId, initData: (tgCur && tgCur.initData) || '', tgInitData: (tgCur && tgCur.initData) || '' });
+      if (s && s.tgId && getSession().staffToken) enqueueOp('bind_telegram_user', { staffName: s.name, name: s.name, tgId: s.tgId, tgUsername: (tgCur && tgCur.username) || '', tgFirstName: (tgCur && tgCur.firstName) || '', initData: (tgCur && tgCur.initData) || '', tgInitData: (tgCur && tgCur.initData) || '' });
     } else if (desc.indexOf('Обновлён сотрудник') === 0) {
       const nm = desc.replace('Обновлён сотрудник ', '').trim();
       const s = (st.staff || []).find((x) => x.name === nm);
@@ -1515,33 +1531,39 @@
   async function autoLoginEmployee(state) {
     const tg = getTelegramUser();
     const sess = getSession();
-    // 1. Telegram Mini App auto-login by Telegram User ID
-    if (tg && (tg.id || tg.rawId)) {
-      try {
-        const res = await gasPost('auth_login', {
-          role: 'staff',
-          autoLogin: true,
-          tgId: tg.id,
-          rawTgId: tg.rawId,
-          tgUsername: tg.username || '',
-          initData: tg.initData || '',
-          tgInitData: tg.initData || '',
-          clientId: getClientId()
-        });
-        if (res && res.ok && res.sessionToken) {
-          setSession({ staffToken: res.sessionToken, staffName: res.staffName, tgId: res.tgId || tg.id, checkedInAt: res.checkedInAt || localHHMM(), checkedInDate: localISO() });
-          if (_syncCallbacks && _syncCallbacks.pullNow) _syncCallbacks.pullNow(true);
-          return res;
+    const isOffline = (typeof navigator !== 'undefined' && navigator.onLine === false);
+    // 1. Telegram Mini App auto-login by Telegram User ID or @username
+    if (tg && (tg.id || tg.rawId || tg.username)) {
+      let tgNetFailed = isOffline;
+      if (!isOffline) {
+        try {
+          const res = await gasPost('auth_login', {
+            role: 'staff',
+            autoLogin: true,
+            tgId: tg.id,
+            rawTgId: tg.rawId,
+            tgUsername: tg.username || '',
+            initData: tg.initData || '',
+            tgInitData: tg.initData || '',
+            clientId: getClientId()
+          });
+          if (res && res.ok && res.sessionToken) {
+            setSession({ staffToken: res.sessionToken, staffName: res.staffName, tgId: res.tgId || tg.id, checkedInAt: res.checkedInAt || localHHMM(), checkedInDate: localISO() });
+            if (_syncCallbacks && _syncCallbacks.pullNow) _syncCallbacks.pullNow(true);
+            return res;
+          }
+        } catch (_) {
+          tgNetFailed = true;
         }
-      } catch (_) {}
-      // Offline / fallback match against synced staff list
-      if (state && Array.isArray(state.staff)) {
+      }
+      // Офлайн-фоллбэк запускается ТОЛЬКО при отсутствии интернета (никогда при отказе онлайн-сервера, чтобы не открывать пустой экран без токена)
+      if (tgNetFailed && state && Array.isArray(state.staff)) {
         const num = normTgNum(tg.rawId || tg.id);
         const uname = String(tg.username || '').replace(/^@+/, '').trim().toLowerCase();
         const found = state.staff.find((s) => {
           if (!s || s.active === false) return false;
           if (num && normTgNum(s.tgId) === num) return true;
-          const sH = String(s.tgId || '').replace(/^@+/, '').trim().toLowerCase();
+          const sH = String(s.tgId || '').replace(/^@+/, '').trim().toLowerCase().split(/[\s(]/)[0];
           return !!(uname && sH && sH === uname);
         });
         if (found) {
@@ -1560,28 +1582,36 @@
         }
       }
     }
-    // 2. Remembered staff session on this device
-    if (sess && sess.staffName) {
+    // 2. Remembered staff session on this device — ТОЛЬКО при наличии действующего серверного токена
+    if (sess && sess.staffName && sess.staffToken) {
       const hm = (sess.checkedInDate === localISO() && sess.checkedInAt) ? sess.checkedInAt : localHHMM();
-      if (sess.staffToken) {
+      if (!isOffline) {
         try {
           const ci = await gasPost('staff_checkin', { staffName: sess.staffName, tgId: sess.tgId || '', source: 'Авто-вход (устройство)' });
-          if (ci && ci.ok && ci.checkedInAt) {
-            setSession({ checkedInAt: ci.checkedInAt, checkedInDate: localISO() });
+          if (ci && ci.ok) {
+            const cTime = ci.checkedInAt || hm;
+            setSession({ checkedInAt: cTime, checkedInDate: localISO() });
+            if (_syncCallbacks && _syncCallbacks.pullNow) _syncCallbacks.pullNow(true);
             return {
               ok: true,
               autoLoggedIn: true,
               staffName: sess.staffName,
               tgId: sess.tgId || '',
               onShift: true,
-              checkedInAt: ci.checkedInAt,
-              welcomeMessage: 'С возвращением на смену, ' + sess.staffName + '! Вы отмечены на работе с ' + ci.checkedInAt + '.'
+              checkedInAt: cTime,
+              welcomeMessage: 'С возвращением на смену, ' + sess.staffName + '! Вы отмечены на работе с ' + cTime + '.'
             };
           }
-        } catch (_) {}
+          // Сервер отклонил токен (сессия истекла) — очищаем протухший токен и даём спокойно войти по PIN
+          setSession({ staffToken: '' });
+          return { ok: false, error: (ci && ci.error) || 'STAFF_AUTH_REQUIRED' };
+        } catch (_) {
+          // Нет сети — пускаем офлайн по сохранённой сессии
+        }
       }
       return {
         ok: true,
+        offline: true,
         autoLoggedIn: true,
         staffName: sess.staffName,
         tgId: sess.tgId || '',
