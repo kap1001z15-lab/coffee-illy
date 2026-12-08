@@ -519,6 +519,7 @@ function render() {
       if (state.staffPresence && state.staffPresence[prevName]) state.staffPresence[prevName].status = 'off_shift';
       authed = null; checkedInAt = ''; welcomeBanner = ''; pinBuf = '';
       stepPhotos = {}; stepPhotoPromises = {}; activeBlock = null; stepIdx = 0; confirmFinish = false; finishedBlock = ''; cashDraft = null;
+      try { sessionStorage.removeItem('coffee_illy_cash_draft_v1'); } catch (_) {}
       closeModal(); render();
     };
     uc.innerHTML = `<span class="badge good uc-shift"><span class="shift-dot"></span> <span class="hide-xs">На работе · </span>${esc(checkedInAt||state.simTime||'08:00')}</span><button class="chip-btn uc-notif" id="b-notif" aria-label="Настройки уведомлений" title="Настройки уведомлений Telegram">${_npOn ? '🔔' : '🔕'}</button><button class="chip-btn uc-pin" id="b-pin" title="Профиль, тема, PIN и выход">${esc(authed)} ▾</button>`;
@@ -1045,10 +1046,29 @@ function render() {
     }
 
     if (tab === 'cash') {
+      const CASH_DRAFT_KEY = 'coffee_illy_cash_draft_v1';
+      const saveCashDraftStorage = (d) => {
+        try {
+          if (!d) return;
+          const slim = Object.assign({}, d, { parsedBatch: null });
+          sessionStorage.setItem(CASH_DRAFT_KEY, JSON.stringify(slim));
+        } catch (_) {}
+      };
+      const loadCashDraftStorage = (dt) => {
+        try {
+          const raw = sessionStorage.getItem(CASH_DRAFT_KEY);
+          if (!raw) return null;
+          const parsed = JSON.parse(raw);
+          return (parsed && parsed.date === dt) ? parsed : null;
+        } catch (_) { return null; }
+      };
+      const clearCashDraftStorage = () => {
+        try { sessionStorage.removeItem(CASH_DRAFT_KEY); } catch (_) {}
+      };
       const cashToday = getTodayISO();
       const savedCashToday = (state.cash || []).find(x => String(x && x.date || '').slice(0, 10) === cashToday);
       if (!cashDraft || cashDraft.date !== cashToday) {
-        cashDraft = {
+        cashDraft = loadCashDraftStorage(cashToday) || {
           date: cashToday,
           c: savedCashToday && savedCashToday.cash != null ? String(savedCashToday.cash) : '',
           d: savedCashToday && savedCashToday.card != null ? String(savedCashToday.card) : '',
@@ -1101,6 +1121,7 @@ function render() {
         cashDraft.cEnc = g('c-enc');
         cashDraft.cFact = g('c-fact');
         cashDraft.secBarista = g('c-barista2');
+        saveCashDraftStorage(cashDraft);
       };
       const updateCashDiffUi = () => {
         syncCashDraftFromInputs();
@@ -1213,6 +1234,7 @@ function render() {
             });
             saveSharedState(state, authed, 'Импорт выписки кассы: ' + fmtRub(curBatch.summary.totalRevenue));
             cashDraft = null;
+            clearCashDraftStorage();
             closeModal();
             showToast('✓ Выписка загружена! Чеков: ' + (res.txAdded || 0));
             render();
@@ -1241,6 +1263,7 @@ function render() {
               });
               showToast('✓ Касса сохранена');
               cashDraft = null;
+              clearCashDraftStorage();
               render();
               return;
             }

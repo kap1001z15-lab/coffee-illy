@@ -1,6 +1,6 @@
 /**
  * Coffee Illy ERP & Checklist Server — Google Apps Script (V8)
- * Version: v100.4.0 (Production Hardened & Fast Sync)
+ * Version: v100.5.0 (Production Hardened & Fast Sync)
  *
  * Все секреты и ID хранятся исключительно в PropertiesService.getScriptProperties():
  * - SPREADSHEET_ID (опционально, если скрипт привязан к таблице — используется getActiveSpreadsheet())
@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION = 'v100.4.0';
+var SERVER_VERSION = 'v100.5.0';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -6203,7 +6203,77 @@ function addExpiryItem_(ss, b) {
   list.unshift(item);
   if (list.length > 60) list.length = 60;
   setJsonProp_('COFFEE_EXPIRY_ITEMS_JSON', list);
+  try { pruneEphemeralProps_(nowMs); } catch (swErr) { swallow_('addExpiryItem_prune', swErr); }
   return { ok: true, item: item };
+}
+
+function pruneEphemeralProps_(nowMs) {
+  var now = Number(nowMs) || Date.now();
+  var maxAgeMs = 48 * 3600000;
+  var expGraceMs = 14 * 86400000;
+  var prunedDrafts = 0;
+  var prunedActive = 0;
+  var prunedExpiry = 0;
+
+  try {
+    var drafts = getJsonProp_('COFFEE_USER_DRAFTS_JSON', {});
+    if (drafts && typeof drafts === 'object' && !Array.isArray(drafts)) {
+      var dKeys = Object.keys(drafts);
+      for (var i = 0; i < dKeys.length; i++) {
+        var dk = dKeys[i];
+        var d = drafts[dk];
+        var ts = d && d.updatedAt ? new Date(d.updatedAt).getTime() : (d && d.date ? new Date(String(d.date).slice(0, 10) + 'T23:59:59Z').getTime() : 0);
+        if (!ts || isNaN(ts) || (now - ts) > maxAgeMs) {
+          delete drafts[dk];
+          prunedDrafts++;
+        }
+      }
+      if (prunedDrafts > 0) setJsonProp_('COFFEE_USER_DRAFTS_JSON', drafts);
+    }
+  } catch (e1) { swallow_('pruneEphemeralProps_drafts', e1); }
+
+  try {
+    var act = getJsonProp_('COFFEE_USER_ACTIVE_STATE_JSON', {});
+    if (act && typeof act === 'object' && !Array.isArray(act)) {
+      var aKeys = Object.keys(act);
+      for (var j = 0; j < aKeys.length; j++) {
+        var ak = aKeys[j];
+        var a = act[ak];
+        var ats = a && a.updatedAt ? new Date(a.updatedAt).getTime() : 0;
+        if (!ats || isNaN(ats) || (now - ats) > maxAgeMs) {
+          delete act[ak];
+          prunedActive++;
+        }
+      }
+      if (prunedActive > 0) setJsonProp_('COFFEE_USER_ACTIVE_STATE_JSON', act);
+    }
+  } catch (e2) { swallow_('pruneEphemeralProps_active', e2); }
+
+  try {
+    var expList = getJsonProp_('COFFEE_EXPIRY_ITEMS_JSON', []);
+    if (Array.isArray(expList) && expList.length) {
+      var kept = [];
+      for (var m = 0; m < expList.length; m++) {
+        var it = expList[m];
+        if (!it) { prunedExpiry++; continue; }
+        var isDisposed = (it.disposed === true || it.status === 'disposed');
+        var expAt = Number(it.expiresAtMs || 0);
+        var isOldExpired = (expAt > 0 && (now - expAt) > expGraceMs);
+        if (isDisposed || isOldExpired) {
+          prunedExpiry++;
+          continue;
+        }
+        kept.push(it);
+      }
+      if (kept.length > 200) {
+        prunedExpiry += (kept.length - 200);
+        kept = kept.slice(0, 200);
+      }
+      if (prunedExpiry > 0) setJsonProp_('COFFEE_EXPIRY_ITEMS_JSON', kept);
+    }
+  } catch (e3) { swallow_('pruneEphemeralProps_expiry', e3); }
+
+  return { prunedDrafts: prunedDrafts, prunedActive: prunedActive, prunedExpiry: prunedExpiry };
 }
 
 function disposeExpiryItem_(ss, b) {
@@ -7394,6 +7464,13 @@ function getWeekdayRuV93_(dateObj, tz) {
 function checkAndNotifyChecklistWindows_(ss, opts) {
   ss = ss || getTargetSpreadsheet_();
   opts = opts || {};
+  try {
+    var sc = CacheService.getScriptCache();
+    if (!sc.get('prune_ephem_last_v105')) {
+      sc.put('prune_ephem_last_v105', '1', 21600);
+      pruneEphemeralProps_(Date.now());
+    }
+  } catch (swErr) { swallow_('checkAndNotifyChecklistWindows_prune', swErr); }
   var tz = getAppTimeZone_();
   var now = new Date();
   var today = String(opts.overrideDate || Utilities.formatDate(now, tz, 'yyyy-MM-dd'));

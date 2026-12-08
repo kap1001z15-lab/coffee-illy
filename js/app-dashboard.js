@@ -29,7 +29,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v100.4.0 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v100.5.0 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -959,7 +959,37 @@ function initTheme(btnId) {
     });
   }
 
+  function renderVersionMismatchBanner() {
+    const contentEl = document.getElementById('content');
+    const wrapEl = contentEl ? contentEl.parentNode : null;
+    if (!wrapEl) return;
+    let bar = document.getElementById('dash-ver-mismatch-banner');
+    const srvVer = String(state.serverVersion || '').trim().replace(/^v/i, '');
+    const cliVer = String((window.COFFEE_CONFIG && window.COFFEE_CONFIG.APP_VERSION) || '').trim().replace(/^v/i, '');
+    const semverRe = /^\d+\.\d+\.\d+$/;
+    if (!semverRe.test(srvVer) || !semverRe.test(cliVer) || srvVer === cliVer) {
+      if (bar) bar.remove();
+      return;
+    }
+    const dismissKey = 'coffee_ver_mismatch_dismiss_' + srvVer + '_' + cliVer;
+    try { if (sessionStorage.getItem(dismissKey) === '1') { if (bar) bar.remove(); return; } } catch (_) {}
+    if (!bar) {
+      bar = document.createElement('div');
+      bar.id = 'dash-ver-mismatch-banner';
+      bar.className = 'failed-ops-banner';
+      bar.style.cssText = 'background:var(--warn-soft,rgba(154,91,0,0.14));border-color:var(--warn,#9A5B00);color:var(--warn,#9A5B00);';
+      wrapEl.insertBefore(bar, contentEl);
+    }
+    bar.innerHTML = '<span>⚠️ Apps Script (v' + esc(srvVer) + ') отличается от интерфейса (v' + esc(cliVer) + ') — обновите Code.gs</span><button type="button" class="chip-btn" id="dash-ver-dismiss" aria-label="Скрыть">✕</button>';
+    const dBtn = document.getElementById('dash-ver-dismiss');
+    if (dBtn) dBtn.onclick = () => {
+      try { sessionStorage.setItem(dismissKey, '1'); } catch (_) {}
+      bar.remove();
+    };
+  }
+
   function render() {
+    renderVersionMismatchBanner();
     if (!state.location || state.location === 'Кофейня №1') state.location = 'ILLY';
     document.getElementById('hdr-loc').textContent = state.location;
     const drawerLoc = document.getElementById('nav-drawer-loc');
@@ -3493,7 +3523,8 @@ function initTheme(btnId) {
   function openTasksModal(blk) {
     const list = blockTasks(blk);
     openModal('Задачи «' + blk + '» (' + list.length + ')', `
-      <div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
+        <span style="font-size:11.5px;color:var(--muted);">Свайп влево или долгое нажатие (0.6 сек) по задаче — удалить</span>
         <button type="button" class="chip-btn accent" id="btn-batch-tasks">⚡ Пакетно (все сразу)</button>
       </div>
       <div class="stack" id="task-drag-list" title="Перетащите за ⠿ или свайпните влево для удаления" style="margin-bottom:12px;max-height:300px;overflow-y:auto;">${list.length ? list.map((t,i)=>`<div class="card-soft swipe-row" draggable="true" data-task-id="${esc(t.id)}" title="👈 свайп или долгое нажатие — удалить" style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><span class="drag-handle" title="Перетащите задачу">⠿</span><div style="min-width:0;flex:1;"><b>${i+1}. ${esc(t.title)}</b> ${t.photo?'<span class="badge accent">📷</span>':''}<div style="font-size:11.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(t.instruction || 'По стандарту Coffee Illy.')}</div></div><div style="display:flex;gap:4px;flex-shrink:0;"><button class="chip-btn" data-mv-up="${esc(t.id)}" style="padding:4px 7px;" title="Выше" ${i===0?'disabled':''}>⬆️</button><button class="chip-btn" data-mv-dn="${esc(t.id)}" style="padding:4px 7px;" title="Ниже" ${i===list.length-1?'disabled':''}>⬇️</button><button class="chip-btn" data-et="${esc(t.id)}" style="padding:4px 8px;" title="Изменить">✏️</button></div></div>`).join('') : '<div style="color:var(--muted);font-size:13px;padding:8px 0;">В этом блоке пока нет задач — добавьте первую ниже.</div>'}</div>
