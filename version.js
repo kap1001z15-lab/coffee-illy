@@ -1,2 +1,2 @@
-window.COFFEE_APP_VERSION = 'v100.2.0';
+window.COFFEE_APP_VERSION = 'v100.3.0';
 window.COFFEE_BUILD_DATE = '2026-12-08';

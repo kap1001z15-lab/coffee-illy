@@ -1,3 +1,11 @@
+## v100.3.0 (2026-12-09)
+- **Единый Apple iOS 26 Liquid Glass дизайн и iPhone-эргономика (`css/m3-soft.css`, `index.html`, `dashboard.html`, `js/shared-ui.js`)**:
+  - **Системная типографика Apple (`SF Pro Text` / `SF Pro Display`):** единый стек шрифтов с плавным fallback на Inter/Manrope/Roboto/Segoe UI для Android и Windows.
+  - **Unified Liquid Glass токены (Light & Dark):** единый полупрозрачный материал карточек (`backdrop-filter: blur(22px) saturate(185%)`), зеркальные кромки (`--lg-glass-rim`), верхние блики (`--lg-glass-specular`) и фоновая сетка для Терминала и Дашборда.
+  - **Кнопки, PIN и навигация как на iPhone:** тактильные pill-кнопки со spring-анимацией нажатия, круглая стеклянная клавиатура PIN-кода как на экране блокировки iPhone, плавающая стеклянная капсула `.bnav` на телефонах и внутри Telegram Mini App (`html.is-tg-webapp`), iOS grabber-индикатор на выдвижных модалках (`::before`) и стеклянная боковая панель на ПК.
+  - **Нативный тактильный отклик (`CoffeeShared.haptic`):** поддержка `Telegram.WebApp.HapticFeedback` и `navigator.vibrate` при нажатии кнопок, свайпах и вводе PIN с уважением к `prefers-reduced-motion` и `prefers-reduced-transparency`.
+- **Исправление архива для GitHub Actions:** в `coffee-illy-v100.3.0-github.zip` включена папка `gas/` (`Code.gs`, `appsscript.json`, `DEPLOY_GAS.md`) с POSIX `/` путями, чтобы CI-тесты и деплой GitHub Pages проходили без ошибок.
+
 ## v100.2.0 (2026-12-09)
 - **Кросс-платформенная адаптивность и строгий телефонный режим для Telegram Mini App**:
   - **Раннее определение устройства и среды (`js/shared-ui.js`, `js/cloud-sync.js`):** добавлены `detectDeviceEnvironment` и `initResponsiveEnv` (`is-tg-webapp`, `os-ios`, `os-android`, `os-desktop`, `is-touch`, `is-pwa`, `vp-phone`, `vp-tablet`, `vp-desktop`), синхронизация `--app-vh` и Telegram `viewportStableHeight`/`safeAreaInset`.

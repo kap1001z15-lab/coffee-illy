@@ -1,4 +1,4 @@
-/* Coffee Illy ERP — Shared UI Helpers v100.2.0 */
+/* Coffee Illy ERP — Shared UI Helpers v100.3.0 */
 (function (root) {
   'use strict';
 
@@ -298,7 +298,7 @@
       : { online: typeof navigator !== 'undefined' ? navigator.onLine !== false : true, pendingCount: 0, failedCount: 0, foreignPendingCount: 0, totalUnsynced: 0, lastRttMs: 0 };
     var pend = (cloud && typeof cloud.getPendingOps === 'function') ? cloud.getPendingOps() : [];
     var failed = (cloud && typeof cloud.getFailedOps === 'function') ? cloud.getFailedOps() : [];
-    var appVer = String((root.COFFEE_CONFIG && root.COFFEE_CONFIG.APP_VERSION) || (root.COFFEE_VERSION && root.COFFEE_VERSION.version) || 'v100.2.0');
+    var appVer = String((root.COFFEE_CONFIG && root.COFFEE_CONFIG.APP_VERSION) || (root.COFFEE_VERSION && root.COFFEE_VERSION.version) || 'v100.3.0');
 
     function renderRow(op, isFail) {
       var title = esc(ACTION_LABELS[op.action] || op.action || 'Операция');
@@ -531,7 +531,53 @@
       }
       window.addEventListener('load', sync, { once: true });
     }
+    initIosTouchFeedback();
     return info;
+  }
+
+  function haptic(kind) {
+    try {
+      if (typeof window !== 'undefined' && typeof window.matchMedia === 'function') {
+        if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
+      }
+      var hf = root && root.Telegram && root.Telegram.WebApp && root.Telegram.WebApp.HapticFeedback;
+      if (hf) {
+        if (kind === 'select' && typeof hf.selectionChanged === 'function') {
+          hf.selectionChanged();
+          return true;
+        }
+        if ((kind === 'success' || kind === 'warning' || kind === 'error') && typeof hf.notificationOccurred === 'function') {
+          hf.notificationOccurred(kind);
+          return true;
+        }
+        if (typeof hf.impactOccurred === 'function') {
+          hf.impactOccurred(kind || 'light');
+          return true;
+        }
+      }
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        var env = detectDeviceEnvironment();
+        if (env && env.isTouch) {
+          navigator.vibrate(kind === 'medium' || kind === 'heavy' ? 12 : 6);
+          return true;
+        }
+      }
+    } catch (_) {}
+    return false;
+  }
+
+  var _iosTouchBound = false;
+  function initIosTouchFeedback() {
+    if (_iosTouchBound || typeof document === 'undefined' || !document.addEventListener) return;
+    _iosTouchBound = true;
+    var sel = '.btn-lg, .chip-btn, .pin-key, .bnav button, .admin-nav button, .date-pill, .seg button, .cat-card, .m3-radio-card, .m3-sel-opt, .m3-select-trigger';
+    document.addEventListener('pointerdown', function (e) {
+      try {
+        var t = e && e.target && typeof e.target.closest === 'function' ? e.target.closest(sel) : null;
+        if (!t || t.disabled || t.getAttribute('aria-disabled') === 'true') return;
+        haptic('light');
+      } catch (_) {}
+    }, { passive: true });
   }
 
   var api = {
@@ -543,6 +589,7 @@
     salesCogs: salesCogs,
     detectDeviceEnvironment: detectDeviceEnvironment,
     initResponsiveEnv: initResponsiveEnv,
+    haptic: haptic,
     toMin: toMin,
     optList: optList,
     fmtRub: fmtRub,
