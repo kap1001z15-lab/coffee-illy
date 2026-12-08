@@ -1,4 +1,4 @@
-/* Coffee Illy v100.1.0 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
+/* Coffee Illy v100.2.0 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
 (function () {
   const CFG = window.COFFEE_CONFIG || {};
   const API_URL = CFG.API_URL || '';
@@ -8,7 +8,7 @@
   const LEGACY_STORE_KEY = 'coffee_illy_v19';
 
 
-  // v100.1.0: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
+  // v100.2.0: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
   let _localMutationSeq = 0;
   let _pullInFlight = false;
   let _sessionGen = 0;
@@ -136,7 +136,7 @@
     });
   }
 
-  // Барьер гидратации IndexedDB (v100.1.0): flushOutbox ждёт завершения чтения IDB до старта отправки
+  // Барьер гидратации IndexedDB (v100.2.0): flushOutbox ждёт завершения чтения IDB до старта отправки
   const outboxReady = (async () => {
     const db = await openOutboxIdb();
     if (!db) return;
@@ -1380,6 +1380,9 @@
         const botPx = (Number(sa.bottom) || 0) + (Number(csa.bottom) || 0);
         if (topPx > 0) root.style.setProperty('--tg-safe-top', topPx + 'px');
         if (botPx > 0) root.style.setProperty('--tg-safe-bottom', botPx + 'px');
+        if (window.CoffeeShared && typeof window.CoffeeShared.initResponsiveEnv === 'function') {
+          window.CoffeeShared.initResponsiveEnv();
+        }
       } catch (_) {}
     }
 
@@ -1389,8 +1392,14 @@
         if (tg) {
           tg.ready();
           tg.expand();
-          if (tg.initData || (tg.initDataUnsafe && tg.initDataUnsafe.user)) {
+          let tgSess = '';
+          try { tgSess = sessionStorage.getItem('__telegram__initParams') || ''; } catch (_) {}
+          const hasTgUrl = /tgWebApp(?:Data|Platform|Version)=/i.test((window.location && (window.location.hash + '&' + window.location.search)) || '');
+          if (tg.initData || (tg.initDataUnsafe && tg.initDataUnsafe.user) || (tg.platform && tg.platform !== 'unknown') || hasTgUrl || tgSess.trim().length > 2) {
             document.documentElement.classList.add('is-tg-webapp');
+          }
+          if (window.CoffeeShared && typeof window.CoffeeShared.initResponsiveEnv === 'function') {
+            window.CoffeeShared.initResponsiveEnv();
           }
           if (typeof tg.disableVerticalSwipes === 'function') {
             try { tg.disableVerticalSwipes(); } catch (_) {}

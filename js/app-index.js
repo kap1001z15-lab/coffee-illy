@@ -318,7 +318,7 @@ function initTheme(btnId) {
       else if (unsynced > 0) pill.classList.add('is-syncing');
       else pill.classList.add('is-online');
     }
-    const narrow = typeof window !== 'undefined' && window.innerWidth <= 440;
+    const narrow = typeof window !== 'undefined' && (window.innerWidth <= 440 || (typeof document !== 'undefined' && document.documentElement.classList.contains('is-tg-webapp')));
     if (!isOnline) {
       revEl.textContent = unsynced > 0 ? (narrow ? ('Офлайн (' + unsynced + ')') : ('Офлайн · не синхр.: ' + pluralFiles(unsynced))) : 'Офлайн';
     } else if (unsynced > 0) {
@@ -430,6 +430,7 @@ function initTheme(btnId) {
 function render() {
   requestAnimationFrame(updateBnavAmbientGlow);
   renderTerminalFailedOpsBanner();
+    document.body.classList.toggle('term-locked', !authed);
     if (!state.location || state.location === 'Кофейня №1') state.location = 'ILLY';
     document.getElementById('hdr-loc').textContent = state.location;
     updateSyncPill();
@@ -1519,4 +1520,14 @@ function render() {
       }
     });
   }
+
+  (function syncTermTopbarOffset() {
+    const apply = () => {
+      const tb = document.querySelector('.terminal-topbar');
+      if (tb) document.documentElement.style.setProperty('--term-topbar-h', tb.offsetHeight + 'px');
+    };
+    apply();
+    window.addEventListener('resize', apply, { passive: true });
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(apply);
+  })();
 })();

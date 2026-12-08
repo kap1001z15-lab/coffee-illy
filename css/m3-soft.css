@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Coffee Illy ERP & Checklist — Material 3 Soft Cross-Platform Styles (v100.1.0)
+   Coffee Illy ERP & Checklist — Material 3 Soft Cross-Platform Styles (v100.2.0)
    Поддержка: Android, iOS (safe-area), macOS, Windows (клавиатура/мышь),
    Светлая / Тёмная / Авто тема, Accessibility (focus-visible, >=44px touch targets)
    ========================================================================== */
@@ -2105,7 +2105,7 @@ html.is-tg-webapp .shell {
 }
 
 /* ==========================================================================
-   v100.1.0 Universal Responsive & Anti-Overflow System (Phone / Tablet / PC / TG)
+   v100.2.0 Universal Responsive & Anti-Overflow System (Phone / Tablet / PC / TG)
    ========================================================================== */
 html, body {
   max-width: 100%;
@@ -2237,7 +2237,7 @@ html, body {
 
 
 /* ==========================================================================
-   Coffee Illy ERP — Unslop Editorial Design System (v100.1.0)
+   Coffee Illy ERP — Unslop Editorial Design System (v100.2.0)
    Чистая иерархия, 1px hairline-поверхности без «нейро-свечения»,
    высокий контраст (WCAG AA/AAA), tabular-nums, 44px touch-targets,
    единый тёплый терракотовый акцент для главного действия.
@@ -2395,7 +2395,7 @@ h1, h2, h3, .card-title, .kpi-val, .brand-title, .sec-title {
 
 /* Bento & Modal base rules remain coordinated with Liquid Glass sheet tokens above */
 
-/* === v100.1.0 Side Navigation Drawer (1C / iiko style) === */
+/* === v100.2.0 Side Navigation Drawer (1C / iiko style) === */
 .nav-drawer-bg {
   position: fixed;
   inset: 0;
@@ -2488,7 +2488,7 @@ h1, h2, h3, .card-title, .kpi-val, .brand-title, .sec-title {
   }
 }
 
-/* === v100.1.0 Checklist Task Swipe / Long-Press Delete === */
+/* === v100.2.0 Checklist Task Swipe / Long-Press Delete === */
 .swipe-row {
   touch-action: pan-y;
   transition: transform 0.18s ease, background-color 0.15s ease;
@@ -2511,4 +2511,303 @@ h1, h2, h3, .card-title, .kpi-val, .brand-title, .sec-title {
   transform: translateY(-50%);
   font-size: 16px;
   pointer-events: none;
+}
+
+/* ==========================================================================
+   v100.2.0 Cross-Device Adaptation (Phone / Tablet / Laptop / Desktop · iOS / Android)
+   + Strict Phone-Only Telegram Mini App Mode (html.is-tg-webapp)
+   ========================================================================== */
+
+/* 1. OS-specific ergonomics (iOS 16px anti-zoom, Android overscroll, landscape safe-area, ultra-narrow <=380px) */
+html.os-ios input,
+html.os-ios select,
+html.os-ios textarea,
+html.is-tg-webapp input,
+html.is-tg-webapp select,
+html.is-tg-webapp textarea {
+  font-size: 16px;
+}
+html.os-android body {
+  overscroll-behavior-y: contain;
+}
+@media (hover: hover) and (pointer: fine) {
+  html:not(.is-touch):not(.is-tg-webapp) .kb-done-bar {
+    display: none !important;
+  }
+}
+@media (max-width: 380px) {
+  .dash-topbar {
+    gap: 4px !important;
+    padding-left: 8px !important;
+    padding-right: 8px !important;
+  }
+  .dash-topbar #nav-menu-btn,
+  .dash-topbar #date-filter-btn {
+    padding: 4px 8px !important;
+    font-size: 11.5px !important;
+  }
+  .dash-topbar .brand-title {
+    max-width: 82px;
+  }
+}
+@media (orientation: landscape) and (max-height: 520px) {
+  .topbar, .wrap, .shell, .bnav {
+    padding-left: max(12px, env(safe-area-inset-left)) !important;
+    padding-right: max(12px, env(safe-area-inset-right)) !important;
+  }
+}
+
+/* 2. Laptop & Desktop Browser Workspace (>= 1024px, NEVER active inside Telegram Mini App) */
+@media (min-width: 1024px) {
+  /* Dashboard: persistent docked left sidebar (1C / iiko style) */
+  html:not(.is-tg-webapp) body:not(.dash-locked) .nav-drawer {
+    position: fixed;
+    top: var(--dash-topbar-h, 52px);
+    left: 0;
+    bottom: 0;
+    width: 248px;
+    transform: none !important;
+    box-shadow: none;
+    z-index: 30;
+    padding-top: 14px;
+  }
+  html:not(.is-tg-webapp) body:not(.dash-locked) #nav-menu-btn,
+  html:not(.is-tg-webapp) body:not(.dash-locked) #nav-drawer-close,
+  html:not(.is-tg-webapp) body:not(.dash-locked) .nav-drawer-bg {
+    display: none !important;
+  }
+  html:not(.is-tg-webapp) body:not(.dash-locked) .wrap {
+    margin-left: 248px !important;
+    width: calc(100% - 248px) !important;
+    max-width: none !important;
+    padding: 20px 28px 36px !important;
+  }
+  html:not(.is-tg-webapp) body:not(.dash-locked) .wrap > #content,
+  html:not(.is-tg-webapp) body:not(.dash-locked) .wrap > .dash-sticky-dock,
+  html:not(.is-tg-webapp) body:not(.dash-locked) .wrap > .failed-ops-banner {
+    max-width: 1360px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+  html:not(.is-tg-webapp) body.dash-locked .nav-drawer {
+    display: none !important;
+  }
+  html:not(.is-tg-webapp) .kpi-grid {
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)) !important;
+    gap: 14px;
+  }
+
+  /* Terminal: desktop left rail + wider workspace */
+  html:not(.is-tg-webapp) .terminal-topbar {
+    max-width: 100% !important;
+    width: 100% !important;
+    padding: 10px 28px !important;
+  }
+  html:not(.is-tg-webapp) body:not(.term-locked) .bnav {
+    position: fixed !important;
+    top: var(--term-topbar-h, 56px) !important;
+    left: 0 !important;
+    right: auto !important;
+    bottom: 0 !important;
+    width: 220px !important;
+    max-width: 220px !important;
+    margin: 0 !important;
+    border-radius: 0 !important;
+    border-top: none !important;
+    border-right: 1px solid var(--border) !important;
+    box-shadow: none !important;
+    display: flex !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
+    justify-content: flex-start !important;
+    gap: 6px !important;
+    padding: 14px 12px !important;
+    background: var(--card, var(--surface)) !important;
+  }
+  html:not(.is-tg-webapp) body:not(.term-locked) .bnav button {
+    flex-direction: row !important;
+    justify-content: flex-start !important;
+    gap: 10px !important;
+    width: 100% !important;
+    min-height: 44px !important;
+    padding: 9px 12px !important;
+    font-size: 14px !important;
+    border-radius: 13px !important;
+  }
+  html:not(.is-tg-webapp) body:not(.term-locked) .shell {
+    margin-left: 220px !important;
+    width: calc(100% - 220px) !important;
+    max-width: 1020px !important;
+    padding: 24px 32px 48px !important;
+  }
+  html:not(.is-tg-webapp) body:not(.term-locked) .cat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 12px;
+  }
+  html:not(.is-tg-webapp) body:not(.term-locked) .bottom-search-wrap,
+  html:not(.is-tg-webapp) body:not(.term-locked) .bottom-action-wrap {
+    left: 220px !important;
+    right: 0 !important;
+    max-width: 680px !important;
+    bottom: 20px !important;
+  }
+  html:not(.is-tg-webapp) body.term-locked .shell {
+    max-width: 500px !important;
+    margin: 20px auto !important;
+    padding: 24px 20px 48px !important;
+  }
+}
+
+/* 3. STRICT Telegram Mini App Phone-Only Mode (ALWAYS wins across all widths & OSes) */
+@media (min-width: 500px) {
+  html.is-tg-webapp {
+    background: var(--surface-2, var(--bg));
+  }
+  html.is-tg-webapp body {
+    max-width: 480px !important;
+    width: 100% !important;
+    margin: 0 auto !important;
+    min-height: var(--app-vh, 100dvh);
+    border-left: 1px solid var(--border);
+    border-right: 1px solid var(--border);
+    box-shadow: 0 0 36px rgba(0, 0, 0, 0.14);
+    position: relative;
+  }
+}
+html.is-tg-webapp .topbar,
+html.is-tg-webapp .dash-topbar,
+html.is-tg-webapp .terminal-topbar {
+  max-width: 480px !important;
+  width: 100% !important;
+  margin: 0 auto !important;
+  flex-wrap: nowrap !important;
+  padding: max(6px, env(safe-area-inset-top), var(--tg-safe-top, 0px)) 10px 6px !important;
+  gap: 5px !important;
+}
+html.is-tg-webapp .dash-topbar .dash-icon-pill .pill-lbl,
+html.is-tg-webapp #nav-menu-btn .nav-current-name {
+  display: none !important;
+}
+html.is-tg-webapp .dash-topbar .brand-dot,
+html.is-tg-webapp .terminal-topbar .brand-dot {
+  width: 24px !important;
+  height: 24px !important;
+  border-radius: 8px !important;
+  font-size: 10.5px !important;
+}
+html.is-tg-webapp .dash-topbar .brand-title,
+html.is-tg-webapp .terminal-topbar .brand-title {
+  font-size: 13.5px !important;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+html.is-tg-webapp .dash-topbar .live-pill,
+html.is-tg-webapp .terminal-topbar .live-pill {
+  padding: 3px 8px !important;
+  font-size: 10.5px !important;
+}
+html.is-tg-webapp .wrap {
+  margin: 0 auto !important;
+  width: 100% !important;
+  max-width: 480px !important;
+  padding: 10px 10px calc(24px + max(env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px))) !important;
+}
+html.is-tg-webapp .nav-drawer {
+  position: fixed !important;
+  top: 0 !important;
+  left: 0 !important;
+  bottom: 0 !important;
+  width: min(82vw, 300px) !important;
+  transform: translateX(-105%) !important;
+  z-index: 9991 !important;
+}
+html.is-tg-webapp .nav-drawer.open {
+  transform: translateX(0) !important;
+}
+html.is-tg-webapp .kpi-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 8px !important;
+}
+html.is-tg-webapp .kpi {
+  padding: 11px 11px !important;
+  border-radius: 17px !important;
+}
+html.is-tg-webapp .kpi-val {
+  font-size: clamp(17px, 4.8vw, 20px) !important;
+}
+html.is-tg-webapp .grid-2,
+html.is-tg-webapp .grid2,
+html.is-tg-webapp .grid-3 {
+  grid-template-columns: minmax(0, 1fr) !important;
+}
+html.is-tg-webapp .card,
+html.is-tg-webapp .step-card {
+  padding: 14px !important;
+  border-radius: 20px !important;
+}
+html.is-tg-webapp .date-pills {
+  flex-wrap: nowrap !important;
+  overflow-x: auto !important;
+  -webkit-overflow-scrolling: touch;
+  width: 100%;
+}
+html.is-tg-webapp .shell {
+  margin: 0 auto !important;
+  width: 100% !important;
+  max-width: 480px !important;
+  padding: 10px 12px calc(92px + max(env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px))) !important;
+  gap: 10px !important;
+}
+html.is-tg-webapp .bnav {
+  position: fixed !important;
+  top: auto !important;
+  bottom: 0 !important;
+  left: 0 !important;
+  right: 0 !important;
+  width: 100% !important;
+  max-width: 480px !important;
+  margin: 0 auto !important;
+  display: grid !important;
+  grid-template-columns: repeat(4, 1fr) !important;
+  border-radius: 0 !important;
+  border-top: 1px solid var(--border) !important;
+  border-right: none !important;
+  padding: 8px 10px max(10px, env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px)) !important;
+}
+html.is-tg-webapp .bnav button {
+  flex-direction: column !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 3px !important;
+  padding: 6px 4px !important;
+  font-size: 11px !important;
+  min-height: 48px !important;
+}
+html.is-tg-webapp .cat-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+  gap: 10px !important;
+}
+html.is-tg-webapp .bottom-search-wrap,
+html.is-tg-webapp .bottom-action-wrap {
+  left: 0 !important;
+  right: 0 !important;
+  max-width: 480px !important;
+  margin: 0 auto !important;
+  bottom: calc(70px + max(env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px))) !important;
+}
+html.is-tg-webapp .modal-bg {
+  align-items: flex-end !important;
+  justify-content: center !important;
+  padding: 0 !important;
+}
+html.is-tg-webapp .modal-card {
+  max-width: 480px !important;
+  width: 100% !important;
+  max-height: 90dvh !important;
+  border-radius: 24px 24px 0 0 !important;
+  padding: 16px 14px calc(18px + max(env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px))) !important;
+}
+html.is-tg-webapp .toast {
+  max-width: min(456px, calc(100vw - 24px)) !important;
 }

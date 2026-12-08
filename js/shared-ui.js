@@ -1,4 +1,4 @@
-/* Coffee Illy ERP — Shared UI Helpers v100.1.0 */
+/* Coffee Illy ERP — Shared UI Helpers v100.2.0 */
 (function (root) {
   'use strict';
 
@@ -298,7 +298,7 @@
       : { online: typeof navigator !== 'undefined' ? navigator.onLine !== false : true, pendingCount: 0, failedCount: 0, foreignPendingCount: 0, totalUnsynced: 0, lastRttMs: 0 };
     var pend = (cloud && typeof cloud.getPendingOps === 'function') ? cloud.getPendingOps() : [];
     var failed = (cloud && typeof cloud.getFailedOps === 'function') ? cloud.getFailedOps() : [];
-    var appVer = String((root.COFFEE_CONFIG && root.COFFEE_CONFIG.APP_VERSION) || (root.COFFEE_VERSION && root.COFFEE_VERSION.version) || 'v100.1.0');
+    var appVer = String((root.COFFEE_CONFIG && root.COFFEE_CONFIG.APP_VERSION) || (root.COFFEE_VERSION && root.COFFEE_VERSION.version) || 'v100.2.0');
 
     function renderRow(op, isFail) {
       var title = esc(ACTION_LABELS[op.action] || op.action || 'Операция');
@@ -443,6 +443,97 @@
     return { cogs: Math.round(cogs), matchedQty: matchedQty, totalQty: totalQty };
   }
 
+  function detectDeviceEnvironment(env) {
+    var e = env && typeof env === 'object' ? env : null;
+    var nav = (typeof navigator !== 'undefined' && navigator) ? navigator : {};
+    var win = (typeof window !== 'undefined' && window) ? window : {};
+    var loc = (win && win.location) ? win.location : {};
+    var ua = e && e.ua != null ? String(e.ua) : String(nav.userAgent || '');
+    var maxTouch = e && e.maxTouchPoints != null ? Number(e.maxTouchPoints) : Number(nav.maxTouchPoints || 0);
+    var width = e && e.width != null
+      ? Number(e.width)
+      : Number((typeof document !== 'undefined' && document.documentElement && document.documentElement.clientWidth) || win.innerWidth || 1024);
+    var hash = e && e.hash != null ? String(e.hash) : String(loc.hash || '');
+    var search = e && e.search != null ? String(e.search) : String(loc.search || '');
+    var tgWebApp = (e && 'tgWebApp' in e)
+      ? e.tgWebApp
+      : (root && root.Telegram && root.Telegram.WebApp) || null;
+    var tgSess = (e && 'tgSessionParams' in e) ? e.tgSessionParams : '';
+    if (!e) {
+      try {
+        if (typeof sessionStorage !== 'undefined' && sessionStorage) {
+          tgSess = sessionStorage.getItem('__telegram__initParams') || '';
+        }
+      } catch (_) {}
+    }
+
+    var standalone = e && 'standalone' in e
+      ? !!e.standalone
+      : Boolean((nav && nav.standalone === true) || (win && typeof win.matchMedia === 'function' && win.matchMedia('(display-mode: standalone)').matches));
+    var coarsePointer = e && 'coarsePointer' in e
+      ? !!e.coarsePointer
+      : Boolean(win && typeof win.matchMedia === 'function' && win.matchMedia('(pointer: coarse)').matches);
+
+    var isTg = Boolean(
+      (tgWebApp && (tgWebApp.initData || (tgWebApp.initDataUnsafe && tgWebApp.initDataUnsafe.user) || (tgWebApp.platform && tgWebApp.platform !== 'unknown'))) ||
+      /tgWebApp(?:Data|Platform|Version)=/i.test(hash + '&' + search) ||
+      (tgSess && String(tgSess).trim().length > 2)
+    );
+
+    var os = (/iPhone|iPad|iPod/i.test(ua) || (/Macintosh/i.test(ua) && maxTouch > 1))
+      ? 'ios'
+      : (/Android/i.test(ua) ? 'android' : 'desktop');
+    var isTouch = Boolean(coarsePointer || maxTouch > 0 || os === 'ios' || os === 'android');
+    var viewport = isTg ? 'phone' : (width <= 600 ? 'phone' : (width < 1024 ? 'tablet' : 'desktop'));
+
+    return {
+      isTelegramMiniApp: isTg,
+      os: os,
+      isTouch: isTouch,
+      isPwa: standalone,
+      viewport: viewport
+    };
+  }
+
+  var _respEnvBound = false;
+  function initResponsiveEnv() {
+    if (typeof document === 'undefined' || !document.documentElement) return null;
+    var info = detectDeviceEnvironment();
+    var cls = document.documentElement.classList;
+    cls.toggle('is-tg-webapp', !!info.isTelegramMiniApp);
+    cls.toggle('os-ios', info.os === 'ios');
+    cls.toggle('os-android', info.os === 'android');
+    cls.toggle('os-desktop', info.os === 'desktop');
+    cls.toggle('is-touch', !!info.isTouch);
+    cls.toggle('is-pwa', !!info.isPwa);
+    cls.toggle('vp-phone', info.viewport === 'phone');
+    cls.toggle('vp-tablet', info.viewport === 'tablet');
+    cls.toggle('vp-desktop', info.viewport === 'desktop');
+
+    try {
+      var tg = root && root.Telegram && root.Telegram.WebApp;
+      if (!(tg && tg.viewportStableHeight)) {
+        var vh = (typeof window !== 'undefined' && window.visualViewport && window.visualViewport.height) || (typeof window !== 'undefined' && window.innerHeight) || 0;
+        if (vh > 0) document.documentElement.style.setProperty('--app-vh', Math.round(vh) + 'px');
+      }
+    } catch (_) {}
+
+    if (!_respEnvBound && typeof window !== 'undefined') {
+      _respEnvBound = true;
+      var sync = function () { initResponsiveEnv(); };
+      window.addEventListener('resize', sync, { passive: true });
+      window.addEventListener('orientationchange', sync, { passive: true });
+      if (window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+        window.visualViewport.addEventListener('resize', sync, { passive: true });
+      }
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', sync, { once: true });
+      }
+      window.addEventListener('load', sync, { once: true });
+    }
+    return info;
+  }
+
   var api = {
     esc: esc,
     safeMediaUrl: safeMediaUrl,
@@ -450,6 +541,8 @@
     getTodayISO: getTodayISO,
     lastClosedShiftsRange: lastClosedShiftsRange,
     salesCogs: salesCogs,
+    detectDeviceEnvironment: detectDeviceEnvironment,
+    initResponsiveEnv: initResponsiveEnv,
     toMin: toMin,
     optList: optList,
     fmtRub: fmtRub,
@@ -464,4 +557,5 @@
 
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
   if (root) root.CoffeeShared = api;
+  if (typeof document !== 'undefined') initResponsiveEnv();
 })(typeof window !== 'undefined' ? window : globalThis);

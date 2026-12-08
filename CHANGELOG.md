@@ -1,3 +1,12 @@
+## v100.2.0 (2026-12-09)
+- **Кросс-платформенная адаптивность и строгий телефонный режим для Telegram Mini App**:
+  - **Раннее определение устройства и среды (`js/shared-ui.js`, `js/cloud-sync.js`):** добавлены `detectDeviceEnvironment` и `initResponsiveEnv` (`is-tg-webapp`, `os-ios`, `os-android`, `os-desktop`, `is-touch`, `is-pwa`, `vp-phone`, `vp-tablet`, `vp-desktop`), синхронизация `--app-vh` и Telegram `viewportStableHeight`/`safeAreaInset`.
+  - **ПК и ноутбуки (`>= 1024px`, `css/m3-soft.css`, `index.html`, `js/app-index.js`, `js/app-dashboard.js`):**
+    - В Дашборде боковое меню закрепляется слева как постоянная панель (248 px) с контентом до 1360 px (на экране входа панель скрывается классом `dash-locked`).
+    - В Терминале бариста убран жёсткий инлайн `max-width:460px` в шапке, а нижняя панель на ПК становится аккуратным левым сайдбаром (220 px), каталог ТТК перестраивается в 3 колонки (`term-locked` центрирует экран входа).
+  - **iOS и Android / узкие экраны (`css/m3-soft.css`):** защита `font-size: 16px` от автозума на iOS и внутри Telegram, `overscroll-behavior-y: contain` на Android, скрытие мобильной панели `.kb-done-bar` на ПК с мышью, safe-area отступы в альбомной ориентации и компактная шапка до 380 px.
+  - **Строгий режим телефона для Telegram Mini App (`html.is-tg-webapp`):** правила вынесены в конец каскада CSS и принудительно держат компактный телефонный интерфейс (`<= 480 px`, 2-колоночные KPI, выдвижной drawer, нижняя панель `.bnav` в 4 колонки, bottom-sheet модалки) даже при открытии Mini App в Telegram Desktop / Web / на планшете.
+
 ## v100.1.0 (2026-12-08)
 - **UX-переработка дашборда (по замечаниям Бориса)**:
   - **1. Фильтр дат в кнопке + дефолт «2 смены» (`dashboard.html`, `js/shared-ui.js`, `js/app-dashboard.js`):** кнопки периода убраны под триггер `🗓 2 смены` в шапке; по умолчанию показываются последние 2 закрытые смены (`lastClosedShiftsRange`).
