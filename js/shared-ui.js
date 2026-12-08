@@ -1,4 +1,4 @@
-/* Coffee Illy ERP — Shared UI Helpers v100.3.0 */
+/* Coffee Illy ERP — Shared UI Helpers v100.4.0 */
 (function (root) {
   'use strict';
 
@@ -298,7 +298,7 @@
       : { online: typeof navigator !== 'undefined' ? navigator.onLine !== false : true, pendingCount: 0, failedCount: 0, foreignPendingCount: 0, totalUnsynced: 0, lastRttMs: 0 };
     var pend = (cloud && typeof cloud.getPendingOps === 'function') ? cloud.getPendingOps() : [];
     var failed = (cloud && typeof cloud.getFailedOps === 'function') ? cloud.getFailedOps() : [];
-    var appVer = String((root.COFFEE_CONFIG && root.COFFEE_CONFIG.APP_VERSION) || (root.COFFEE_VERSION && root.COFFEE_VERSION.version) || 'v100.3.0');
+    var appVer = String((root.COFFEE_CONFIG && root.COFFEE_CONFIG.APP_VERSION) || (root.COFFEE_VERSION && root.COFFEE_VERSION.version) || 'v100.4.0');
 
     function renderRow(op, isFail) {
       var title = esc(ACTION_LABELS[op.action] || op.action || 'Операция');

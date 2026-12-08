@@ -1,4 +1,4 @@
-/* Coffee Illy v100.3.0 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
+/* Coffee Illy v100.4.0 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
 (function () {
   const CFG = window.COFFEE_CONFIG || {};
   const API_URL = CFG.API_URL || '';
@@ -8,7 +8,7 @@
   const LEGACY_STORE_KEY = 'coffee_illy_v19';
 
 
-  // v100.3.0: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
+  // v100.4.0: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
   let _localMutationSeq = 0;
   let _pullInFlight = false;
   let _sessionGen = 0;
@@ -136,7 +136,7 @@
     });
   }
 
-  // Барьер гидратации IndexedDB (v100.3.0): flushOutbox ждёт завершения чтения IDB до старта отправки
+  // Барьер гидратации IndexedDB (v100.4.0): flushOutbox ждёт завершения чтения IDB до старта отправки
   const outboxReady = (async () => {
     const db = await openOutboxIdb();
     if (!db) return;
@@ -361,6 +361,7 @@
         } else {
           _lastServerRev = '';
         }
+        notifyOtherTabs(j.rev || '');
       }
       return j;
     } finally {
@@ -1630,7 +1631,7 @@
         if (now - _lastWakeAt < 600) return;
         _lastWakeAt = now;
         _lastActive = now;
-        flushOutbox(false).catch(() => {}).then(() => pullNow(false)).finally(schedule);
+        flushOutbox(true).catch(() => {}).then(() => pullNow(false)).finally(schedule);
       };
       window.addEventListener('focus', wake);
       window.addEventListener('online', () => {

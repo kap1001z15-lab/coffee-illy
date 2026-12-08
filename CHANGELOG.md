@@ -1,3 +1,12 @@
+## v100.4.0 (2026-12-09)
+- **Одноэкранная мобильная компоновка без перекрытий и засветов (`css/m3-soft.css`)**:
+  - **Без наложений внизу экрана:** `.bnav` полностью скрывается на экране входа (`body.term-locked`) и при открытой клавиатуре (`body.kb-open`) даже внутри Telegram Mini App; строка поиска базы и кнопка `+ Задача` подняты выше плавающей капсулы `.bnav` (`bottom: calc(82px + safe-area)`), а `.shell` имеет отступ `146px + safe-area`.
+  - **Вход бариста в одно окно (`#staff-login-card`):** адаптивная `clamp()`-геометрия клавиатуры PIN, точек, заголовка и нижней ссылки «Панель владельца →» — весь экран входа помещается без скролла на iOS/Android.
+  - **Чистый Liquid Glass без засветов и кольцевого бандинга:** убраны радиальные пятна фона (`--lg-glass-canvas` заменён на плавный линейный градиент без ступеней на OLED), отключены прожекторные `::before` пятна за `.bnav` и `.dash-sticky-dock`, выровнены `--lg-glass-rim` и тени.
+- **Кросс-платформенная синхронизация ПК ↔ iOS ↔ Android (`js/cloud-sync.js`, `js/app-index.js`, `js/app-dashboard.js`, `tests/v104-3device-sync-and-viewport.test.mjs`)**:
+  - Немедленный cross-tab сигнал после прямых `gasPost`-записей (`notifyOtherTabs`), форсированный flush outbox при возврате в приложение (`wake()`), отложенный рендер после закрытия модалок (`_pendingSyncRender`).
+  - Пройден сквозной тест между 3 независимыми профилями ОС (`Windows PC` ↔ `GAS` ↔ `iOS iPhone` ↔ `Android Pixel`) через автоматический `DATA_REV` polling.
+
 ## v100.3.0 (2026-12-09)
 - **Единый Apple iOS 26 Liquid Glass дизайн и iPhone-эргономика (`css/m3-soft.css`, `index.html`, `dashboard.html`, `js/shared-ui.js`)**:
   - **Системная типографика Apple (`SF Pro Text` / `SF Pro Display`):** единый стек шрифтов с плавным fallback на Inter/Manrope/Roboto/Segoe UI для Android и Windows.

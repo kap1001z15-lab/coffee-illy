@@ -29,7 +29,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v100.3.0 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v100.4.0 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -326,6 +326,7 @@ function initTheme(btnId) {
     return Promise.resolve(false);
   }
 
+  let _pendingSyncRender = false;
   function closeModal(force) {
     if (modalLocked && !force) return;
     modalLocked = false;
@@ -338,6 +339,10 @@ function initTheme(btnId) {
     }
     _dashModalTrigger = null;
     try { const tgB = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.BackButton; if (tgB) tgB.hide(); } catch (_) {}
+    if (_pendingSyncRender) {
+      _pendingSyncRender = false;
+      render();
+    }
   }
   document.getElementById('modal-close').onclick = () => closeModal();
   document.addEventListener('keydown', (e) => {
@@ -3958,6 +3963,7 @@ function initTheme(btnId) {
         const isEditing = !!(ae && ((cEl && cEl.contains(ae)) || (dfEl && dfEl.contains(ae))) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName));
         const modalOpen = !!(document.getElementById('modal-bg') && document.getElementById('modal-bg').classList.contains('open'));
         if (isEditing || modalOpen) {
+          if (modalOpen) _pendingSyncRender = true;
           updateSyncPill();
           if (isEditing && !ae.dataset.syncBlurBound) {
             ae.dataset.syncBlurBound = '1';

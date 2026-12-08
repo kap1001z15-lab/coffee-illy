@@ -128,6 +128,7 @@ function initTheme(btnId) {
     if (firstFocus) { try { firstFocus.focus(); } catch (_) {} }
     try { const tgB = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.BackButton; if (tgB) { if (!window._tgBackBtnBound) { window._tgBackBtnBound = true; tgB.onClick(() => { const mb = document.getElementById('modal-bg'); if (mb && mb.classList.contains('open')) closeModal(); }); } tgB.show(); } } catch (_) {}
   }
+  let _pendingSyncRender = false;
   function closeModal() {
     document.getElementById('modal-bg').classList.remove('open');
     syncBusyEditingFlag();
@@ -136,6 +137,10 @@ function initTheme(btnId) {
     }
     _modalTriggerEl = null;
     try { const tgB = window.Telegram && window.Telegram.WebApp && window.Telegram.WebApp.BackButton; if (tgB) tgB.hide(); } catch (_) {}
+    if (_pendingSyncRender) {
+      _pendingSyncRender = false;
+      render();
+    }
   }
   function appConfirm(title, message, okLabel, isDanger) {
     if (window.CoffeeShared && window.CoffeeShared.appConfirm) {
@@ -1509,6 +1514,7 @@ function render() {
         const isEditingBody = !!(ae && bodyEl && bodyEl.contains(ae) && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName));
         const modalOpen = !!(document.getElementById('modal-bg') && document.getElementById('modal-bg').classList.contains('open'));
         if (isEditingBody || modalOpen) {
+          if (modalOpen) _pendingSyncRender = true;
           updateSyncPill();
           if (isEditingBody && !ae.dataset.syncBlurBound) {
             ae.dataset.syncBlurBound = '1';

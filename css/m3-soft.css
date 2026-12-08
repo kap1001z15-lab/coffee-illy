@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Coffee Illy ERP & Checklist — Material 3 Soft Cross-Platform Styles (v100.3.0)
+   Coffee Illy ERP & Checklist — Material 3 Soft Cross-Platform Styles (v100.4.0)
    Поддержка: Android, iOS (safe-area), macOS, Windows (клавиатура/мышь),
    Светлая / Тёмная / Авто тема, Accessibility (focus-visible, >=44px touch targets)
    ========================================================================== */
@@ -2105,7 +2105,7 @@ html.is-tg-webapp .shell {
 }
 
 /* ==========================================================================
-   v100.3.0 Universal Responsive & Anti-Overflow System (Phone / Tablet / PC / TG)
+   v100.4.0 Universal Responsive & Anti-Overflow System (Phone / Tablet / PC / TG)
    ========================================================================== */
 html, body {
   max-width: 100%;
@@ -2237,7 +2237,7 @@ html, body {
 
 
 /* ==========================================================================
-   Coffee Illy ERP — Unslop Editorial Design System (v100.3.0)
+   Coffee Illy ERP — Unslop Editorial Design System (v100.4.0)
    Чистая иерархия, 1px hairline-поверхности без «нейро-свечения»,
    высокий контраст (WCAG AA/AAA), tabular-nums, 44px touch-targets,
    единый тёплый терракотовый акцент для главного действия.
@@ -2396,7 +2396,7 @@ h1, h2, h3, .card-title, .kpi-val, .brand-title, .sec-title {
 /* Bento & Modal base rules remain coordinated with Liquid Glass sheet tokens above */
 
 /* ==========================================================================
-   v100.3.0 Unified Apple iOS 26 Liquid Glass Design System
+   v100.4.0 Unified Apple iOS 26 Liquid Glass Design System
    Единый стиль для Terminal и Dashboard (Phone / Tablet / PC / TG Mini App):
    - Translucent glass refraction & specular rims (Light & Dark)
    - iPhone capsule buttons, spring physics & segmented tracks
@@ -2406,45 +2406,54 @@ h1, h2, h3, .card-title, .kpi-val, .brand-title, .sec-title {
 :root {
   --ios-spring: cubic-bezier(0.32, 0.72, 0, 1);
   --ios-bounce: cubic-bezier(0.34, 1.45, 0.64, 1);
-  --lg-glass-canvas:
-    radial-gradient(110% 75% at 8% -6%, rgba(218, 146, 94, 0.20) 0%, transparent 52%),
-    radial-gradient(88% 68% at 94% 12%, rgba(164, 134, 108, 0.14) 0%, transparent 56%),
-    radial-gradient(96% 72% at 50% 106%, rgba(184, 86, 40, 0.10) 0%, transparent 58%);
-  --lg-glass-chrome: rgba(252, 249, 245, 0.72);
-  --lg-glass-card: linear-gradient(160deg, rgba(255, 255, 255, 0.80) 0%, rgba(252, 248, 244, 0.62) 100%);
-  --lg-glass-control: rgba(255, 255, 255, 0.62);
-  --lg-glass-control-hover: rgba(255, 255, 255, 0.84);
-  --lg-glass-control-active: rgba(255, 255, 255, 0.94);
-  --lg-glass-sheet: linear-gradient(165deg, rgba(255, 253, 250, 0.90) 0%, rgba(248, 244, 238, 0.84) 100%);
-  --lg-glass-rim: rgba(255, 255, 255, 0.82);
-  --lg-glass-specular: rgba(255, 255, 255, 0.94);
+  --lg-glass-canvas: linear-gradient(180deg, #F6F3EE 0%, #EDE8E0 100%);
+  --lg-glass-chrome: rgba(251, 249, 245, 0.80);
+  --lg-glass-card: linear-gradient(165deg, rgba(255, 255, 255, 0.84) 0%, rgba(252, 249, 245, 0.72) 100%);
+  --lg-glass-control: rgba(255, 255, 255, 0.68);
+  --lg-glass-control-hover: rgba(255, 255, 255, 0.86);
+  --lg-glass-control-active: rgba(255, 255, 255, 0.96);
+  --lg-glass-sheet: linear-gradient(165deg, rgba(255, 253, 250, 0.92) 0%, rgba(248, 244, 238, 0.88) 100%);
+  --lg-glass-rim: rgba(28, 22, 19, 0.09);
+  --lg-glass-specular: rgba(255, 255, 255, 0.82);
   --lg-glass-inner-bottom: rgba(28, 22, 18, 0.05);
-  --lg-glass-shadow: 0 10px 30px -8px rgba(24, 18, 14, 0.10), 0 1.5px 4px rgba(24, 18, 14, 0.05);
-  --lg-glass-float-shadow: 0 16px 40px -10px rgba(24, 18, 14, 0.18), 0 2px 8px rgba(24, 18, 14, 0.07);
-  --lg-focus-ring: rgba(184, 86, 40, 0.24);
+  --lg-glass-shadow: 0 8px 24px -8px rgba(24, 18, 14, 0.09), 0 1.5px 4px rgba(24, 18, 14, 0.04);
+  --lg-glass-float-shadow: 0 12px 30px -8px rgba(24, 18, 14, 0.14), 0 2px 8px rgba(24, 18, 14, 0.06);
+  --lg-focus-ring: rgba(184, 86, 40, 0.22);
   --lg-pill-primary-bg: linear-gradient(180deg, #C66232 0%, #9E471F 100%);
   --lg-pill-primary-hover: linear-gradient(180deg, #D16B3A 0%, #A94D22 100%);
+  --lg-accent-shadow: 0 2px 8px rgba(154, 74, 36, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.28);
+  --lg-pill-glow: 0 2px 8px rgba(154, 74, 36, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.26);
 }
 
 [data-theme="dark"] {
-  --lg-glass-canvas:
-    radial-gradient(110% 75% at 10% -8%, rgba(226, 151, 102, 0.16) 0%, transparent 54%),
-    radial-gradient(85% 65% at 92% 16%, rgba(118, 142, 174, 0.10) 0%, transparent 56%),
-    radial-gradient(100% 75% at 50% 108%, rgba(226, 151, 102, 0.09) 0%, transparent 60%);
-  --lg-glass-chrome: rgba(22, 20, 19, 0.72);
-  --lg-glass-card: linear-gradient(160deg, rgba(44, 40, 37, 0.72) 0%, rgba(24, 22, 20, 0.58) 100%);
-  --lg-glass-control: rgba(255, 248, 242, 0.08);
-  --lg-glass-control-hover: rgba(255, 248, 242, 0.14);
-  --lg-glass-control-active: rgba(255, 248, 242, 0.22);
-  --lg-glass-sheet: linear-gradient(165deg, rgba(36, 33, 30, 0.90) 0%, rgba(22, 20, 18, 0.86) 100%);
-  --lg-glass-rim: rgba(255, 246, 238, 0.15);
-  --lg-glass-specular: rgba(255, 249, 244, 0.20);
-  --lg-glass-inner-bottom: rgba(0, 0, 0, 0.34);
-  --lg-glass-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.45), 0 1.5px 4px rgba(0, 0, 0, 0.28);
-  --lg-glass-float-shadow: 0 18px 44px -10px rgba(0, 0, 0, 0.62), 0 2px 8px rgba(0, 0, 0, 0.36);
-  --lg-focus-ring: rgba(226, 151, 102, 0.28);
-  --lg-pill-primary-bg: linear-gradient(180deg, #F0B486 0%, #D98E59 100%);
-  --lg-pill-primary-hover: linear-gradient(180deg, #F5BE93 0%, #E29964 100%);
+  --lg-glass-canvas: linear-gradient(180deg, #100F0E 0%, #161514 100%);
+  --lg-glass-chrome: rgba(22, 21, 20, 0.82);
+  --lg-glass-card: linear-gradient(165deg, rgba(36, 34, 32, 0.78) 0%, rgba(24, 22, 21, 0.68) 100%);
+  --lg-glass-control: rgba(255, 250, 245, 0.07);
+  --lg-glass-control-hover: rgba(255, 250, 245, 0.12);
+  --lg-glass-control-active: rgba(255, 250, 245, 0.18);
+  --lg-glass-sheet: linear-gradient(165deg, rgba(34, 32, 30, 0.92) 0%, rgba(22, 20, 19, 0.88) 100%);
+  --lg-glass-rim: rgba(255, 250, 245, 0.11);
+  --lg-glass-specular: rgba(255, 250, 245, 0.12);
+  --lg-glass-inner-bottom: rgba(0, 0, 0, 0.30);
+  --lg-glass-shadow: 0 10px 26px -8px rgba(0, 0, 0, 0.40), 0 1.5px 4px rgba(0, 0, 0, 0.24);
+  --lg-glass-float-shadow: 0 12px 32px -8px rgba(0, 0, 0, 0.52), 0 2px 8px rgba(0, 0, 0, 0.30);
+  --lg-focus-ring: rgba(226, 151, 102, 0.24);
+  --lg-pill-primary-bg: linear-gradient(180deg, #EAA979 0%, #D48954 100%);
+  --lg-pill-primary-hover: linear-gradient(180deg, #F0B486 0%, #DD935E 100%);
+  --lg-accent-shadow: 0 2px 10px rgba(0, 0, 0, 0.36), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+  --lg-pill-glow: 0 2px 8px rgba(0, 0, 0, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.22);
+}
+
+/* Disable radial spotlight glare behind floating bars */
+.bnav::before,
+.dash-sticky-dock::before {
+  content: none !important;
+  display: none !important;
+  background: none !important;
+}
+.bottom-action-wrap .btn-lg {
+  box-shadow: var(--lg-accent-shadow) !important;
 }
 
 /* Ambient Canvas Backdrop */
@@ -2650,7 +2659,7 @@ body {
     max-width: 520px !important;
     margin: 0 auto !important;
     border-radius: 999px !important;
-    padding: 6px 8px !important;
+    padding: 5px 8px !important;
     background: var(--lg-glass-chrome) !important;
     border: 1px solid var(--lg-glass-rim) !important;
     -webkit-backdrop-filter: blur(28px) saturate(200%) !important;
@@ -2661,6 +2670,59 @@ body {
     border-radius: 999px !important;
     min-height: 44px !important;
     padding: 4px 2px !important;
+    gap: 2px !important;
+  }
+  .bottom-search-wrap,
+  .bottom-action-wrap {
+    left: 0 !important;
+    right: 0 !important;
+    padding: 0 12px !important;
+    z-index: 38 !important;
+    bottom: calc(82px + max(env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px))) !important;
+  }
+  body.kb-open .bottom-search-wrap:focus-within {
+    bottom: 10px !important;
+    padding-right: 110px !important;
+  }
+  body:not(.term-locked) .shell {
+    padding-bottom: calc(146px + max(env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px))) !important;
+  }
+  body.term-locked .shell {
+    padding: 8px 12px max(12px, env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px)) !important;
+    min-height: calc(var(--app-vh, 100dvh) - var(--term-topbar-h, 48px));
+    justify-content: center;
+  }
+  #staff-login-card {
+    padding: clamp(12px, 1.9dvh, 18px) 14px !important;
+    gap: clamp(6px, 1.0dvh, 10px) !important;
+    margin: 0 auto;
+    width: 100%;
+  }
+  #staff-login-card .step-title {
+    font-size: clamp(17px, 2.5dvh, 21px) !important;
+  }
+  #staff-login-card .field {
+    margin-bottom: 2px !important;
+    gap: 4px !important;
+  }
+  #staff-login-card .pin-dots {
+    margin: clamp(4px, 0.7dvh, 8px) 0 2px !important;
+    gap: 12px !important;
+  }
+  #staff-login-card .pin-pad {
+    max-width: min(244px, 100%) !important;
+    margin: clamp(4px, 0.9dvh, 10px) auto 2px !important;
+    gap: clamp(8px, 1.2dvh, 12px) !important;
+  }
+  #staff-login-card .pin-key {
+    width: clamp(50px, 7.0dvh, 62px) !important;
+    height: clamp(50px, 7.0dvh, 62px) !important;
+    min-height: clamp(50px, 7.0dvh, 62px) !important;
+    font-size: clamp(19px, 2.7dvh, 23px) !important;
+  }
+  #staff-login-card > div:last-child {
+    margin-top: clamp(6px, 1.1dvh, 12px) !important;
+    padding-top: clamp(6px, 1.0dvh, 10px) !important;
   }
 }
 
@@ -2673,7 +2735,7 @@ body {
   }
 }
 
-/* === v100.3.0 Side Navigation Drawer (1C / iiko style) === */
+/* === v100.4.0 Side Navigation Drawer (1C / iiko style) === */
 .nav-drawer-bg {
   position: fixed;
   inset: 0;
@@ -2768,7 +2830,7 @@ body {
   }
 }
 
-/* === v100.3.0 Checklist Task Swipe / Long-Press Delete === */
+/* === v100.4.0 Checklist Task Swipe / Long-Press Delete === */
 .swipe-row {
   touch-action: pan-y;
   transition: transform 0.18s ease, background-color 0.15s ease;
@@ -2794,7 +2856,7 @@ body {
 }
 
 /* ==========================================================================
-   v100.3.0 Cross-Device Adaptation (Phone / Tablet / Laptop / Desktop · iOS / Android)
+   v100.4.0 Cross-Device Adaptation (Phone / Tablet / Laptop / Desktop · iOS / Android)
    + Strict Phone-Only Telegram Mini App Mode (html.is-tg-webapp)
    ========================================================================== */
 
@@ -3042,8 +3104,13 @@ html.is-tg-webapp .shell {
   margin: 0 auto !important;
   width: 100% !important;
   max-width: 480px !important;
-  padding: 10px 12px calc(92px + max(env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px))) !important;
+  padding: 10px 12px calc(146px + max(env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px))) !important;
   gap: 10px !important;
+}
+html.is-tg-webapp body.term-locked .shell {
+  padding: 8px 12px max(12px, env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px)) !important;
+  min-height: calc(var(--app-vh, 100dvh) - var(--term-topbar-h, 48px));
+  justify-content: center;
 }
 html.is-tg-webapp .bnav {
   position: fixed !important;
@@ -3062,7 +3129,13 @@ html.is-tg-webapp .bnav {
   -webkit-backdrop-filter: blur(28px) saturate(200%) !important;
   backdrop-filter: blur(28px) saturate(200%) !important;
   box-shadow: var(--lg-glass-float-shadow), inset 0 1px 0.5px var(--lg-glass-specular) !important;
-  padding: 6px 8px !important;
+  padding: 5px 8px !important;
+}
+body.term-locked .bnav,
+body.kb-open .bnav,
+html.is-tg-webapp body.term-locked .bnav,
+html.is-tg-webapp body.kb-open .bnav {
+  display: none !important;
 }
 html.is-tg-webapp .bnav button {
   flex-direction: column !important;
@@ -3084,7 +3157,9 @@ html.is-tg-webapp .bottom-action-wrap {
   right: 0 !important;
   max-width: 480px !important;
   margin: 0 auto !important;
-  bottom: calc(70px + max(env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px))) !important;
+  padding: 0 12px !important;
+  z-index: 38 !important;
+  bottom: calc(82px + max(env(safe-area-inset-bottom), var(--tg-safe-bottom, 0px))) !important;
 }
 html.is-tg-webapp .modal-bg {
   align-items: flex-end !important;
