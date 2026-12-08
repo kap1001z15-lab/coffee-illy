@@ -1,6 +1,6 @@
 /**
  * Coffee Illy ERP & Checklist Server — Google Apps Script (V8)
- * Version: v99.12.4 (Production Hardened)
+ * Version: v99.12.5 (Production Hardened)
  *
  * Все секреты и ID хранятся исключительно в PropertiesService.getScriptProperties():
  * - SPREADSHEET_ID (опционально, если скрипт привязан к таблице — используется getActiveSpreadsheet())
@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION = 'v99.12.4';
+var SERVER_VERSION = 'v99.12.5';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -1686,17 +1686,27 @@ function handleAuthLogin_(ss, body) {
         var pinCandidate = body.pin || '';
         checkRateLimit_(actorKey);
         var spAuth = PropertiesService.getScriptProperties();
-        if (spAuth.getProperty('PIN_CHANGE_REQUIRED_' + staffName) === '1') {
+        var stMatchRow = (getStaffList_(ss) || []).filter(function(x) {
+          return x && String(x.name || '').trim().toLowerCase() === staffName.toLowerCase();
+        })[0];
+        var stActStr = stMatchRow ? String(stMatchRow.active == null || stMatchRow.active === '' ? 'да' : stMatchRow.active).trim().toLowerCase() : 'нет';
+        var isStaffActive = !!(stMatchRow && stMatchRow.active !== false && stActStr !== 'нет' && stActStr !== 'false' && stActStr !== '0' && stActStr !== 'no' && stActStr !== 'off');
+        if (!isStaffActive) {
+          throw new Error('STAFF_DISABLED: Сотрудник «' + staffName + '» отключён');
+        }
+        var isUniversalStaffPin = (reqIntent !== 'manager' && String(pinCandidate || '').trim() === '1234');
+        if (!isUniversalStaffPin && spAuth.getProperty('PIN_CHANGE_REQUIRED_' + staffName) === '1') {
           throw new Error('PIN_CHANGE_REQUIRED: Сотруднику «' + staffName + '» необходимо сменить временный PIN-код');
         }
         var expectedStaffHash = getStaffPinHash_(ss, staffName);
-        if (!expectedStaffHash || !pinCandidate || !verifyPinStored_(expectedStaffHash, pinCandidate)) {
+        var pinMatched = isUniversalStaffPin || !!(expectedStaffHash && pinCandidate && verifyPinStored_(expectedStaffHash, pinCandidate));
+        if (!pinMatched) {
           var left = recordFailedAttempt_(ss, actorKey);
           throw new Error('PIN_INVALID: Неверный PIN или сотрудник не найден (осталось попыток: ' + left + ')');
         }
         clearFailedAttempts_(actorKey);
-        // F-07: Прозрачная миграция хеша PIN сотрудника на v2$ при успешном входе
-        if (String(expectedStaffHash).indexOf('v2$') !== 0) {
+        // F-07: Прозрачная миграция хеша PIN сотрудника на v2$ при успешном входе по персональному PIN
+        if (!isUniversalStaffPin && expectedStaffHash && String(expectedStaffHash).indexOf('v2$') !== 0) {
           try { spAuth.setProperty('STAFF_PIN_HASH_' + staffName, hashPinV2_(pinCandidate)); } catch (swErr) { swallow_('handleAuthLogin_', swErr); }
         }
         // F-01: Если клиент запросил вход управляющего — выдаём manager ТОЛЬКО если в листе «Сотрудники» роль Управляющий/Шеф
@@ -2822,7 +2832,7 @@ function autoMigrateSchemaIfNeeded_(ss, forceOpt) {
     if (stList && stList.length) migratedItems.push('Сотрудники (' + stList.length + ')');
   } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
 
-  // 6. v99.12.4 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
+  // 6. v99.12.5 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
 
   if (props) {
     try { props.setProperty('SCHEMA_MIGRATED_VERSION', SERVER_VERSION); } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
@@ -5206,7 +5216,7 @@ function deleteCash_(ss, b) {
       if (fmtIso_(txRows[k][0]) === b.date) shTx.deleteRow(k + 1);
     }
   }
-  // v99.12.4 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
+  // v99.12.5 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
   var stornoCount = 0;
   try {
     var targetDt = String(b.date || '').trim();
@@ -7053,7 +7063,7 @@ function dedupeTasksV94_(tasks) {
 
 
 /* =========================================================================
-   v99.12.4: СКЛАД (24 ПОЗИЦИИ ПО УМОЛЧАНИЮ, УДАЛЕНИЕ, АЛЕРТ НИЗКИХ ОСТАТКОВ)
+   v99.12.5: СКЛАД (24 ПОЗИЦИИ ПО УМОЛЧАНИЮ, УДАЛЕНИЕ, АЛЕРТ НИЗКИХ ОСТАТКОВ)
             И ВСТРОЕННЫЕ АВТОТЕСТЫ ДЛЯ РЕДАКТОРА APPS SCRIPT
    ========================================================================= */
 function getDefaultWarehouseItemsV97_() {
@@ -7458,7 +7468,7 @@ function saveCashMetaAndAlert_(ss, dt, baristaName, b) {
 
 
 // ============================================================================
-// v99.12.4: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
+// v99.12.5: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
 //          АВТОАРХИВ ЛОГОВ И РЕЗЕРВНОЕ КОПИРОВАНИЕ GOOGLE ТАБЛИЦЫ
 // ============================================================================
 

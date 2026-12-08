@@ -96,7 +96,7 @@ test('v99.12.1 Login UX & Button Wiring: clear Dashboard Owner/Manager gate, Bar
   assert.ok(gasCode.includes("if (typeof onOpen === 'function')"), 'RUN_ONE_CLICK_SETUP must guard onOpen()');
 });
 
-test('v99.12.4 Session & Sync Fix: no tokenless online login, auto-purge stuck bind_telegram_user, and @username (id) matching', () => {
+test('v99.12.5 Session & Sync Fix: no tokenless online login, auto-purge stuck bind_telegram_user, and @username (id) matching', () => {
   const cs = fs.readFileSync(path.join(ROOT, 'js', 'cloud-sync.js'), 'utf8');
   const gs = fs.readFileSync(path.join(ROOT, 'gas', 'Code.gs'), 'utf8');
   const idx = fs.readFileSync(path.join(ROOT, 'js', 'app-index.js'), 'utf8');
@@ -108,4 +108,62 @@ test('v99.12.4 Session & Sync Fix: no tokenless online login, auto-purge stuck b
   assert.ok(gs.includes('bVal.tgUsername || bVal.username'), 'findStaffByTelegramId_ must read bVal.tgUsername');
   assert.ok(gs.includes('(b.staffName || b.name)'), 'bindTelegramUser_ must accept both staffName and name');
   assert.ok(idx.includes('terminalCloudLoop.pullNow(true)'), 'completeStaffSignIn must immediately pull staff_bootstrap');
+});
+
+test('v99.12.5 Universal Staff PIN 1234: all active employees can sign in with 1234, inactive staff & admin remain blocked', () => {
+  const propsStore = { ADMIN_PIN_HASH: 'v2$salt$deadbeef' };
+  const cacheStore = {};
+  const staffRows = [
+    ['ID', 'Имя', 'Роль', 'Точка', 'Активен', 'PIN', 'TG ID'],
+    ['s1', 'Алина', 'Бариста', 'ILLY', 'да', '••', ''],
+    ['s2', 'Борис', 'Бариста', 'ILLY', 'да', '', '@maximowbo'],
+    ['s3', 'Уволенный', 'Бариста', 'ILLY', 'нет', '••', ''],
+  ];
+  const makeSheet = (rows) => ({
+    getLastRow: () => rows.length,
+    getDataRange: () => ({ getValues: () => rows.map((r) => r.slice()) }),
+    getRange: () => ({ setValue: () => {}, setValues: () => {} }),
+    appendRow: (r) => { rows.push(r); },
+  });
+  const sheets = { 'Сотрудники': makeSheet(staffRows), 'Настройки': makeSheet([['Ключ', 'Значение']]) };
+  const ss = { getSheetByName: (n) => sheets[n] || null, getId: () => 'TEST_SS' };
+  const sandbox = {
+    console, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error,
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss, openById: () => ss },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: (k) => (k in propsStore ? propsStore[k] : null),
+        setProperty: (k, v) => { propsStore[k] = String(v); },
+        deleteProperty: (k) => { delete propsStore[k]; },
+        getProperties: () => Object.assign({}, propsStore),
+      }),
+    },
+    CacheService: {
+      getScriptCache: () => ({
+        get: (k) => (k in cacheStore ? cacheStore[k] : null),
+        put: (k, v) => { cacheStore[k] = String(v); },
+        remove: (k) => { delete cacheStore[k]; },
+      }),
+    },
+    Utilities: {
+      computeDigest: (_alg, str) => Array.from(crypto.createHash('sha256').update(String(str)).digest()),
+      DigestAlgorithm: { SHA_256: 'SHA_256' },
+      Charset: { UTF_8: 'UTF_8' },
+      getUuid: () => crypto.randomUUID(),
+      formatDate: () => '2026-12-08',
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'gas', 'Code.gs'), 'utf8'), sandbox);
+
+  const alinaRes = sandbox.handleAuthLogin_(ss, { role: 'staff', staffName: 'Алина', pin: '1234' });
+  assert.equal(alinaRes.ok, true, 'Алина must sign in with 1234');
+  assert.ok(alinaRes.sessionToken && alinaRes.sessionToken.startsWith('st_'), 'Алина must get valid sessionToken');
+
+  const borisRes = sandbox.handleAuthLogin_(ss, { role: 'staff', staffName: 'Борис', pin: '1234' });
+  assert.equal(borisRes.ok, true, 'Борис must sign in with 1234');
+  assert.ok(borisRes.sessionToken && borisRes.sessionToken.startsWith('st_'), 'Борис must get valid sessionToken');
+
+  assert.throws(() => sandbox.handleAuthLogin_(ss, { role: 'staff', staffName: 'Уволенный', pin: '1234' }), /STAFF_DISABLED|PIN_INVALID/);
+  assert.throws(() => sandbox.handleAuthLogin_(ss, { role: 'admin', pin: '1234' }), /PIN_INVALID|PIN_REQUIRED|AUTH_INVALID_PIN/);
 });
