@@ -1,6 +1,6 @@
 /**
  * Coffee Illy ERP & Checklist Server — Google Apps Script (V8)
- * Version: v100.0.0 (Production Hardened & Fast Sync)
+ * Version: v100.1.0 (Production Hardened & Fast Sync)
  *
  * Все секреты и ID хранятся исключительно в PropertiesService.getScriptProperties():
  * - SPREADSHEET_ID (опционально, если скрипт привязан к таблице — используется getActiveSpreadsheet())
@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION = 'v100.0.0';
+var SERVER_VERSION = 'v100.1.0';
 var SPEC_VERSION_V97 = '5.0';
 
 /**

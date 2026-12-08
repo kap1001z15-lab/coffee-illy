@@ -1,4 +1,4 @@
-/* Coffee Illy ERP — Shared UI Helpers v100.0.0 */
+/* Coffee Illy ERP — Shared UI Helpers v100.1.0 */
 (function (root) {
   'use strict';
 
@@ -298,7 +298,7 @@
       : { online: typeof navigator !== 'undefined' ? navigator.onLine !== false : true, pendingCount: 0, failedCount: 0, foreignPendingCount: 0, totalUnsynced: 0, lastRttMs: 0 };
     var pend = (cloud && typeof cloud.getPendingOps === 'function') ? cloud.getPendingOps() : [];
     var failed = (cloud && typeof cloud.getFailedOps === 'function') ? cloud.getFailedOps() : [];
-    var appVer = String((root.COFFEE_CONFIG && root.COFFEE_CONFIG.APP_VERSION) || (root.COFFEE_VERSION && root.COFFEE_VERSION.version) || 'v100.0.0');
+    var appVer = String((root.COFFEE_CONFIG && root.COFFEE_CONFIG.APP_VERSION) || (root.COFFEE_VERSION && root.COFFEE_VERSION.version) || 'v100.1.0');
 
     function renderRow(op, isFail) {
       var title = esc(ACTION_LABELS[op.action] || op.action || 'Операция');
@@ -392,11 +392,64 @@
     };
   }
 
+  function shiftIsoDate(baseIso, deltaDays) {
+    var m = String(baseIso || getTodayISO()).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    var dt = m
+      ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + (Number(deltaDays) || 0), 12, 0, 0)
+      : new Date(Date.now() + (Number(deltaDays) || 0) * 86400000);
+    return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+  }
+
+  function lastClosedShiftsRange(cashList, todayIso, n) {
+    var limit = Math.max(1, parseInt(n, 10) || 2);
+    var today = String(todayIso || getTodayISO()).slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(today)) today = getTodayISO();
+    var seen = Object.create(null);
+    var dates = [];
+    var rows = Array.isArray(cashList) ? cashList : [];
+    for (var i = 0; i < rows.length; i++) {
+      var c = rows[i];
+      var d = String(c && c.date ? c.date : '').slice(0, 10);
+      if (/^\d{4}-\d{2}-\d{2}$/.test(d) && d <= today && !seen[d]) {
+        seen[d] = true;
+        dates.push(d);
+      }
+    }
+    dates.sort(function (a, b) { return a > b ? -1 : (a < b ? 1 : 0); });
+    var picked = dates.slice(0, limit);
+    if (picked.length > 0) {
+      return { from: picked[picked.length - 1], to: picked[0], count: picked.length };
+    }
+    return { from: shiftIsoDate(today, -limit), to: shiftIsoDate(today, -1), count: 0 };
+  }
+
+  function salesCogs(salesRows, ttkCostMap) {
+    var rows = Array.isArray(salesRows) ? salesRows : [];
+    var map = ttkCostMap && typeof ttkCostMap === 'object' ? ttkCostMap : {};
+    var cogs = 0;
+    var matchedQty = 0;
+    var totalQty = 0;
+    for (var i = 0; i < rows.length; i++) {
+      var s = rows[i] || {};
+      var nm = String(s.item || s.name || '').trim().toLowerCase();
+      var cost = Number(map[nm]) || 0;
+      var qty = Number(s.qty) || 1;
+      totalQty += qty;
+      if (cost > 0) {
+        cogs += cost * qty;
+        matchedQty += qty;
+      }
+    }
+    return { cogs: Math.round(cogs), matchedQty: matchedQty, totalQty: totalQty };
+  }
+
   var api = {
     esc: esc,
     safeMediaUrl: safeMediaUrl,
     formatLocalISO: formatLocalISO,
     getTodayISO: getTodayISO,
+    lastClosedShiftsRange: lastClosedShiftsRange,
+    salesCogs: salesCogs,
     toMin: toMin,
     optList: optList,
     fmtRub: fmtRub,

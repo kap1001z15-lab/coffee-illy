@@ -29,7 +29,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v100.0.0 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v100.1.0 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -97,6 +97,40 @@ function initTheme(btnId) {
 (function() {
   let state = loadSharedState();
   let tab = 'overview';
+  let importKind = 'sales';
+  let dateFilterOpen = false;
+  const TAB_META = {
+    overview: { ico: '📊', label: 'Обзор' },
+    sales: { ico: '📈', label: 'Продажи' },
+    finances: { ico: '💰', label: 'Финансы' },
+    planning: { ico: '📅', label: 'Смены и планы' },
+    warehouse: { ico: '📦', label: 'Склад' },
+    checklists: { ico: '✅', label: 'Чек-листы' },
+    incidents: { ico: '🔧', label: 'Поломки' },
+    team: { ico: '👥', label: 'Команда и ТТК' },
+    import: { ico: '📥', label: 'Импорт / экспорт' },
+    settings: { ico: '⚙️', label: 'Управление' }
+  };
+  function isNavDrawerOpen() {
+    const d = document.getElementById('nav-drawer');
+    return !!(d && d.classList.contains('open'));
+  }
+  function openNavDrawer() {
+    const d = document.getElementById('nav-drawer');
+    const bg = document.getElementById('nav-drawer-bg');
+    const btn = document.getElementById('nav-menu-btn');
+    if (d) { d.classList.add('open'); d.setAttribute('aria-hidden', 'false'); }
+    if (bg) bg.hidden = false;
+    if (btn) btn.setAttribute('aria-expanded', 'true');
+  }
+  function closeNavDrawer() {
+    const d = document.getElementById('nav-drawer');
+    const bg = document.getElementById('nav-drawer-bg');
+    const btn = document.getElementById('nav-menu-btn');
+    if (d) { d.classList.remove('open'); d.setAttribute('aria-hidden', 'true'); }
+    if (bg) bg.hidden = true;
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+  }
   let adminUnlocked = !!(window.CoffeeCloudV93 && window.CoffeeCloudV93.getSession && window.CoffeeCloudV93.getSession().adminToken);
   let adminAuthNeeded = !adminUnlocked;
   let incFilter = 'open';
@@ -140,7 +174,7 @@ function initTheme(btnId) {
   }
   let salesQuery = '';
   let whCatFilter = 'all'; let whSearchQuery = '';
-  const DATE_STORE_KEY = 'coffee_illy_v93_date_range';
+  const DATE_STORE_KEY = 'coffee_illy_v101_date_range';
   function shiftIsoDate(baseIso, deltaDays) {
     const m = String(baseIso || getTodayISO()).match(/^(\d{4})-(\d{2})-(\d{2})/);
     const dt = m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3]) + deltaDays, 12, 0, 0) : new Date(Date.now() + deltaDays * 86400000);
@@ -150,7 +184,7 @@ function initTheme(btnId) {
     const m = String(iso || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
     return m ? (m[3] + '.' + m[2] + '.' + m[1]) : String(iso || '');
   }
-  let datePreset = '30d';
+  let datePreset = '2shifts';
   let chartGranularity = 'auto';
   let customFrom = shiftIsoDate(getTodayISO(), -6);
   let customTo = getTodayISO();
@@ -166,25 +200,35 @@ function initTheme(btnId) {
     try { localStorage.setItem(DATE_STORE_KEY, JSON.stringify({ preset: datePreset, from: customFrom, to: customTo })); } catch (_) {}
   }
   function getActiveDateRange() {
-    if (datePreset === 'today') return { from: getTodayISO(), to: getTodayISO(), label: 'Сегодня (' + fmtDateRu(getTodayISO()) + ')' };
+    if (datePreset === '2shifts') {
+      const todayIso = getTodayISO();
+      const sr = (window.CoffeeShared && window.CoffeeShared.lastClosedShiftsRange)
+        ? window.CoffeeShared.lastClosedShiftsRange(state.cash, todayIso, 2)
+        : { from: shiftIsoDate(todayIso, -2), to: shiftIsoDate(todayIso, -1), count: 0 };
+      const d1 = new Date(sr.from + 'T12:00:00');
+      const d2 = new Date(sr.to + 'T12:00:00');
+      const span = Math.max(1, Math.round((d2 - d1) / 86400000) + 1);
+      return { from: sr.from, to: sr.to, spanDays: span, label: '2 смены (' + fmtDateRu(sr.from) + ' – ' + fmtDateRu(sr.to) + ')', short: '2 смены' };
+    }
+    if (datePreset === 'today') return { from: getTodayISO(), to: getTodayISO(), label: 'Сегодня (' + fmtDateRu(getTodayISO()) + ')', short: 'Сегодня' };
     if (datePreset === 'yesterday') {
       const y = shiftIsoDate(getTodayISO(), -1);
-      return { from: y, to: y, label: 'Вчера (' + fmtDateRu(y) + ')' };
+      return { from: y, to: y, label: 'Вчера (' + fmtDateRu(y) + ')', short: 'Вчера' };
     }
     if (datePreset === '7d') {
       const f = shiftIsoDate(getTodayISO(), -6);
-      return { from: f, to: getTodayISO(), label: '7 дней (' + fmtDateRu(f) + ' – ' + fmtDateRu(getTodayISO()) + ')' };
+      return { from: f, to: getTodayISO(), label: '7 дней (' + fmtDateRu(f) + ' – ' + fmtDateRu(getTodayISO()) + ')', short: '7 дн.' };
     }
     if (datePreset === '30d') {
       const f = shiftIsoDate(getTodayISO(), -29);
-      return { from: f, to: getTodayISO(), spanDays: 30, label: '30 дней (' + fmtDateRu(f) + ' – ' + fmtDateRu(getTodayISO()) + ')' };
+      return { from: f, to: getTodayISO(), spanDays: 30, label: '30 дней (' + fmtDateRu(f) + ' – ' + fmtDateRu(getTodayISO()) + ')', short: '30 дн.' };
     }
     if (datePreset === '90d') {
       const f = shiftIsoDate(getTodayISO(), -89);
-      return { from: f, to: getTodayISO(), spanDays: 90, label: '90 дней (' + fmtDateRu(f) + ' – ' + fmtDateRu(getTodayISO()) + ')' };
+      return { from: f, to: getTodayISO(), spanDays: 90, label: '90 дней (' + fmtDateRu(f) + ' – ' + fmtDateRu(getTodayISO()) + ')', short: '90 дн.' };
     }
     if (datePreset === 'all') {
-      return { from: '2000-01-01', to: '2099-12-31', isAll: true, spanDays: 365, label: 'Всё время' };
+      return { from: '2000-01-01', to: '2099-12-31', isAll: true, spanDays: 365, label: 'Всё время', short: 'Всё' };
     }
     let f = customFrom || shiftIsoDate(getTodayISO(), -6);
     let t = customTo || getTodayISO();
@@ -192,7 +236,7 @@ function initTheme(btnId) {
     const d1 = new Date(f + 'T12:00:00');
     const d2 = new Date(t + 'T12:00:00');
     const span = Math.max(1, Math.round((d2 - d1) / 86400000) + 1);
-    return { from: f, to: t, spanDays: span, label: fmtDateRu(f) + ' – ' + fmtDateRu(t) + ' (' + span + ' дн.)' };
+    return { from: f, to: t, spanDays: span, label: fmtDateRu(f) + ' – ' + fmtDateRu(t) + ' (' + span + ' дн.)', short: fmtDateRu(f).slice(0, 5) + '–' + fmtDateRu(t).slice(0, 5) };
   }
   function inDateRange(dateStr, rng) {
     if (rng && rng.isAll) return true;
@@ -202,13 +246,22 @@ function initTheme(btnId) {
   }
   function renderDateBar(rng) {
     const bar = document.getElementById('date-filter-bar');
+    const dfBtn = document.getElementById('date-filter-btn');
+    const dfLbl = document.getElementById('date-filter-lbl');
+    if (dfLbl) dfLbl.textContent = rng.short || rng.label;
+    const hideDateTab = ['warehouse', 'settings', 'import', 'planning'].includes(tab);
+    if (dfBtn) {
+      dfBtn.style.display = (hideDateTab || !adminUnlocked) ? 'none' : '';
+      dfBtn.classList.toggle('accent', !hideDateTab && dateFilterOpen);
+    }
     if (!bar) return;
-    if (tab === 'warehouse' || tab === 'settings') {
+    if (hideDateTab || !dateFilterOpen) {
       bar.style.display = 'none';
       return;
     }
     bar.style.display = 'flex';
     const presets = [
+      { id: '2shifts', label: '2 смены' },
       { id: 'today', label: 'Сегодня' },
       { id: 'yesterday', label: 'Вчера' },
       { id: '7d', label: '7 дней' },
@@ -230,6 +283,7 @@ function initTheme(btnId) {
       btn.onclick = () => {
         datePreset = btn.dataset.dp;
         saveDateRangePref();
+        if (datePreset !== 'custom') dateFilterOpen = false;
         render();
       };
     });
@@ -287,6 +341,11 @@ function initTheme(btnId) {
   }
   document.getElementById('modal-close').onclick = () => closeModal();
   document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && isNavDrawerOpen()) {
+      e.preventDefault();
+      closeNavDrawer();
+      return;
+    }
     if (document.getElementById('app-confirm-overlay')) return;
     const mb = document.getElementById('modal-bg');
     if (!mb || !mb.classList.contains('open')) return;
@@ -729,6 +788,148 @@ function initTheme(btnId) {
     }
     return Number(k.cost) || 0;
   }
+  function buildTtkCostMap() {
+    const m = {};
+    (state.ttk || []).forEach(k => {
+      if (k && k.name) m[String(k.name).trim().toLowerCase()] = computeTtkFoodCost(k);
+    });
+    return m;
+  }
+  function openBlockSettingsModal(blkId) {
+    const blk = state.blocks.find(x => x.id === blkId);
+    if (!blk) return;
+    const staffNames = (state.staff || []).filter(s => s && s.active !== false && s.name).map(s => s.name);
+    const curType = blk.scheduleType || 'daily';
+    const curDays = Array.isArray(blk.scheduleDays) ? blk.scheduleDays : [];
+    const curDate = blk.scheduleDate || getTodayISO();
+    const ALL_DAYS = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
+    openModal('Блок «' + blk.name + '»', `
+      <div class="field"><label>Название</label><input id="m-blk-name" value="${esc(blk.name)}"></div>
+      <div class="grid-2"><div class="field"><label>Открытие</label><input id="m-blk-open" class="ios-tp-input" type="text" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="ЧЧ:ММ" data-time-picker="1" value="${esc(blk.openTime||'08:00')}"></div><div class="field"><label>Дедлайн</label><input id="m-blk-dead" class="ios-tp-input" type="text" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="ЧЧ:ММ" data-time-picker="1" value="${esc(blk.deadline||'22:00')}"></div></div>
+      <div class="grid-2">
+        <div class="field"><label>Назначен сотруднику</label><select id="m-blk-assignee"><option value="">Все бариста (по графику)</option>${staffNames.map(n => `<option value="${esc(n)}" ${blk.assignee===n?'selected':''}>${esc(n)}</option>`).join('')}</select></div>
+        <div class="field"><label>Статус</label><select id="m-blk-active"><option value="1" ${blk.active!==false?'selected':''}>Активен</option><option value="0" ${blk.active===false?'selected':''}>Отключён</option></select></div>
+      </div>
+      <div class="field"><label>Периодичность назначения</label><select id="m-blk-sched">
+        <option value="daily" ${curType==='daily'?'selected':''}>Ежедневно</option>
+        <option value="weekly" ${curType==='weekly'?'selected':''}>По дням недели (напр. 1 раз в неделю)</option>
+        <option value="date" ${curType==='date'?'selected':''}>На конкретную дату</option>
+      </select></div>
+      <div class="field" id="m-blk-days-wrap" style="display:${curType==='weekly'?'block':'none'};">
+        <label>Выберите дни недели</label>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">${ALL_DAYS.map(d => `<label class="chip-btn" style="cursor:pointer;"><input type="checkbox" class="m-blk-day" value="${d}" ${curDays.includes(d)?'checked':''} style="width:auto;margin-right:4px;">${d}</label>`).join('')}</div>
+      </div>
+      <div class="field" id="m-blk-date-wrap" style="display:${curType==='date'?'block':'none'};">
+        <label>Конкретная дата выполнения</label>
+        <input id="m-blk-date" type="date" value="${esc(curDate)}">
+      </div>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;">
+        <button class="btn-lg primary" id="m-blk-save" style="flex:1;">Сохранить</button>
+        ${!['Открытие','Закрытие','Касса'].includes(blk.name) ? `<button class="chip-btn bad" id="m-blk-del" style="padding:10px 14px;">Удалить блок</button>` : ''}
+      </div>
+    `);
+    const schedSel = document.getElementById('m-blk-sched');
+    schedSel.onchange = () => {
+      document.getElementById('m-blk-days-wrap').style.display = schedSel.value === 'weekly' ? 'block' : 'none';
+      document.getElementById('m-blk-date-wrap').style.display = schedSel.value === 'date' ? 'block' : 'none';
+    };
+    document.getElementById('m-blk-save').onclick = async () => {
+      const btn = document.getElementById('m-blk-save');
+      const _fmtT = (v) => (window.CoffeeTimePicker && window.CoffeeTimePicker.formatTimeInput ? window.CoffeeTimePicker.formatTimeInput(v) : String(v || '').trim());
+      const op = _fmtT(document.getElementById('m-blk-open').value), dl = _fmtT(document.getElementById('m-blk-dead').value), nm = document.getElementById('m-blk-name').value.trim();
+      if (!nm || toMin(op) >= toMin(dl)) { showToast('Открытие должно быть раньше дедлайна'); return; }
+      const stType = document.getElementById('m-blk-sched').value;
+      const selDays = Array.from(document.querySelectorAll('.m-blk-day:checked')).map(el => el.value);
+      const selDate = (document.getElementById('m-blk-date').value || '').trim();
+      if (stType === 'weekly' && !selDays.length) { showToast('Выберите хотя бы один день недели'); return; }
+      if (stType === 'date' && !selDate) { showToast('Укажите конкретную дату'); return; }
+      if (btn) { btn.disabled = true; btn.textContent = 'Сохранение...'; }
+      const prevBlk = Object.assign({}, blk, { scheduleDays: Array.isArray(blk.scheduleDays) ? blk.scheduleDays.slice() : [] });
+      const old = blk.name;
+      blk.name = nm; blk.openTime = op; blk.deadline = dl;
+      blk.active = document.getElementById('m-blk-active').value === '1';
+      blk.assignee = document.getElementById('m-blk-assignee').value;
+      blk.scheduleType = stType;
+      blk.scheduleDays = stType === 'weekly' ? selDays : [];
+      blk.scheduleDate = stType === 'date' ? selDate : '';
+      const renamed = {};
+      if (old !== nm) {
+        renamed[old] = nm;
+        state.tasks.forEach(t => { if (t.block === old) t.block = nm; });
+      }
+      try {
+        let res = { ok: true };
+        if (window.CoffeeCloudV93 && window.CoffeeCloudV93.saveChecklistBlocks) {
+          window.CoffeeCloudV93.markLocalMutation && window.CoffeeCloudV93.markLocalMutation();
+          res = await window.CoffeeCloudV93.saveChecklistBlocks(state.blocks, renamed);
+        } else {
+          saveSharedState(state, 'Администратор', 'Окно «' + nm + '»: ' + op + '–' + dl);
+        }
+        if (res && (res.ok || res.queued)) {
+          if (Array.isArray(res.checklistBlocks) && res.checklistBlocks.length) {
+            state.blocks = res.checklistBlocks.map((b, idx) => ({
+              id: b.id || ('blk_' + idx),
+              name: b.name || '',
+              openTime: b.openTime || '08:00',
+              deadline: b.deadline || '22:00',
+              isCash: !!(b.isCash || String(b.name || '').toLowerCase() === 'касса'),
+              active: b.active !== false && b.active !== 0 && String(b.active == null ? 'да' : b.active).trim().toLowerCase() !== 'нет',
+              assignee: String(b.assignee || '').trim(),
+              scheduleType: String(b.scheduleType || 'daily').trim(),
+              scheduleDays: Array.isArray(b.scheduleDays) ? b.scheduleDays.slice() : [],
+              scheduleDate: String(b.scheduleDate || '').trim()
+            }));
+          }
+          saveSharedState(state, 'Администратор', '');
+          closeModal();
+          showToast(res.queued ? ('✓ Блок «' + nm + '» сохранён локально (уйдёт при связи)') : ('✓ Блок «' + nm + '» сохранён и синхронизирован!'));
+          render();
+        } else {
+          Object.assign(blk, prevBlk);
+          if (old !== nm) state.tasks.forEach(t => { if (t.block === nm) t.block = old; });
+          showToast('Ошибка сохранения: ' + ((res && res.error) || 'проверьте вход'));
+        }
+      } catch (err) {
+        Object.assign(blk, prevBlk);
+        if (old !== nm) state.tasks.forEach(t => { if (t.block === nm) t.block = old; });
+        showToast('Сетевая ошибка сохранения блока: ' + ((err && err.message) || 'повторите'));
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Сохранить'; }
+      }
+    };
+    const delBlkBtn = document.getElementById('m-blk-del');
+    if (delBlkBtn) delBlkBtn.onclick = async () => {
+      if (['Карта добрых дел', 'Открытие', 'Закрытие', 'Касса'].includes(blk.name)) {
+        showToast('Системный блок нельзя удалить');
+        return;
+      }
+      const orphanCnt = (state.tasks || []).filter(t => t && t.block === blk.name).length;
+      const warnMsg = 'Удалить блок «' + blk.name + '» из приложения и Google Таблицы?' + (orphanCnt ? (' В нём ' + orphanCnt + ' задач(и), они останутся в архиве листа задач.') : '');
+      if (!(await appConfirm('Удалить блок чек-листа?', warnMsg, 'Удалить', true))) return;
+      delBlkBtn.disabled = true;
+      const prevBlocks = state.blocks.slice();
+      state.blocks = state.blocks.filter(x => x.id !== blk.id);
+      try {
+        let res = { ok: true };
+        if (window.CoffeeCloudV93 && window.CoffeeCloudV93.saveChecklistBlocks) {
+          window.CoffeeCloudV93.markLocalMutation && window.CoffeeCloudV93.markLocalMutation();
+          res = await window.CoffeeCloudV93.saveChecklistBlocks(state.blocks, {});
+        }
+        if (res && (res.ok || res.queued)) {
+          saveSharedState(state, 'Администратор', '');
+          closeModal(); showToast('✓ Блок «' + blk.name + '» удалён'); render();
+        } else {
+          state.blocks = prevBlocks;
+          showToast('Ошибка удаления блока: ' + ((res && res.error) || 'повторите'));
+        }
+      } catch (err) {
+        state.blocks = prevBlocks;
+        showToast('Сетевая ошибка удаления блока: ' + ((err && err.message) || 'повторите'));
+      } finally {
+        delBlkBtn.disabled = false;
+      }
+    };
+  }
   function renderShopSwitcher() {
     const bar = document.getElementById('shop-switcher-bar');
     if (!bar) return;
@@ -756,6 +957,8 @@ function initTheme(btnId) {
   function render() {
     if (!state.location || state.location === 'Кофейня №1') state.location = 'ILLY';
     document.getElementById('hdr-loc').textContent = state.location;
+    const drawerLoc = document.getElementById('nav-drawer-loc');
+    if (drawerLoc) drawerLoc.textContent = state.location;
     updateSyncPill();
     const _clkEl = document.getElementById('hdr-clock-txt') || document.getElementById('hdr-clock'); if (_clkEl) _clkEl.textContent = (window.CoffeeCloudV93 ? window.CoffeeCloudV93.localHHMM() : '');
     const lb = document.getElementById('btn-lock');
@@ -764,9 +967,14 @@ function initTheme(btnId) {
 
     const navDock = document.getElementById('dash-sticky-dock') || document.getElementById('admin-nav');
     const dateBarEl = document.getElementById('date-filter-bar');
+    const navMenuBtn = document.getElementById('nav-menu-btn');
+    const dateFilterBtn = document.getElementById('date-filter-btn');
     if (!adminUnlocked) {
+      closeNavDrawer();
       if (navDock) navDock.style.display = 'none';
       if (dateBarEl) dateBarEl.style.display = 'none';
+      if (navMenuBtn) navMenuBtn.style.display = 'none';
+      if (dateFilterBtn) dateFilterBtn.style.display = 'none';
       const rootEl = document.getElementById('content');
       if (rootEl) {
         rootEl.innerHTML = `
@@ -844,11 +1052,17 @@ function initTheme(btnId) {
       }
       return;
     }
-    if (navDock) navDock.style.display = '';
-    if (dateBarEl) dateBarEl.style.display = '';
+    const isManagerRole = state.sessionRole === 'manager';
+    const managerHiddenTabs = ['sales', 'finances', 'settings', 'import', 'planning'];
+    if (isManagerRole && managerHiddenTabs.includes(tab)) tab = 'overview';
+    if (navMenuBtn) navMenuBtn.style.display = '';
 
     const rng = getActiveDateRange();
     renderDateBar(rng);
+    renderShopSwitcher();
+    const shopBarEl = document.getElementById('shop-switcher-bar');
+    const dockHasVisible = (shopBarEl && shopBarEl.style.display !== 'none') || (dateBarEl && dateBarEl.style.display !== 'none');
+    if (navDock) navDock.style.display = dockHasVisible ? '' : 'none';
     requestAnimationFrame(updateNavAmbientGlow);
     renderFailedOpsBanner();
     const fCash = (state.cash || []).filter(c => inDateRange(c.date, rng));
@@ -876,10 +1090,9 @@ function initTheme(btnId) {
     document.getElementById('cnt-inc').textContent = openIncs;
     const csEl = document.getElementById('cnt-sales'); if (csEl) csEl.textContent = salesQtyTotal || fSales.length;
     const cwEl = document.getElementById('cnt-wh'); if (cwEl) { cwEl.textContent = lowStockCount ? ('!' + lowStockCount) : invAll.length; cwEl.className = 'badge ' + (lowStockCount ? 'bad' : ''); }
-    const isManagerRole = state.sessionRole === 'manager';
-    const managerHiddenTabs = ['sales', 'finances', 'settings'];
-    if (isManagerRole && managerHiddenTabs.includes(tab)) tab = 'overview';
-    renderShopSwitcher();
+    const tmMeta = TAB_META[tab] || TAB_META.overview;
+    const navLblEl = document.getElementById('nav-current-lbl');
+    if (navLblEl) navLblEl.innerHTML = tmMeta.ico + ' <span class="nav-current-name">' + esc(tmMeta.label) + '</span>';
     document.querySelectorAll('#admin-nav button').forEach(b => {
       const hidden = isManagerRole && managerHiddenTabs.includes(b.dataset.tab);
       b.style.display = hidden ? 'none' : '';
@@ -897,62 +1110,53 @@ function initTheme(btnId) {
           ? `<div class="card-soft" style="margin-bottom:14px;border:1px solid var(--warn);display:flex;justify-content:space-between;align-items:center;gap:10px;"><span>🔒 Войдите по PIN владельца, чтобы подтянуть живую кассу, расходы и поломки из Google Таблицы.</span><button class="chip-btn accent" id="ov-unlock">Войти по PIN</button></div>`
           : '');
       const buildExecutive7DayBriefHtml = (managerOnly) => {
-        const todayIso = getTodayISO();
-        const dtEnd = new Date(todayIso + 'T12:00:00');
-        const dtStart = new Date(dtEnd.getTime() - 6 * 86400000);
-        const startIso = formatLocalISO(dtStart);
-        const chks7 = (state.checklists || []).filter(c => {
-          const d = String((c && c.date) || '').slice(0, 10);
-          return d >= startIso && d <= todayIso;
-        });
-        const late7 = chks7.filter(c => c.isLate).length;
-        const prob7 = chks7.reduce((a, c) => a + (Number(c.problems) || 0), 0);
-        let rework7 = 0;
-        chks7.forEach(c => {
+        const chksP = fChecklists;
+        const lateP = chksP.filter(c => c.isLate).length;
+        const probP = chksP.reduce((a, c) => a + (Number(c.problems) || 0), 0);
+        let reworkP = 0;
+        chksP.forEach(c => {
           (Array.isArray(c.photos) ? c.photos : []).forEach(u => {
             const rv = getPhotoReview(u);
-            if (rv && rv.status === 'rework') rework7++;
+            if (rv && rv.status === 'rework') reworkP++;
           });
         });
         const flags = [];
-        if (late7 > 0) flags.push({ tab: 'checklists', label: `⏰ Опозданий за 7 дн.: ${late7}`, cls: 'bad' });
-        if (rework7 > 0) flags.push({ tab: 'checklists', label: `↩️ Фото на переделку: ${rework7}`, cls: 'bad' });
-        if (openIncs > 0) flags.push({ tab: 'incidents', label: `🔧 Открытые поломки: ${openIncs}`, cls: 'bad' });
-        if (lowStockCount > 0) flags.push({ tab: 'warehouse', label: `📦 Склад ниже мин.: ${lowStockCount}`, cls: 'warn' });
+        if (lateP > 0) flags.push({ tab: 'checklists', label: `⏰ ${lateP}`, title: `Опозданий: ${lateP}`, cls: 'bad' });
+        if (reworkP > 0) flags.push({ tab: 'checklists', label: `↩️ ${reworkP}`, title: `Фото на переделку: ${reworkP}`, cls: 'bad' });
+        if (openIncs > 0) flags.push({ tab: 'incidents', label: `🔧 ${openIncs}`, title: `Открытые поломки: ${openIncs}`, cls: 'bad' });
+        if (lowStockCount > 0) flags.push({ tab: 'warehouse', label: `📦 ${lowStockCount}`, title: `Склад ниже минимума: ${lowStockCount}`, cls: 'warn' });
         if (!managerOnly) {
-          const cash7 = (state.cash || []).filter(c => { const d = String((c && c.date) || '').slice(0, 10); return d >= startIso && d <= todayIso; });
-          const sales7 = (state.salesLog || []).filter(s => { const d = String((s && s.date) || '').slice(0, 10); return d >= startIso && d <= todayIso; });
-          const rev7 = cash7.reduce((a, c) => a + cashRev(c), 0);
-          const pos7 = sales7.reduce((a, s) => a + (Number(s.sum) || 0), 0);
-          if (cash7.length > 0 && sales7.length > 0 && Math.abs(rev7 - pos7) > 5) {
-            flags.push({ tab: 'finances', label: `💸 Расхождение POS/Касса 7 дн.: ${fmtRub(rev7 - pos7)}`, cls: 'warn' });
+          const revP = fCash.reduce((a, c) => a + cashRev(c), 0);
+          const posP = fSales.reduce((a, s) => a + (Number(s.sum) || 0), 0);
+          if (fCash.length > 0 && fSales.length > 0 && Math.abs(revP - posP) > 5) {
+            const dStr = fmtRub(revP - posP);
+            flags.push({ tab: 'finances', label: `💸 ${dStr}`, title: `Расхождение POS/Касса: ${dStr}`, cls: 'warn' });
           }
         }
         const activeStaff = (state.staff || []).filter(s => s && s.active !== false);
         const byBarista = activeStaff.map(s => {
           const nm = String(s.name || '').trim();
-          const mine = chks7.filter(c => String(c.who || '').trim().toLowerCase() === nm.toLowerCase());
+          const mine = chksP.filter(c => String(c.who || '').trim().toLowerCase() === nm.toLowerCase());
           const myLate = mine.filter(c => c.isLate).length;
           const myProb = mine.reduce((a, c) => a + (Number(c.problems) || 0), 0);
           return { name: nm, done: mine.length, late: myLate, prob: myProb };
         }).sort((a, b) => (b.done - a.done) || (a.late - b.late));
         const leader = byBarista.find(x => x.done > 0 && x.late === 0) || null;
-        const rangeLabel7 = `${startIso.slice(8)}.${startIso.slice(5,7)}–${todayIso.slice(8)}.${todayIso.slice(5,7)}`;
         return `<div class="card" id="exec-7day-brief" style="margin-bottom:14px;border-left:4px solid ${flags.length ? 'var(--bad)' : 'var(--good)'};">
           <div class="card-head" style="margin-bottom:8px;">
             <div>
-              <h2 class="card-title">⚡ Сводка за 7 дней (${esc(rangeLabel7)})</h2>
-              <div class="card-sub">Чек-листов: <b>${chks7.length}</b> · Опозданий: <b style="color:${late7?'var(--bad)':'var(--good)'}">${late7}</b> · Проблем: <b>${prob7}</b>${leader ? ` · 🏆 Лидер: <b>${esc(leader.name)}</b> (${leader.done})` : ''}</div>
+              <h2 class="card-title" title="${esc(rng.label)}">⚡ ${esc(rng.short || rng.label)}</h2>
+              <div class="card-sub">✅ ${chksP.length} · ⏰ <b style="color:${lateP?'var(--bad)':'var(--good)'}">${lateP}</b> · ⚠️ ${probP}${leader ? ` · 🏆 <b>${esc(leader.name)}</b> (${leader.done})` : ''}</div>
             </div>
-            <span class="badge ${flags.length ? 'bad' : 'good'}">${flags.length ? `🚩 Флагов: ${flags.length}` : '✅ Всё чисто'}</span>
+            <span class="badge ${flags.length ? 'bad' : 'good'}">${flags.length ? `🚩 ${flags.length}` : '✅'}</span>
           </div>
-          <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:${byBarista.length ? '10px' : '0'};">
-            ${flags.length ? flags.map(f => `<button type="button" class="chip-btn ${f.cls}" data-flag-tab="${esc(f.tab)}">${esc(f.label)}</button>`).join('') : '<span style="font-size:12.5px;color:var(--good);font-weight:600;">Красные флаги отсутствуют — команда работает по стандарту.</span>'}
-          </div>
+          ${flags.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:${byBarista.length ? '10px' : '0'};">
+            ${flags.map(f => `<button type="button" class="chip-btn ${f.cls}" data-flag-tab="${esc(f.tab)}" title="${esc(f.title || f.label)}">${esc(f.label)}</button>`).join('')}
+          </div>` : ''}
           ${byBarista.length ? `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:6px;">
             ${byBarista.map(b => `<div class="card-soft" style="padding:8px 10px;">
-              <div style="font-weight:700;font-size:13px;display:flex;justify-content:space-between;gap:4px;"><span>${esc(b.name)}${leader && leader.name===b.name ? ' 🏆' : ''}</span><span class="badge ${b.late ? 'bad' : (b.done ? 'good' : '')}">${b.done} шт.</span></div>
-              <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">Опозданий: <b style="color:${b.late?'var(--bad)':'inherit'}">${b.late}</b> · Проблем: ${b.prob}</div>
+              <div style="font-weight:700;font-size:13px;display:flex;justify-content:space-between;gap:4px;"><span>${esc(b.name)}${leader && leader.name===b.name ? ' 🏆' : ''}</span><span class="badge ${b.late ? 'bad' : (b.done ? 'good' : '')}">${b.done}</span></div>
+              <div style="font-size:11.5px;color:var(--muted);margin-top:2px;">⏰ <b style="color:${b.late?'var(--bad)':'inherit'}">${b.late}</b> · ⚠️ ${b.prob}</div>
             </div>`).join('')}
           </div>` : ''}
         </div>`;
@@ -970,7 +1174,7 @@ function initTheme(btnId) {
         const lateChks = fChecklists.filter(c => c.isLate).length;
         root.innerHTML = `${syncBanner}${buildExecutive7DayBriefHtml(true)}
           <div class="card-soft" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
-            <span>👤 Операционный режим: <b>${esc(state.sessionName || 'Управляющий')}</b> · Финансовые разделы скрыты по уровню доступа</span>
+            <span>👤 <b>${esc(state.sessionName || 'Управляющий')}</b></span>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" class="chip-btn accent" id="mgr-go-audit">📋 Инвентаризация</button>
               <button type="button" class="chip-btn" id="mgr-go-chk">✅ Чек-листы</button>
@@ -978,10 +1182,10 @@ function initTheme(btnId) {
             </div>
           </div>
           <div class="kpi-grid">
-            <div class="kpi"><div class="kpi-lbl">Чек-листы (${esc(rng.label)})</div><div class="kpi-val">${fChecklists.length}</div><div class="kpi-meta">Опозданий: <b>${lateChks}</b></div></div>
-            <div class="kpi"><div class="kpi-lbl">Склад ILLY</div><div class="kpi-val" style="color:${lowStockCount?'var(--bad)':'var(--good)'}">${invAll.length}</div><div class="kpi-meta">Ниже минимума: <b>${lowStockCount}</b></div></div>
-            <div class="kpi"><div class="kpi-lbl">Открытые поломки</div><div class="kpi-val" style="color:${openIncs?'var(--warn)':'var(--good)'}">${openIncs}</div><div class="kpi-meta">Всего за период: <b>${fIncidents.length}</b></div></div>
-            <div class="kpi"><div class="kpi-lbl">Команда на смене</div><div class="kpi-val" style="color:var(--accent)">${onShiftNow}</div><div class="kpi-meta">Активных сотрудников: <b>${state.staff.filter(s=>s.active!==false).length}</b></div></div>
+            <div class="kpi"><div class="kpi-lbl">✅ Чек-листы</div><div class="kpi-val">${fChecklists.length}</div><div class="kpi-meta">⏰ ${lateChks}</div></div>
+            <div class="kpi"><div class="kpi-lbl">📦 Склад ILLY</div><div class="kpi-val" style="color:${lowStockCount?'var(--bad)':'var(--good)'}">${invAll.length}</div><div class="kpi-meta">🔴 ${lowStockCount}</div></div>
+            <div class="kpi"><div class="kpi-lbl">🔧 Поломки</div><div class="kpi-val" style="color:${openIncs?'var(--warn)':'var(--good)'}">${openIncs}</div><div class="kpi-meta">📅 ${fIncidents.length}</div></div>
+            <div class="kpi"><div class="kpi-lbl">👥 На смене</div><div class="kpi-val" style="color:var(--accent)">${onShiftNow}</div><div class="kpi-meta">👤 ${state.staff.filter(s=>s.active!==false).length}</div></div>
           </div>`;
         const b1 = document.getElementById('mgr-go-audit'); if (b1) b1.onclick = () => { tab = 'warehouse'; render(); openInventoryAuditModal(); };
         const b2 = document.getElementById('mgr-go-chk'); if (b2) b2.onclick = () => { tab = 'checklists'; render(); };
@@ -1086,16 +1290,16 @@ function initTheme(btnId) {
       const planRefLabel = effGran === 'day' ? `План (${todayPlan.day}): ${fmtRub(refPlanVal)}` : `Ср. план: ${fmtRub(refPlanVal)}`;
       root.innerHTML = syncBanner + buildExecutive7DayBriefHtml(false) + `
         <div class="kpi-grid">
-          <div class="kpi"><div class="kpi-lbl">Выручка (${fCash.length} смен)</div><div class="kpi-val">${fmtRub(totalRev)}</div><div class="kpi-meta">План по дням: ${fmtRub(totalPlanRev)} (<b style="color:${revPlanPct>=100?'var(--good)':'var(--accent)'}">${revPlanPct}%</b>) · Сегодня (${todayPlan.day}): ${fmtRub(todayPlan.rev)}</div></div>
-          <div class="kpi"><div class="kpi-lbl">Чеки и средний чек</div><div class="kpi-val" style="color:${actualAvgCheck>=targetAvgCheck?'var(--good)':'var(--accent)'}">${actualAvgCheck} ₽</div><div class="kpi-meta">Чеков: <b>${totalChecks}</b> / ${totalPlanChecks} (${checksPlanPct}%) · Мин. ср. чек (${todayPlan.day}): ${todayPlan.avg} ₽</div></div>
-          <div class="kpi"><div class="kpi-lbl">Остаток после расходов</div><div class="kpi-val" style="color:var(--good)">${fmtRub(totalRev-totalExp)}</div><div class="kpi-meta">Расходы: ${fmtRub(totalExp)} · Чек-листов: ${fChecklists.length}</div></div>
-          <div class="kpi"><div class="kpi-lbl">Открытые поломки</div><div class="kpi-val" style="color:${openIncs?'var(--bad)':'var(--good)'}">${openIncs}</div><div class="kpi-meta">За период: ${fIncidents.length} · Задач: ${state.tasks.length}</div></div>
+          <div class="kpi"><div class="kpi-lbl">💰 Выручка (${fCash.length})</div><div class="kpi-val">${fmtRub(totalRev)}</div><div class="kpi-meta">🎯 ${fmtRub(totalPlanRev)} (<b style="color:${revPlanPct>=100?'var(--good)':'var(--accent)'}">${revPlanPct}%</b>) · ${esc(todayPlan.day)} ${fmtRub(todayPlan.rev)}</div></div>
+          <div class="kpi"><div class="kpi-lbl">🧾 Чеки · ср. чек</div><div class="kpi-val" style="color:${actualAvgCheck>=targetAvgCheck?'var(--good)':'var(--accent)'}">${actualAvgCheck} ₽</div><div class="kpi-meta">🧾 <b>${totalChecks}</b>/${totalPlanChecks} (${checksPlanPct}%) · ≥ ${todayPlan.avg} ₽</div></div>
+          <div class="kpi"><div class="kpi-lbl">📉 Остаток</div><div class="kpi-val" style="color:var(--good)">${fmtRub(totalRev-totalExp)}</div><div class="kpi-meta">💸 ${fmtRub(totalExp)} · ✅ ${fChecklists.length}</div></div>
+          <div class="kpi"><div class="kpi-lbl">🔧 Поломки</div><div class="kpi-val" style="color:${openIncs?'var(--bad)':'var(--good)'}">${openIncs}</div><div class="kpi-meta">📅 ${fIncidents.length} · 📝 ${state.tasks.length}</div></div>
         </div>
         <div class="card" style="margin-bottom:16px;">
           <div class="card-head">
             <div>
               <h2 class="card-title">${chartTitle}</h2>
-              <div class="card-sub">${planRefLabel} · Средняя: ${fmtRub(avgBucketRev)} · Макс.: ${fmtRub(maxRev)} · Период: ${esc(rng.label)} · Нажмите на столбик для подробной аналитики</div>
+              <div class="card-sub">${planRefLabel} · ⌀ ${fmtRub(avgBucketRev)} · ↑ ${fmtRub(maxRev)}</div>
             </div>
             <div class="chart-ctrl">
               <div class="chart-gran" id="chart-gran-ctrl">
@@ -1131,7 +1335,7 @@ function initTheme(btnId) {
           const diffStr = (diff > 0 ? '+' : '') + fmtRub(diff);
           const diffCol = Math.abs(diff) <= 5 ? 'var(--good)' : 'var(--warn)';
           return `<div class="card" style="margin-bottom:16px;">
-            <div class="card-head"><div><h2 class="card-title">Сверка: POS-отчёты (CSV) vs Ручной ввод</h2><div class="card-sub">Автоматическое сравнение загруженных выписок и кассовых смен за период (${esc(rng.label)})</div></div></div>
+            <div class="card-head"><div><h2 class="card-title">⚖️ POS vs Касса</h2></div></div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;">
               <div class="card-soft">
                 <div class="kpi-lbl">Из POS-отчётов (CSV)</div>
@@ -1340,7 +1544,7 @@ function initTheme(btnId) {
       });
       root.innerHTML = `
         <div class="card" style="margin-bottom:16px;">
-          <div class="card-head"><div><h2 class="card-title">Чек-листы (${state.blocks.length})</h2><div class="card-sub">Перетащите блок за ⠿, чтобы изменить порядок чек-листов в терминале</div></div><button class="chip-btn accent" id="b-add">+ Новый блок</button></div>
+          <div class="card-head"><div><h2 class="card-title" title="Перетащите блок за ⠿, чтобы изменить порядок чек-листов в терминале">Чек-листы (${state.blocks.length})</h2></div><button class="chip-btn accent" id="b-add">+ Новый блок</button></div>
           <div class="stack" id="blk-drag-list">
             ${state.blocks.map(b => {
               const st = getBlkSt(b);
@@ -1483,141 +1687,7 @@ function initTheme(btnId) {
           showToast('Сетевая ошибка: ' + ((err && err.message) || 'повторите'));
         } finally { btn.disabled = false; }
       }));
-      root.querySelectorAll('[data-eb]').forEach(b => b.onclick = () => guard('Настроить окно', () => {
-        const blk = state.blocks.find(x=>x.id===b.dataset.eb);
-        if (!blk) return;
-        const staffNames = (state.staff || []).filter(s => s && s.active !== false && s.name).map(s => s.name);
-        const curType = blk.scheduleType || 'daily';
-        const curDays = Array.isArray(blk.scheduleDays) ? blk.scheduleDays : [];
-        const curDate = blk.scheduleDate || getTodayISO();
-        const ALL_DAYS = ['Пн','Вт','Ср','Чт','Пт','Сб','Вс'];
-        openModal('Блок «' + blk.name + '»', `
-          <div class="field"><label>Название</label><input id="m-blk-name" value="${esc(blk.name)}"></div>
-          <div class="grid-2"><div class="field"><label>Открытие</label><input id="m-blk-open" class="ios-tp-input" type="text" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="ЧЧ:ММ" data-time-picker="1" value="${esc(blk.openTime||'08:00')}"></div><div class="field"><label>Дедлайн</label><input id="m-blk-dead" class="ios-tp-input" type="text" inputmode="numeric" maxlength="5" autocomplete="off" placeholder="ЧЧ:ММ" data-time-picker="1" value="${esc(blk.deadline||'22:00')}"></div></div>
-          <div class="grid-2">
-            <div class="field"><label>Назначен сотруднику</label><select id="m-blk-assignee"><option value="">Все бариста (по графику)</option>${staffNames.map(n => `<option value="${esc(n)}" ${blk.assignee===n?'selected':''}>${esc(n)}</option>`).join('')}</select></div>
-            <div class="field"><label>Статус</label><select id="m-blk-active"><option value="1" ${blk.active!==false?'selected':''}>Активен</option><option value="0" ${blk.active===false?'selected':''}>Отключён</option></select></div>
-          </div>
-          <div class="field"><label>Периодичность назначения</label><select id="m-blk-sched">
-            <option value="daily" ${curType==='daily'?'selected':''}>Ежедневно</option>
-            <option value="weekly" ${curType==='weekly'?'selected':''}>По дням недели (напр. 1 раз в неделю)</option>
-            <option value="date" ${curType==='date'?'selected':''}>На конкретную дату</option>
-          </select></div>
-          <div class="field" id="m-blk-days-wrap" style="display:${curType==='weekly'?'block':'none'};">
-            <label>Выберите дни недели</label>
-            <div style="display:flex;gap:6px;flex-wrap:wrap;">${ALL_DAYS.map(d => `<label class="chip-btn" style="cursor:pointer;"><input type="checkbox" class="m-blk-day" value="${d}" ${curDays.includes(d)?'checked':''} style="width:auto;margin-right:4px;">${d}</label>`).join('')}</div>
-          </div>
-          <div class="field" id="m-blk-date-wrap" style="display:${curType==='date'?'block':'none'};">
-            <label>Конкретная дата выполнения</label>
-            <input id="m-blk-date" type="date" value="${esc(curDate)}">
-          </div>
-          <div style="display:flex;gap:8px;flex-wrap:wrap;">
-            <button class="btn-lg primary" id="m-blk-save" style="flex:1;">Сохранить</button>
-            ${!['Открытие','Закрытие','Касса'].includes(blk.name) ? `<button class="chip-btn bad" id="m-blk-del" style="padding:10px 14px;">Удалить блок</button>` : ''}
-          </div>
-        `);
-        const schedSel = document.getElementById('m-blk-sched');
-        schedSel.onchange = () => {
-          document.getElementById('m-blk-days-wrap').style.display = schedSel.value === 'weekly' ? 'block' : 'none';
-          document.getElementById('m-blk-date-wrap').style.display = schedSel.value === 'date' ? 'block' : 'none';
-        };
-        document.getElementById('m-blk-save').onclick = async () => {
-          const btn = document.getElementById('m-blk-save');
-          const _fmtT = (v) => (window.CoffeeTimePicker && window.CoffeeTimePicker.formatTimeInput ? window.CoffeeTimePicker.formatTimeInput(v) : String(v || '').trim());
-          const op = _fmtT(document.getElementById('m-blk-open').value), dl = _fmtT(document.getElementById('m-blk-dead').value), nm = document.getElementById('m-blk-name').value.trim();
-          if (!nm || toMin(op) >= toMin(dl)) { showToast('Открытие должно быть раньше дедлайна'); return; }
-          const stType = document.getElementById('m-blk-sched').value;
-          const selDays = Array.from(document.querySelectorAll('.m-blk-day:checked')).map(el => el.value);
-          const selDate = (document.getElementById('m-blk-date').value || '').trim();
-          if (stType === 'weekly' && !selDays.length) { showToast('Выберите хотя бы один день недели'); return; }
-          if (stType === 'date' && !selDate) { showToast('Укажите конкретную дату'); return; }
-          if (btn) { btn.disabled = true; btn.textContent = 'Сохранение...'; }
-          const prevBlk = Object.assign({}, blk, { scheduleDays: Array.isArray(blk.scheduleDays) ? blk.scheduleDays.slice() : [] });
-          const old = blk.name;
-          blk.name = nm; blk.openTime = op; blk.deadline = dl;
-          blk.active = document.getElementById('m-blk-active').value === '1';
-          blk.assignee = document.getElementById('m-blk-assignee').value;
-          blk.scheduleType = stType;
-          blk.scheduleDays = stType === 'weekly' ? selDays : [];
-          blk.scheduleDate = stType === 'date' ? selDate : '';
-          const renamed = {};
-          if (old !== nm) {
-            renamed[old] = nm;
-            state.tasks.forEach(t => { if (t.block === old) t.block = nm; });
-          }
-          try {
-            let res = { ok: true };
-            if (window.CoffeeCloudV93 && window.CoffeeCloudV93.saveChecklistBlocks) {
-              window.CoffeeCloudV93.markLocalMutation && window.CoffeeCloudV93.markLocalMutation();
-              res = await window.CoffeeCloudV93.saveChecklistBlocks(state.blocks, renamed);
-            } else {
-              saveSharedState(state, 'Администратор', 'Окно «' + nm + '»: ' + op + '–' + dl);
-            }
-            if (res && (res.ok || res.queued)) {
-              if (Array.isArray(res.checklistBlocks) && res.checklistBlocks.length) {
-                state.blocks = res.checklistBlocks.map((b, idx) => ({
-                  id: b.id || ('blk_' + idx),
-                  name: b.name || '',
-                  openTime: b.openTime || '08:00',
-                  deadline: b.deadline || '22:00',
-                  isCash: !!(b.isCash || String(b.name || '').toLowerCase() === 'касса'),
-                  active: b.active !== false && b.active !== 0 && String(b.active == null ? 'да' : b.active).trim().toLowerCase() !== 'нет',
-                  assignee: String(b.assignee || '').trim(),
-                  scheduleType: String(b.scheduleType || 'daily').trim(),
-                  scheduleDays: Array.isArray(b.scheduleDays) ? b.scheduleDays.slice() : [],
-                  scheduleDate: String(b.scheduleDate || '').trim()
-                }));
-              }
-              saveSharedState(state, 'Администратор', '');
-              closeModal();
-              showToast(res.queued ? ('✓ Блок «' + nm + '» сохранён локально (уйдёт при связи)') : ('✓ Блок «' + nm + '» сохранён и синхронизирован!'));
-              render();
-            } else {
-              Object.assign(blk, prevBlk);
-              if (old !== nm) state.tasks.forEach(t => { if (t.block === nm) t.block = old; });
-              showToast('Ошибка сохранения: ' + ((res && res.error) || 'проверьте вход'));
-            }
-          } catch (err) {
-            Object.assign(blk, prevBlk);
-            if (old !== nm) state.tasks.forEach(t => { if (t.block === nm) t.block = old; });
-            showToast('Сетевая ошибка сохранения блока: ' + ((err && err.message) || 'повторите'));
-          } finally {
-            if (btn) { btn.disabled = false; btn.textContent = 'Сохранить'; }
-          }
-        };
-        const delBlkBtn = document.getElementById('m-blk-del');
-        if (delBlkBtn) delBlkBtn.onclick = async () => {
-          if (['Карта добрых дел', 'Открытие', 'Закрытие', 'Касса'].includes(blk.name)) {
-            showToast('Системный блок нельзя удалить');
-            return;
-          }
-          const orphanCnt = (state.tasks || []).filter(t => t && t.block === blk.name).length;
-          const warnMsg = 'Удалить блок «' + blk.name + '» из приложения и Google Таблицы?' + (orphanCnt ? (' В нём ' + orphanCnt + ' задач(и), они останутся в архиве листа задач.') : '');
-          if (!(await appConfirm('Удалить блок чек-листа?', warnMsg, 'Удалить', true))) return;
-          delBlkBtn.disabled = true;
-          const prevBlocks = state.blocks.slice();
-          state.blocks = state.blocks.filter(x => x.id !== blk.id);
-          try {
-            let res = { ok: true };
-            if (window.CoffeeCloudV93 && window.CoffeeCloudV93.saveChecklistBlocks) {
-              window.CoffeeCloudV93.markLocalMutation && window.CoffeeCloudV93.markLocalMutation();
-              res = await window.CoffeeCloudV93.saveChecklistBlocks(state.blocks, {});
-            }
-            if (res && (res.ok || res.queued)) {
-              saveSharedState(state, 'Администратор', '');
-              closeModal(); showToast('✓ Блок «' + blk.name + '» удалён'); render();
-            } else {
-              state.blocks = prevBlocks;
-              showToast('Ошибка удаления блока: ' + ((res && res.error) || 'повторите'));
-            }
-          } catch (err) {
-            state.blocks = prevBlocks;
-            showToast('Сетевая ошибка удаления блока: ' + ((err && err.message) || 'повторите'));
-          } finally {
-            delBlkBtn.disabled = false;
-          }
-        };
-      }));
+      root.querySelectorAll('[data-eb]').forEach(b => b.onclick = () => guard('Настроить окно', () => openBlockSettingsModal(b.dataset.eb)));
       root.querySelectorAll('[data-vt]').forEach(b => b.onclick = () => { if (Date.now() - (window._lastDragEndAt || 0) < 260) return; openTasksModal(b.dataset.vt); });
       document.getElementById('b-add').onclick = () => guard('Новый блок', () => {
         const staffNames = (state.staff || []).filter(s => s && s.active !== false && s.name).map(s => s.name);
@@ -1753,7 +1823,7 @@ function initTheme(btnId) {
               <td><b>${fmtRub(p.sum)}</b></td>
               <td><span class="badge accent">${Math.round((p.sum / denomSum) * 100)}%</span></td>
               <td style="color:var(--muted)">${p.qty ? Math.round(p.sum / p.qty) : 0} ₽</td>
-            </tr>`).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px;">Нет детальных продаж за период (${esc(rng.label)}). Загрузите CSV отчёт во вкладке «Финансы» или выберите другой период.</td></tr>`}
+            </tr>`).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px;">📭 Нет продаж <button type="button" class="chip-btn accent" id="sales-go-import" style="margin-left:8px;">📥 Импорт</button></td></tr>`}
           </tbody></table></div>
         </div>
         <div class="card">
@@ -1770,18 +1840,27 @@ function initTheme(btnId) {
           </tbody></table></div>`;
       };
       const initSales = computeSalesView();
+      const salesTtkMap = buildTtkCostMap();
+      const salesCogsInfo = (window.CoffeeShared && window.CoffeeShared.salesCogs)
+        ? window.CoffeeShared.salesCogs(fSales, salesTtkMap)
+        : { cogs: 0, matchedQty: 0, totalQty: 0 };
+      const salesCogsVal = salesCogsInfo.cogs || 0;
+      const salesMatchedPct = salesCogsInfo.totalQty > 0 ? Math.round((salesCogsInfo.matchedQty / salesCogsInfo.totalQty) * 100) : 0;
+      const salesFoodCostPct = (salesTotalSum > 0 && salesCogsVal > 0) ? (Math.round((salesCogsVal / salesTotalSum) * 1000) / 10) : 0;
+      const salesGrossMargin = salesTotalSum - salesCogsVal;
+      const salesMarginPct = (salesTotalSum > 0 && salesCogsVal > 0) ? Math.max(0, Math.round((100 - salesFoodCostPct) * 10) / 10) : 0;
       root.innerHTML = `
         <div class="kpi-grid">
-          <div class="kpi"><div class="kpi-lbl">Продано за период</div><div class="kpi-val">${salesQtyTotal} шт.</div><div class="kpi-meta">${esc(rng.label)}</div></div>
-          <div class="kpi"><div class="kpi-lbl">Выручка по продажам</div><div class="kpi-val">${fmtRub(salesTotalSum)}</div><div class="kpi-meta">Позиций в чеках: ${fSales.length}</div></div>
-          <div class="kpi"><div class="kpi-lbl">Кофе / Не-кофе</div><div class="kpi-val" style="color:var(--accent)">${coffeeQty} / ${otherQty}</div><div class="kpi-meta">Доля кофе: <b>${coffeeShare}%</b></div></div>
-          <div class="kpi"><div class="kpi-lbl">Средняя цена позиции</div><div class="kpi-val">${avgUnitPrice} ₽</div><div class="kpi-meta">Уникальных позиций: <span id="sales-uniq-cnt">${initSales.topProducts.length}</span></div></div>
+          <div class="kpi"><div class="kpi-lbl">💰 Выручка</div><div class="kpi-val">${fmtRub(salesTotalSum)}</div><div class="kpi-meta">🧾 ${fSales.length} поз. · ☕ ${coffeeShare}%</div></div>
+          <div class="kpi"><div class="kpi-lbl">🧪 Себестоимость</div><div class="kpi-val">${salesCogsVal > 0 ? fmtRub(salesCogsVal) : '—'}</div><div class="kpi-meta">${salesCogsVal > 0 ? ('🔗 ТТК: ' + salesMatchedPct + '% поз.') : '⚠️ нет ТТК'}</div></div>
+          <div class="kpi"><div class="kpi-lbl">📊 Фудкост</div><div class="kpi-val" style="color:${salesCogsVal > 0 && salesFoodCostPct <= 35 ? 'var(--good)' : 'var(--warn)'}">${salesCogsVal > 0 && salesTotalSum > 0 ? (salesFoodCostPct + '%') : '—'}</div><div class="kpi-meta">${salesCogsVal > 0 ? '🎯 норма ≤35%' : '⚠️ нет ТТК'}</div></div>
+          <div class="kpi"><div class="kpi-lbl">💵 Валовая маржа</div><div class="kpi-val" style="color:var(--good)">${salesCogsVal > 0 ? fmtRub(salesGrossMargin) : '—'}</div><div class="kpi-meta">${salesCogsVal > 0 ? (salesMarginPct + '% · 🧾 ' + initSales.topProducts.length + ' поз.') : '⚠️ нет ТТК'}</div></div>
         </div>
         <div class="card" style="margin-bottom:16px;">
           <div class="card-head">
             <div><h2 class="card-title">Топ продаж по номенклатуре (<span id="sales-top-cnt">${initSales.topProducts.length}</span>)</h2></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
-              <label class="chip-btn accent" style="cursor:pointer;">📂 Загрузить CSV<input id="sales-csv-in" type="file" accept=".csv,.txt" multiple style="display:none"></label><input id="sales-q" value="${esc(salesQuery)}" placeholder="Поиск напитка или бариста..." style="background:var(--bg);color:var(--ink);border:1px solid var(--border);border-radius:10px;padding:6px 10px;font-size:12.5px;min-width:190px;">
+              <input id="sales-q" value="${esc(salesQuery)}" placeholder="🔍 Поиск напитка или бариста..." style="background:var(--bg);color:var(--ink);border:1px solid var(--border);border-radius:10px;padding:6px 10px;font-size:12.5px;min-width:190px;">
             </div>
           </div>
           <div id="sales-results-wrap">${renderSalesTablesHtml()}</div>
@@ -1789,6 +1868,8 @@ function initTheme(btnId) {
       const bindSalesDynamic = () => {
         bindSortHeaders(root);
         root.querySelectorAll('[data-sc]').forEach(b => b.onclick = () => { salesCatFilter = b.dataset.sc; render(); });
+        const sImp = document.getElementById('sales-go-import');
+        if (sImp) sImp.onclick = () => { tab = 'import'; render(); };
       };
       bindSalesDynamic();
       const sq = document.getElementById('sales-q');
@@ -1799,44 +1880,8 @@ function initTheme(btnId) {
           wrap.innerHTML = renderSalesTablesHtml();
           const curCnt = computeSalesView().topProducts.length;
           const c1 = document.getElementById('sales-top-cnt'); if (c1) c1.textContent = curCnt;
-          const c2 = document.getElementById('sales-uniq-cnt'); if (c2) c2.textContent = curCnt;
           bindSalesDynamic();
         }
-      };
-      const scsv = document.getElementById('sales-csv-in');
-      if (scsv) scsv.onchange = async (ev) => {
-        const files = Array.from(ev.target.files || []);
-        if (!files.length || !window.CoffeePosCsvV93) return;
-        const loaded = await Promise.all(files.map(f => (window.CoffeePosCsvV93 && window.CoffeePosCsvV93.readCsvFile ? window.CoffeePosCsvV93.readCsvFile(f) : f.text()).then(text => ({ name: f.name, text }))));
-        const staffNames = (state.staff || []).map(s => s.name).filter(Boolean);
-        const batch = window.CoffeePosCsvV93.parsePosBatch(loaded, staffNames);
-        if (!batch.days.length) { showToast('Не удалось распознать CSV'); return; }
-        openModal('Импорт выписки POS (' + batch.summary.filesCount + ' ф.)', `
-          <div class="card-soft" style="margin-bottom:12px;">
-            <div>Дней: <b>${batch.summary.daysCount}</b> · Выручка: <b>${fmtRub(batch.summary.totalRevenue)}</b> · Чеков: <b>${batch.summary.totalChecks}</b> · Позиций: <b>${batch.summary.totalProducts}</b></div>
-          </div>
-          <button class="btn-lg primary" id="sales-csv-confirm">✓ Загрузить в Google Таблицу</button>
-        `);
-        document.getElementById('sales-csv-confirm').onclick = () => guard('Импорт CSV продаж', async () => {
-          const btn = document.getElementById('sales-csv-confirm');
-          if (btn) { btn.disabled = true; btn.textContent = '⏳ Загрузка...'; }
-          try {
-            const api = window.CoffeeCloudV94 || window.CoffeeCloudV93;
-            const res = api && api.importPosBatch ? await api.importPosBatch(batch.days, 'sum') : { ok: false };
-            if (res && res.ok) {
-              closeModal();
-              showToast('✓ Загружено дней: ' + (res.count || batch.days.length));
-              if (api && api.pullNow) await api.pullNow(true);
-              render();
-            } else {
-              showToast('Ошибка импорта: ' + ((res && res.error) || 'нет связи'));
-            }
-          } catch (err) {
-            showToast('Сетевая ошибка импорта: ' + ((err && err.message) || 'повторите'));
-          } finally {
-            if (btn) { btn.disabled = false; btn.textContent = '✓ Загрузить в Google Таблицу'; }
-          }
-        });
       };
       return;
     }
@@ -1870,12 +1915,82 @@ function initTheme(btnId) {
       const writeoffMoves = fInvMoves.filter(m => m.type === 'writeoff' || m.delta < 0);
       const nowMs = Date.now();
       const expiringSoon = fExpiry.filter(x => x.status !== 'disposed' && x.expiresAtMs && x.expiresAtMs <= nowMs + 86400000).length;
+      const whTodayIso = getTodayISO();
+      const whPlus2Iso = shiftIsoDate(whTodayIso, 2);
+      const whPlus2Ms = nowMs + 2 * 86400000;
+      const whMinus7Iso = shiftIsoDate(whTodayIso, -6);
+      const whMinus14Iso = shiftIsoDate(whTodayIso, -13);
+      const whMinusAuditIso = shiftIsoDate(whTodayIso, -7);
+      const whRecos = [];
+      invAll.forEach(it => {
+        if (Number(it.stock || 0) <= Number(it.minStock || 0)) {
+          whRecos.push({ prio: 1, html: `🔴 🛒 <b>${esc(it.name)}</b>: ${it.stock}/${it.minStock} ${esc(it.unit || '')}` });
+        }
+      });
+      (state.expiryItems || []).forEach(x => {
+        if (!x || x.status === 'disposed') return;
+        const expD = String(x.expiresDate || '').slice(0, 10);
+        const isSoon = (x.expiresAtMs && x.expiresAtMs <= whPlus2Ms) || (expD && /^\d{4}-\d{2}-\d{2}$/.test(expD) && expD <= whPlus2Iso);
+        if (!isSoon) return;
+        const isOver = (x.expiresAtMs && x.expiresAtMs < nowMs) || (expD && expD < whTodayIso);
+        whRecos.push({ prio: isOver ? 0 : 2, html: `${isOver ? '🔴' : '⏳'} <b>${esc(x.title || x.name || 'Срок')}</b>${expD ? ' · ' + esc(fmtDateRu(expD)) : ''}` });
+      });
+      const allMoves = Array.isArray(state.inventoryMoves) ? state.inventoryMoves : [];
+      if (allMoves.length > 0) {
+        const use7 = {};
+        const moved14 = new Set();
+        allMoves.forEach(m => {
+          if (!m) return;
+          const md = String(m.date || '').slice(0, 10);
+          const idKey = m.itemId ? ('id:' + String(m.itemId)) : '';
+          const nmKey = m.name ? ('nm:' + String(m.name).trim().toLowerCase()) : '';
+          if (md && md >= whMinus14Iso) {
+            if (idKey) moved14.add(idKey);
+            if (nmKey) moved14.add(nmKey);
+          }
+          if (md && md >= whMinus7Iso && (m.type === 'writeoff' || Number(m.delta) < 0)) {
+            const q = Math.abs(Number(m.delta != null ? m.delta : m.qty) || 0);
+            if (q > 0) {
+              if (idKey) use7[idKey] = (use7[idKey] || 0) + q;
+              if (nmKey) use7[nmKey] = (use7[nmKey] || 0) + q;
+            }
+          }
+        });
+        let staleAdded = 0;
+        invAll.forEach(it => {
+          const stVal = Number(it.stock || 0);
+          const mnVal = Number(it.minStock || 0);
+          const idK = it.id ? ('id:' + String(it.id)) : '';
+          const nmK = it.name ? ('nm:' + String(it.name).trim().toLowerCase()) : '';
+          const avgDay = ((idK && use7[idK]) || (nmK && use7[nmK]) || 0) / 7;
+          if (stVal > mnVal && avgDay > 0 && (stVal / avgDay) < 3) {
+            const dLeft = Math.max(0, Math.round((stVal / avgDay) * 10) / 10);
+            whRecos.push({ prio: 3, html: `📉 <b>${esc(it.name)}</b>: ~${dLeft} дн.` });
+          } else if (staleAdded < 3 && stVal > mnVal && !moved14.has(idK) && !moved14.has(nmK)) {
+            whRecos.push({ prio: 4, html: `💤 <b>${esc(it.name)}</b>` });
+            staleAdded++;
+          }
+        });
+      }
+      const lastAuditIso = (state.inventoryAudits || []).map(a => String((a && a.date) || '').slice(0, 10)).filter(Boolean).sort().pop() || '';
+      if (!lastAuditIso || lastAuditIso < whMinusAuditIso) {
+        whRecos.push({ prio: 5, html: `<span>📋 ${lastAuditIso ? esc(fmtDateRu(lastAuditIso)) : 'Инвентаризация'}</span><button type="button" class="chip-btn accent" id="wh-reco-audit" style="padding:4px 10px;">📋 Провести</button>` });
+      }
+      whRecos.sort((a, b) => a.prio - b.prio);
+      const whRecosTop = whRecos.slice(0, 8);
       root.innerHTML = `
         <div class="kpi-grid">
-          <div class="kpi"><div class="kpi-lbl">Позиций на складе</div><div class="kpi-val">${invAll.length}</div><div class="kpi-meta">Актуальные остатки Google Таблицы</div></div>
-          <div class="kpi"><div class="kpi-lbl">Ниже минимума</div><div class="kpi-val" style="color:${lowStockCount?'var(--bad)':'var(--good)'}">${lowStockCount}</div><div class="kpi-meta">${lowStockCount?'Требуется закупка':'Все позиции в норме'}</div></div>
-          <div class="kpi"><div class="kpi-lbl">Движения за период</div><div class="kpi-val">${fInvMoves.length}</div><div class="kpi-meta">Приход: <b>${restockMoves.length}</b> · Списание: <b>${writeoffMoves.length}</b></div></div>
-          <div class="kpi"><div class="kpi-lbl">Сроки годности</div><div class="kpi-val" style="color:${expiringSoon?'var(--warn)':'var(--good)'}">${fExpiry.length}</div><div class="kpi-meta">Истекают ≤24ч: <b>${expiringSoon}</b> · ${esc(rng.label)}</div></div>
+          <div class="kpi"><div class="kpi-lbl">📦 Позиций</div><div class="kpi-val">${invAll.length}</div><div class="kpi-meta">Google Таблица</div></div>
+          <div class="kpi"><div class="kpi-lbl">🔴 Ниже мин.</div><div class="kpi-val" style="color:${lowStockCount?'var(--bad)':'var(--good)'}">${lowStockCount}</div><div class="kpi-meta">${lowStockCount?'🛒 закупка':'✅'}</div></div>
+          <div class="kpi"><div class="kpi-lbl">🔄 Движения</div><div class="kpi-val">${fInvMoves.length}</div><div class="kpi-meta">➕ <b>${restockMoves.length}</b> · ➖ <b>${writeoffMoves.length}</b></div></div>
+          <div class="kpi"><div class="kpi-lbl">⏳ Сроки</div><div class="kpi-val" style="color:${expiringSoon?'var(--warn)':'var(--good)'}">${fExpiry.length}</div><div class="kpi-meta">⏰ <b>${expiringSoon}</b></div></div>
+        </div>
+        <div class="card" id="wh-reco" style="margin-bottom:16px;">
+          <div class="card-head">
+            <div><h2 class="card-title">🧭 Что проверить</h2></div>
+            <span class="badge ${whRecosTop.length?'warn':'good'}">${whRecosTop.length ? whRecosTop.length : '✅'}</span>
+          </div>
+          ${whRecosTop.length ? `<div class="stack">${whRecosTop.map(r => `<div class="card-soft" style="padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;">${r.html}</div>`).join('')}</div>` : '<div style="color:var(--good);font-weight:700;">✅</div>'}
         </div>
         <div class="card" style="margin-bottom:16px;">
           <div class="card-head">
@@ -2031,6 +2146,7 @@ function initTheme(btnId) {
         renderOrderModal(false);
       };
       const whAudBtn = document.getElementById('wh-audit-btn'); if (whAudBtn) whAudBtn.onclick = () => guard('Инвентаризация склада', () => openInventoryAuditModal());
+      const whRecoAudBtn = document.getElementById('wh-reco-audit'); if (whRecoAudBtn) whRecoAudBtn.onclick = () => guard('Инвентаризация склада', () => openInventoryAuditModal());
       document.getElementById('wh-add').onclick = () => guard('Добавить товар на склад', () => openWarehouseModal(null));
       bindWhRowActions();
       return;
@@ -2043,10 +2159,6 @@ function initTheme(btnId) {
       const finAvg = finChecks > 0 ? Math.round(totalRev / finChecks) : 0;
       const finPlan = computePeriodPlan(rng, fCash);
       const finPlanPct = finPlan.periodRev > 0 ? Math.round((totalRev / finPlan.periodRev) * 100) : 0;
-      const weekTotalRev = (state.plans || []).reduce((a, p) => a + getDayPlan(p.day).rev, 0);
-      const weekTotalChk = (state.plans || []).reduce((a, p) => a + getDayPlan(p.day).checks, 0);
-      const weekWorkDays = (state.plans || []).filter(p => !getDayPlan(p.day).isDayOff && getDayPlan(p.day).rev > 0).length;
-      const weekAvgChk = weekTotalChk > 0 ? Math.round(weekTotalRev / weekTotalChk) : 0;
       const stCash = sortState.finCash;
       const sortedFinCash = sortList(fCash, stCash.dir, c => {
         if (stCash.key === 'revenue') return Number(c.revenue) || 0;
@@ -2062,44 +2174,20 @@ function initTheme(btnId) {
         if (stExp.key === 'category') return String(e.category || '');
         return String(e.date || '');
       });
-      const stPl = sortState.finPlans;
-      const indexedPlans = (state.plans || []).map((p, idx) => ({ p, idx }));
-      const sortedFinPlans = sortList(indexedPlans, stPl.dir, x => {
-        if (stPl.key === 'rev') return Number(x.p.rev || x.p.revenue || 0);
-        if (stPl.key === 'checks') return Number(x.p.checks || 0);
-        if (stPl.key === 'avg') return Number(x.p.avg || x.p.avgCheck || state.minAvgCheck || 35);
-        if (stPl.key === 'roster') return String(x.p.roster || '');
-        return x.idx;
-      });
-      const ttkCostMap = {};
-      (state.ttk || []).forEach(k => { ttkCostMap[String(k.name || '').trim().toLowerCase()] = computeTtkFoodCost(k); });
-      let periodFoodCost = 0;
-      let matchedSalesQty = 0;
-      fSales.forEach(s => {
-        const nm = String(s.item || s.name || '').trim().toLowerCase();
-        const c = ttkCostMap[nm] || 0;
-        if (c > 0) { periodFoodCost += c * (Number(s.qty) || 1); matchedSalesQty += (Number(s.qty) || 1); }
-      });
-      periodFoodCost = Math.round(periodFoodCost);
+      const ttkCostMap = buildTtkCostMap();
+      const finCogsInfo = (window.CoffeeShared && window.CoffeeShared.salesCogs)
+        ? window.CoffeeShared.salesCogs(fSales, ttkCostMap)
+        : { cogs: 0, matchedQty: 0, totalQty: 0 };
+      const periodFoodCost = finCogsInfo.cogs;
       const foodCostPct = totalRev > 0 ? Math.round((periodFoodCost / totalRev) * 1000) / 10 : 0;
       const grossProfit = Math.max(0, totalRev - periodFoodCost);
       root.innerHTML = `
         <div class="kpi-grid">
-          <div class="kpi"><div class="kpi-lbl">Выручка (${esc(rng.label)})</div><div class="kpi-val">${fmtRub(totalRev)}</div><div class="kpi-meta">Нал: ${fmtRub(finCashSum)} · Безнал: ${fmtRub(finCardSum)}</div></div>
-          <div class="kpi"><div class="kpi-lbl">Расходы за период</div><div class="kpi-val" style="color:var(--bad)">${fmtRub(totalExp)}</div><div class="kpi-meta">Операций: ${fExpenses.length}</div></div>
-          <div class="kpi"><div class="kpi-lbl">Остаток после расходов</div><div class="kpi-val" style="color:var(--good)">${fmtRub(totalRev - totalExp)}</div><div class="kpi-meta">План (${esc(rng.label)}): <b>${fmtRub(finPlan.periodRev)}</b> (${finPlanPct}%) · Смен: ${fCash.length}</div></div>
-          <div class="kpi"><div class="kpi-lbl">Средний чек</div><div class="kpi-val" style="color:${finAvg>=finPlan.periodAvg?'var(--good)':'var(--accent)'}">${finAvg} ₽</div><div class="kpi-meta">Чеков: <b>${finChecks}</b> / ${finPlan.periodChecks} · План ср. чека: ${finPlan.periodAvg} ₽</div></div>
-          <div class="kpi"><div class="kpi-lbl">Food Cost и маржа</div><div class="kpi-val" style="color:${foodCostPct<=35?'var(--good)':'var(--warn)'}">${periodFoodCost ? fmtRub(periodFoodCost) : '—'}</div><div class="kpi-meta">${periodFoodCost ? ('FC: <b>'+foodCostPct+'%</b> · Валовая: <b>'+fmtRub(grossProfit)+'</b>') : 'Укажите цены сырья на Складе и рецепты в ТТК'}</div></div>
-        </div>
-        <div class="card" style="margin-bottom:16px;">
-          <div class="card-head">
-            <div><h2 class="card-title">Импорт выписок POS (CSV) и отчёты</h2></div>
-            <div style="display:flex;gap:8px;flex-wrap:wrap;">
-              <label class="chip-btn accent" style="cursor:pointer;">📥 Загрузить выписку CSV<input id="csv-imp-in" type="file" accept=".csv,.xls,.xlsx,text/csv" multiple style="display:none;"></label>
-              <button class="chip-btn good" id="btn-gen-report">📊 Сформировать отчёт</button>
-            </div>
-          </div>
-          <div id="csv-imp-preview" style="display:none;margin-top:10px;"></div>
+          <div class="kpi"><div class="kpi-lbl">💰 Выручка (${esc(rng.short || rng.label)})</div><div class="kpi-val">${fmtRub(totalRev)}</div><div class="kpi-meta">💵 ${fmtRub(finCashSum)} · 💳 ${fmtRub(finCardSum)}</div></div>
+          <div class="kpi"><div class="kpi-lbl">💸 Расходы</div><div class="kpi-val" style="color:var(--bad)">${fmtRub(totalExp)}</div><div class="kpi-meta">🧾 ${fExpenses.length}</div></div>
+          <div class="kpi"><div class="kpi-lbl">📉 Остаток</div><div class="kpi-val" style="color:var(--good)">${fmtRub(totalRev - totalExp)}</div><div class="kpi-meta">🎯 ${fmtRub(finPlan.periodRev)} (${finPlanPct}%) · ${fCash.length}</div></div>
+          <div class="kpi"><div class="kpi-lbl">🏷 Средний чек</div><div class="kpi-val" style="color:${finAvg>=finPlan.periodAvg?'var(--good)':'var(--accent)'}">${finAvg} ₽</div><div class="kpi-meta">🧾 <b>${finChecks}</b> / ${finPlan.periodChecks} · ≥ ${finPlan.periodAvg} ₽</div></div>
+          <div class="kpi"><div class="kpi-lbl">🧪 Food Cost</div><div class="kpi-val" style="color:${foodCostPct<=35?'var(--good)':'var(--warn)'}">${periodFoodCost ? fmtRub(periodFoodCost) : '—'}</div><div class="kpi-meta">${periodFoodCost ? ('FC: <b>'+foodCostPct+'%</b> · Маржа: <b>'+fmtRub(grossProfit)+'</b>') : '⚠️ нет ТТК'}</div></div>
         </div>
         <div class="card" style="margin-bottom:16px;">
           <div class="card-head">
@@ -2137,22 +2225,6 @@ function initTheme(btnId) {
             }).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:16px;">Нет смен за период (${esc(rng.label)})</td></tr>`}
           </tbody></table></div>
         </div>
-        <div class="card" style="margin-bottom:16px;">
-          <div class="card-head">
-            <div>
-              <h2 class="card-title">График смен и планы по дням (Пн–Вс)</h2>
-              <div class="card-sub">Итого за неделю (${weekWorkDays} раб. дн.): <b>${fmtRub(weekTotalRev)}</b> · <b>${weekTotalChk}</b> чеков · расч. ср. чек <b>${weekAvgChk} ₽</b></div>
-            </div>
-            <button class="chip-btn accent" id="btn-edit-week-plans">📋 Настроить всю неделю</button>
-          </div>
-          <div class="tbl-wrap"><table><thead><tr>${sortTh('finPlans','dayIdx','День','asc')}${sortTh('finPlans','rev','План выручки','desc')}${sortTh('finPlans','checks','Чеков','desc')}${sortTh('finPlans','avg','Мин. ср. чек','desc')}${sortTh('finPlans','roster','Смена','asc')}<th></th></tr></thead><tbody>
-            ${sortedFinPlans.map(({p, idx: i})=>{
-              const dp = getDayPlan(p.day);
-              return `<tr style="${dp.isDayOff?'opacity:0.65;':''}"><td><b>${esc(p.day)}</b></td><td><b>${dp.isDayOff?'Выходной':fmtRub(dp.rev)}</b></td><td>${dp.isDayOff?'—':dp.checks}</td><td>${dp.isDayOff?'<span class="badge">Выходной</span>':`<span class="badge accent">${dp.avg} ₽</span>`}</td><td style="font-size:12px;color:var(--ink);cursor:pointer;" data-ep="${i}" title="Нажмите, чтобы изменить бариста и график смены">${esc(p.roster || 'Назначить смену…')}</td><td><button class="chip-btn" data-ep="${i}" style="padding:4px 8px;" title="Изменить график и план дня">✏️</button></td></tr>`;
-            }).join('')}
-            <tr style="background:var(--surface-2);font-weight:700;"><td>Итого</td><td>${fmtRub(weekTotalRev)}</td><td>${weekTotalChk}</td><td><span class="badge good">${weekAvgChk} ₽</span></td><td style="font-size:12px;color:var(--muted)">${weekWorkDays} рабочих дн. / ${7 - weekWorkDays} вых.</td><td></td></tr>
-          </tbody></table></div>
-        </div>
         <div class="card">
           <div class="card-head">
             <div><h2 class="card-title">Расходы (${fmtRub(totalExp)})</h2></div>
@@ -2173,66 +2245,6 @@ function initTheme(btnId) {
         </div>`;
       bindSortHeaders(root);
       root.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => openMediaViewer(b.dataset.mv, b.dataset.mvt));
-      const repBtn = document.getElementById('btn-gen-report');
-      if (repBtn) repBtn.onclick = () => openReportModal(fCash, fExpenses, fChecklists, fIncidents, rng.label);
-      const csvIn = document.getElementById('csv-imp-in');
-      if (csvIn) csvIn.onchange = async (ev) => {
-        const files = Array.from(ev.target.files || []);
-        if (!files.length || !window.CoffeePosCsvV93) return;
-        const loaded = await Promise.all(files.map(f => (window.CoffeePosCsvV93 && window.CoffeePosCsvV93.readCsvFile ? window.CoffeePosCsvV93.readCsvFile(f) : f.text()).then(text => ({ name: f.name, text }))));
-        const staffNames = (state.staff || []).map(s => s.name).filter(Boolean);
-        const batch = window.CoffeePosCsvV93.parsePosBatch(loaded, staffNames);
-        const box = document.getElementById('csv-imp-preview');
-        if (!box) return;
-        box.style.display = 'block';
-        if (!batch.days.length) {
-          box.innerHTML = `<div class="card-soft" style="border:1px solid var(--bad);">Не удалось распознать CSV: ${esc((batch.errors[0] && batch.errors[0].error) || 'проверьте формат')}</div>`;
-          return;
-        }
-        box.innerHTML = `
-          <div class="card-soft" style="border:1px solid var(--accent);padding:12px;">
-            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
-              <div><b>Готово к записи в Google Таблицу:</b> ${batch.summary.daysCount} дн. · Выручка <b>${fmtRub(batch.summary.totalRevenue)}</b> (Нал ${fmtRub(batch.summary.totalCash)} / Безнал ${fmtRub(batch.summary.totalCard)}) · Чеков: <b>${batch.summary.totalChecks}</b> · Позиций продаж: <b>${batch.summary.totalProducts}</b></div>
-              <button class="chip-btn good" id="csv-imp-save">✓ Загрузить в Google Таблицу</button>
-            </div>
-            <div class="stack" style="gap:6px;">
-              ${batch.days.map(d => `<div style="font-size:12.5px;padding:6px 8px;border-radius:8px;background:var(--surface);">
-                <b>${d.date}</b> · ${esc(d.barista)} · <b>${fmtRub(d.revenue)}</b> (Нал ${fmtRub(d.cash)} / Безнал ${fmtRub(d.card)}) · Чеков: ${d.checks} · Позиций: ${d.products.length} · Кофе: ${d.coffeeQty} шт.
-                ${d.warnings.length ? `<div style="color:var(--warn);font-size:11.5px;margin-top:3px;">⚠️ ${d.warnings.map(esc).join(' · ')}</div>` : ''}
-              </div>`).join('')}
-            </div>
-          </div>`;
-        openModal('Выписка POS распознана (' + batch.summary.filesCount + ' ф.)', box.innerHTML.replace('id="csv-imp-save"', 'id="csv-imp-save-m"'));
-        const saveBatchFn = async (btnEl) => {
-          if (btnEl) { btnEl.disabled = true; btnEl.textContent = '⏳ Загрузка...'; }
-          try {
-            const api = window.CoffeeCloudV94 || window.CoffeeCloudV93;
-            const res = api && api.importPosBatch ? await api.importPosBatch(batch.days, 'sum') : { ok: false };
-            if (res && res.ok) {
-              batch.days.forEach(d => {
-                const ex = state.cash.find(c => c.date === d.date);
-                if (ex) { ex.cash = d.cash; ex.card = d.card; ex.revenue = d.revenue; ex.checks = d.checks; ex.barista = d.barista; ex.topItems = d.topItems; ex.coffeeQty = d.coffeeQty; }
-                else state.cash.unshift({ date: d.date, cash: d.cash, card: d.card, revenue: d.revenue, checks: d.checks, writeoff: 0, topItems: d.topItems, barista: d.barista, coffeeQty: d.coffeeQty });
-              });
-              state.cash.sort((a, b) => String(b.date).localeCompare(String(a.date)));
-              showToast('✓ Импортировано: ' + res.count + ' дн., чеков: ' + (res.txAdded || 0) + (res.txSkipped ? (' (дублей пропущено: ' + res.txSkipped + ')') : ''));
-              box.style.display = 'none';
-              closeModal();
-              render();
-            } else {
-              showToast('Ошибка импорта: ' + ((res && res.error) || 'нет связи с сервером'));
-            }
-          } catch (err) {
-            showToast('Сетевая ошибка импорта: ' + ((err && err.message) || 'повторите'));
-          } finally {
-            if (btnEl) { btnEl.disabled = false; btnEl.textContent = '✓ Загрузить в Google Таблицу'; }
-          }
-        };
-        const mSaveBtn = document.getElementById('csv-imp-save-m');
-        if (mSaveBtn) mSaveBtn.onclick = () => guard('Импорт CSV в Google Таблицу', () => saveBatchFn(mSaveBtn));
-        const inlineSaveBtn = document.getElementById('csv-imp-save');
-        if (inlineSaveBtn) inlineSaveBtn.onclick = () => guard('Импорт CSV в Google Таблицу', () => saveBatchFn(inlineSaveBtn));
-      };
       const _eAddEmpty = document.getElementById('e-add-empty'); if (_eAddEmpty) _eAddEmpty.onclick = () => document.getElementById('e-add').click();
       document.getElementById('e-add').onclick = () => guard('Добавить расход', () => {
         openModal('Новый расход', `
@@ -2254,6 +2266,65 @@ function initTheme(btnId) {
         state.expenses = state.expenses.filter(x=>x.id!==b.dataset.de);
         saveSharedState(state, 'Администратор', 'Удалён расход ' + b.dataset.de); render();
       }));
+      return;
+    }
+
+    if (tab === 'planning') {
+      const weekTotalRev = (state.plans || []).reduce((a, p) => a + getDayPlan(p.day).rev, 0);
+      const weekTotalChk = (state.plans || []).reduce((a, p) => a + getDayPlan(p.day).checks, 0);
+      const weekWorkDays = (state.plans || []).filter(p => !getDayPlan(p.day).isDayOff && getDayPlan(p.day).rev > 0).length;
+      const weekAvgChk = weekTotalChk > 0 ? Math.round(weekTotalRev / weekTotalChk) : 0;
+      const stPl = sortState.finPlans;
+      const indexedPlans = (state.plans || []).map((p, idx) => ({ p, idx }));
+      const sortedFinPlans = sortList(indexedPlans, stPl.dir, x => {
+        if (stPl.key === 'rev') return Number(x.p.rev || x.p.revenue || 0);
+        if (stPl.key === 'checks') return Number(x.p.checks || 0);
+        if (stPl.key === 'avg') return Number(x.p.avg || x.p.avgCheck || state.minAvgCheck || 35);
+        if (stPl.key === 'roster') return String(x.p.roster || '');
+        return x.idx;
+      });
+      root.innerHTML = `
+        <div class="kpi-grid">
+          <div class="kpi"><div class="kpi-lbl">🎯 План недели</div><div class="kpi-val">${fmtRub(weekTotalRev)}</div><div class="kpi-meta">Пн–Вс</div></div>
+          <div class="kpi"><div class="kpi-lbl">🧾 Чеков/нед.</div><div class="kpi-val">${weekTotalChk}</div><div class="kpi-meta">🎯 цель</div></div>
+          <div class="kpi"><div class="kpi-lbl">🏷 Ср. чек</div><div class="kpi-val" style="color:var(--accent)">${weekAvgChk} ₽</div><div class="kpi-meta">Пн–Вс</div></div>
+          <div class="kpi"><div class="kpi-lbl">🗓 Раб. дней</div><div class="kpi-val" style="color:var(--good)">${weekWorkDays}</div><div class="kpi-meta">выходных: ${7 - weekWorkDays}</div></div>
+        </div>
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">График смен и планы по дням (Пн–Вс)</h2>
+              <div class="card-sub">🎯 ${fmtRub(weekTotalRev)} · 🧾 ${weekTotalChk} · 🏷 ${weekAvgChk} ₽</div>
+            </div>
+            <button class="chip-btn accent" id="btn-edit-week-plans">📋 Настроить всю неделю</button>
+          </div>
+          <div class="tbl-wrap"><table><thead><tr>${sortTh('finPlans','dayIdx','День','asc')}${sortTh('finPlans','rev','План выручки','desc')}${sortTh('finPlans','checks','Чеков','desc')}${sortTh('finPlans','avg','Мин. ср. чек','desc')}${sortTh('finPlans','roster','Смена','asc')}<th></th></tr></thead><tbody>
+            ${sortedFinPlans.map(({p, idx: i})=>{
+              const dp = getDayPlan(p.day);
+              return `<tr style="${dp.isDayOff?'opacity:0.65;':''}"><td><b>${esc(p.day)}</b></td><td><b>${dp.isDayOff?'Выходной':fmtRub(dp.rev)}</b></td><td>${dp.isDayOff?'—':dp.checks}</td><td>${dp.isDayOff?'<span class="badge">Выходной</span>':`<span class="badge accent">${dp.avg} ₽</span>`}</td><td style="font-size:12px;color:var(--ink);cursor:pointer;" data-ep="${i}" title="Нажмите, чтобы изменить бариста и график смены">${esc(p.roster || 'Назначить смену…')}</td><td><button class="chip-btn" data-ep="${i}" style="padding:4px 8px;" title="Изменить график и план дня">✏️</button></td></tr>`;
+            }).join('')}
+            <tr style="background:var(--surface-2);font-weight:700;"><td>Итого</td><td>${fmtRub(weekTotalRev)}</td><td>${weekTotalChk}</td><td><span class="badge good">${weekAvgChk} ₽</span></td><td style="font-size:12px;color:var(--muted)">${weekWorkDays} / ${7 - weekWorkDays} вых.</td><td></td></tr>
+          </tbody></table></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><div><h2 class="card-title">✅ Назначение чек-листов (${state.blocks.length})</h2></div></div>
+          <div class="stack">
+            ${state.blocks.map(b => {
+              const schedLabel = b.scheduleType==='weekly' && Array.isArray(b.scheduleDays) && b.scheduleDays.length
+                ? `📅 ${esc(b.scheduleDays.join(', '))}`
+                : (b.scheduleType==='date' && b.scheduleDate ? `📅 ${esc(b.scheduleDate)}` : '📅 Ежедневно');
+              return `<div class="row-item">
+                <div class="row-main">
+                  <div class="row-title">${esc(b.name)} ${b.active===false?'<span class="badge bad">⏸</span>':''} ${b.assignee?`<span class="badge accent">👤 ${esc(b.assignee)}</span>`:'<span class="badge">👤 Все</span>'}</div>
+                  <div class="row-sub">🕒 ${esc(b.openTime)}–${esc(b.deadline)} · ${schedLabel}</div>
+                </div>
+                <button type="button" class="chip-btn" data-eb="${esc(b.id)}" title="Настроить окно и расписание">⚙️</button>
+              </div>`;
+            }).join('')}
+          </div>
+        </div>`;
+      bindSortHeaders(root);
+      root.querySelectorAll('[data-eb]').forEach(b => b.onclick = () => guard('Настроить окно', () => openBlockSettingsModal(b.dataset.eb)));
       async function persistAllPlansToServer(toastOk) {
         const plansObj = {};
         const rosterObj = {};
@@ -2460,6 +2531,108 @@ function initTheme(btnId) {
       return;
     }
 
+    if (tab === 'import') {
+      root.innerHTML = `
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-head">
+            <div><h2 class="card-title">📥 Импорт</h2></div>
+            <label class="chip-btn accent" style="cursor:pointer;">📂 Выбрать CSV<input id="csv-imp-in" type="file" accept=".csv,.txt,text/csv" multiple style="display:none;"></label>
+          </div>
+          <div class="seg" style="margin-bottom:10px;">
+            <button type="button" class="${importKind==='sales'?'active':''}" data-imp-kind="sales">🧾 Продажи</button>
+            <button type="button" class="${importKind==='transactions'?'active':''}" data-imp-kind="transactions">💳 Транзакции</button>
+            <button type="button" class="${importKind==='both'?'active':''}" data-imp-kind="both">🔀 Оба файла</button>
+          </div>
+          <div id="csv-imp-preview" style="display:none;margin-top:10px;"></div>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><h2 class="card-title">📤 Экспорт</h2><span class="badge" title="${esc(rng.label)}">📅 ${esc(rng.short || rng.label)}</span></div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button class="chip-btn good" id="btn-gen-report">📊 Отчёт за период</button>
+              <button class="chip-btn" id="btn-go-backup">🗄️ Бэкап</button>
+            </div>
+          </div>
+        </div>`;
+      root.querySelectorAll('[data-imp-kind]').forEach(b => b.onclick = () => {
+        importKind = b.dataset.impKind || 'sales';
+        render();
+      });
+      const repBtn = document.getElementById('btn-gen-report');
+      if (repBtn) repBtn.onclick = () => openReportModal(fCash, fExpenses, fChecklists, fIncidents, rng.label);
+      const bkpBtn = document.getElementById('btn-go-backup');
+      if (bkpBtn) bkpBtn.onclick = () => { tab = 'settings'; render(); };
+      const csvIn = document.getElementById('csv-imp-in');
+      if (csvIn) csvIn.onchange = async (ev) => {
+        const files = Array.from(ev.target.files || []);
+        if (!files.length || !window.CoffeePosCsvV93) return;
+        const loaded = await Promise.all(files.map(f => (window.CoffeePosCsvV93 && window.CoffeePosCsvV93.readCsvFile ? window.CoffeePosCsvV93.readCsvFile(f) : f.text()).then(text => ({ name: f.name, text }))));
+        const staffNames = (state.staff || []).map(s => s.name).filter(Boolean);
+        const perFile = loaded.map(f => window.CoffeePosCsvV93.parseSingleCsvFile ? window.CoffeePosCsvV93.parseSingleCsvFile(f.name, f.text, staffNames) : { ok: true, fileName: f.name, type: 'unknown' });
+        const batch = window.CoffeePosCsvV93.parsePosBatch(loaded, staffNames);
+        const box = document.getElementById('csv-imp-preview');
+        if (!box) return;
+        box.style.display = 'block';
+        if (!batch.days.length) {
+          box.innerHTML = `<div class="card-soft" style="border:1px solid var(--bad);">Не удалось распознать CSV: ${esc((batch.errors[0] && batch.errors[0].error) || 'проверьте формат')}</div>`;
+          return;
+        }
+        const fileListHtml = perFile.map(pf => {
+          const ico = pf.type === 'transactions' ? '💳' : (pf.type === 'sales' ? '🧾' : '❓');
+          const mismatch = importKind !== 'both' && pf.ok && pf.type && pf.type !== importKind;
+          return `<div style="font-size:12px;display:flex;justify-content:space-between;gap:8px;align-items:center;">
+            <span>${ico} ${esc(pf.fileName)}</span>
+            ${mismatch ? `<span class="badge warn" title="Выбрано «${importKind==='sales'?'Продажи':'Транзакции'}», файл распознан как «${pf.type==='transactions'?'Транзакции':'Продажи'}»">⚠️ другой тип</span>` : `<span class="badge good">${pf.type==='transactions'?'💳 Транзакции':(pf.type==='sales'?'🧾 Продажи':'OK')}</span>`}
+          </div>`;
+        }).join('');
+        box.innerHTML = `
+          <div class="card-soft" style="border:1px solid var(--accent);padding:12px;">
+            <div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px;margin-bottom:8px;">
+              <div><b>Готово:</b> ${batch.summary.daysCount} дн. · <b>${fmtRub(batch.summary.totalRevenue)}</b> (💵 ${fmtRub(batch.summary.totalCash)} / 💳 ${fmtRub(batch.summary.totalCard)}) · 🧾 ${batch.summary.totalChecks} · 📦 ${batch.summary.totalProducts}</div>
+              <button class="chip-btn good" id="csv-imp-save">✓ Загрузить в Google Таблицу</button>
+            </div>
+            <div class="stack" style="gap:4px;margin-bottom:8px;">${fileListHtml}</div>
+            <div class="stack" style="gap:6px;">
+              ${batch.days.map(d => `<div style="font-size:12.5px;padding:6px 8px;border-radius:8px;background:var(--surface);">
+                <b>${d.date}</b> · ${esc(d.barista)} · <b>${fmtRub(d.revenue)}</b> (💵 ${fmtRub(d.cash)} / 💳 ${fmtRub(d.card)}) · 🧾 ${d.checks} · 📦 ${d.products.length} · ☕ ${d.coffeeQty}
+                ${d.warnings.length ? `<div style="color:var(--warn);font-size:11.5px;margin-top:3px;">⚠️ ${d.warnings.map(esc).join(' · ')}</div>` : ''}
+              </div>`).join('')}
+            </div>
+          </div>`;
+        openModal('Выписка POS распознана (' + batch.summary.filesCount + ' ф.)', box.innerHTML.replace('id="csv-imp-save"', 'id="csv-imp-save-m"'));
+        const saveBatchFn = async (btnEl) => {
+          if (btnEl) { btnEl.disabled = true; btnEl.textContent = '⏳ Загрузка...'; }
+          try {
+            const api = window.CoffeeCloudV94 || window.CoffeeCloudV93;
+            const res = api && api.importPosBatch ? await api.importPosBatch(batch.days, 'sum') : { ok: false };
+            if (res && res.ok) {
+              batch.days.forEach(d => {
+                const ex = state.cash.find(c => c.date === d.date);
+                if (ex) { ex.cash = d.cash; ex.card = d.card; ex.revenue = d.revenue; ex.checks = d.checks; ex.barista = d.barista; ex.topItems = d.topItems; ex.coffeeQty = d.coffeeQty; }
+                else state.cash.unshift({ date: d.date, cash: d.cash, card: d.card, revenue: d.revenue, checks: d.checks, writeoff: 0, topItems: d.topItems, barista: d.barista, coffeeQty: d.coffeeQty });
+              });
+              state.cash.sort((a, b) => String(b.date).localeCompare(String(a.date)));
+              showToast('✓ Импортировано: ' + res.count + ' дн., чеков: ' + (res.txAdded || 0) + (res.txSkipped ? (' (дублей пропущено: ' + res.txSkipped + ')') : ''));
+              box.style.display = 'none';
+              closeModal();
+              render();
+            } else {
+              showToast('Ошибка импорта: ' + ((res && res.error) || 'нет связи с сервером'));
+            }
+          } catch (err) {
+            showToast('Сетевая ошибка импорта: ' + ((err && err.message) || 'повторите'));
+          } finally {
+            if (btnEl) { btnEl.disabled = false; btnEl.textContent = '✓ Загрузить в Google Таблицу'; }
+          }
+        };
+        const mSaveBtn = document.getElementById('csv-imp-save-m');
+        if (mSaveBtn) mSaveBtn.onclick = () => guard('Импорт CSV в Google Таблицу', () => saveBatchFn(mSaveBtn));
+        const inlineSaveBtn = document.getElementById('csv-imp-save');
+        if (inlineSaveBtn) inlineSaveBtn.onclick = () => guard('Импорт CSV в Google Таблицу', () => saveBatchFn(inlineSaveBtn));
+      };
+      return;
+    }
+
     if (tab === 'incidents') {
       const list = incFilter==='all'?fIncidents:(incFilter==='open'?fIncidents.filter(i=>i.status!=='Решена'):fIncidents.filter(i=>i.status==='Решена'));
       root.innerHTML = `<div class="card"><div class="card-head"><div><h2 class="card-title">Поломки (${list.length})</h2></div><div class="seg"><button class="${incFilter==='open'?'active':''}" data-f="open">Открытые (${openIncs})</button><button class="${incFilter==='resolved'?'active':''}" data-f="resolved">Решённые</button><button class="${incFilter==='all'?'active':''}" data-f="all">Все</button></div></div>
@@ -2626,7 +2799,7 @@ function initTheme(btnId) {
         render();
         showToast('💸 Выплата ' + fmtRub(amt) + ' (' + empName + ') записана в Расходы');
       }));
-      const _tSchedBtn = document.getElementById('team-open-schedule'); if (_tSchedBtn) _tSchedBtn.onclick = () => { tab = 'finances'; render(); setTimeout(() => { const b = document.getElementById('btn-edit-week-plans'); if (b) b.click(); }, 40); };
+      const _tSchedBtn = document.getElementById('team-open-schedule'); if (_tSchedBtn) _tSchedBtn.onclick = () => { tab = 'planning'; render(); setTimeout(() => { const b = document.getElementById('btn-edit-week-plans'); if (b) b.click(); }, 40); };
       const _tToggleInact = document.getElementById('btn-toggle-inactive-staff'); if (_tToggleInact) _tToggleInact.onclick = () => { const cur = localStorage.getItem('illy_hide_inactive_staff') === '1'; localStorage.setItem('illy_hide_inactive_staff', cur ? '0' : '1'); render(); };
       const _sAddBtn = document.getElementById('s-add'); if (_sAddBtn) _sAddBtn.onclick = () => guard('Новый сотрудник', () => openStaffModal(null));
       root.querySelectorAll('[data-es]').forEach(b => b.onclick = () => guard('Изменить сотрудника', () => openStaffModal(b.dataset.es)));
@@ -2761,7 +2934,7 @@ function initTheme(btnId) {
           <div class="card-head"><div><h2 class="card-title">Журнал аудита и управления (${fAudit.length})</h2></div></div>
           <div class="stack" style="max-height:300px;overflow-y:auto;">${fAudit.length ? fAudit.map(a=>`<div class="card-soft" style="padding:8px 12px;"><div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);"><b>${esc(a.actor)} · ${a.date ? esc(a.date) + ' ' : ''}${esc(a.time || '')}</b><span class="badge accent">rev #${a.rev || state.rev}</span></div><div style="font-size:12.5px;margin-top:2px;">${esc(a.text)}</div></div>`).join('') : `<div style="color:var(--muted);font-size:13px;padding:8px 0;">Нет записей управления за выбранный период (${esc(rng.label)})</div>`}</div>
         </div>`;
-      const sop = document.getElementById('s-open-plans'); if (sop) sop.onclick = () => { tab = 'finances'; render(); };
+      const sop = document.getElementById('s-open-plans'); if (sop) sop.onclick = () => { tab = 'planning'; render(); };
       const addShopBtn = document.getElementById('btn-add-shop');
       if (addShopBtn) addShopBtn.onclick = () => guard('Добавить точку сети', () => {
         openModal('🏪 Новая кофейня сети', `
@@ -3237,29 +3410,112 @@ function initTheme(btnId) {
     }
     return true;
   }
+  function bindSwipeLongPressDelete(container, rowSelector, getId, onDelete) {
+    if (!container) return;
+    container.querySelectorAll(rowSelector).forEach(row => {
+      let startX = 0, startY = 0, lastDx = 0, active = false, lpTimer = null, lpTriggered = false, pointerId = null, captured = false;
+      const clearLp = () => { if (lpTimer) { clearTimeout(lpTimer); lpTimer = null; } };
+      const resetVisual = () => {
+        row.classList.remove('swiping', 'swipe-armed');
+        row.style.transform = '';
+        row.setAttribute('draggable', 'true');
+        if (captured && row.releasePointerCapture && pointerId != null) {
+          try { row.releasePointerCapture(pointerId); } catch (_) {}
+        }
+        captured = false;
+      };
+      row.addEventListener('pointerdown', (e) => {
+        if (e.button && e.button !== 0) return;
+        if (e.target && e.target.closest && e.target.closest('.drag-handle, button, input, select, textarea, a')) return;
+        pointerId = e.pointerId;
+        startX = e.clientX;
+        startY = e.clientY;
+        lastDx = 0;
+        active = true;
+        lpTriggered = false;
+        captured = false;
+        row.setAttribute('draggable', 'false');
+        clearLp();
+        lpTimer = setTimeout(() => {
+          lpTimer = null;
+          if (!active || Math.abs(lastDx) > 10) return;
+          active = false;
+          lpTriggered = true;
+          resetVisual();
+          try { if (navigator.vibrate) navigator.vibrate(30); } catch (_) {}
+          onDelete(getId(row));
+        }, 600);
+      });
+      row.addEventListener('pointermove', (e) => {
+        if (!active || (pointerId != null && e.pointerId !== pointerId)) return;
+        const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (Math.abs(dx) > 10 || Math.abs(dy) > 10) clearLp();
+        if (Math.abs(dy) > 16 && Math.abs(lastDx) < 10) {
+          active = false;
+          resetVisual();
+          return;
+        }
+        if (dx < -8 && Math.abs(dx) > Math.abs(dy)) {
+          if (!captured && row.setPointerCapture && pointerId != null) {
+            try { row.setPointerCapture(pointerId); captured = true; } catch (_) {}
+          }
+          lastDx = Math.max(-120, Math.min(0, dx));
+          row.classList.add('swiping');
+          row.style.transform = 'translateX(' + lastDx + 'px)';
+          row.classList.toggle('swipe-armed', Math.abs(lastDx) > 80);
+        } else if (dx >= 0 && lastDx < 0) {
+          lastDx = 0;
+          row.style.transform = '';
+          row.classList.remove('swipe-armed');
+        }
+      });
+      const finish = (e) => {
+        clearLp();
+        if (!active || lpTriggered) return;
+        if (pointerId != null && e.pointerId != null && e.pointerId !== pointerId) return;
+        active = false;
+        const fired = lastDx < -80;
+        lastDx = 0;
+        resetVisual();
+        if (fired) onDelete(getId(row));
+      };
+      row.addEventListener('pointerup', finish);
+      row.addEventListener('pointercancel', () => { clearLp(); active = false; lastDx = 0; resetVisual(); });
+    });
+  }
   function openTasksModal(blk) {
     const list = blockTasks(blk);
     openModal('Задачи «' + blk + '» (' + list.length + ')', `
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
-        <div style="font-size:11.5px;color:var(--muted);">Перетащите задачу за ⠿ (или используйте ⬆️/⬇️), чтобы поменять порядок</div>
+      <div style="display:flex;justify-content:flex-end;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
         <button type="button" class="chip-btn accent" id="btn-batch-tasks">⚡ Пакетно (все сразу)</button>
       </div>
-      <div class="stack" id="task-drag-list" style="margin-bottom:12px;max-height:300px;overflow-y:auto;">${list.length ? list.map((t,i)=>`<div class="card-soft" draggable="true" data-task-id="${esc(t.id)}" style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><span class="drag-handle" title="Перетащите задачу">⠿</span><div style="min-width:0;flex:1;"><b>${i+1}. ${esc(t.title)}</b> ${t.photo?'<span class="badge accent">📷</span>':''}<div style="font-size:11.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(t.instruction || 'По стандарту Coffee Illy.')}</div></div><div style="display:flex;gap:4px;flex-shrink:0;"><button class="chip-btn" data-mv-up="${esc(t.id)}" style="padding:4px 7px;" title="Выше" ${i===0?'disabled':''}>⬆️</button><button class="chip-btn" data-mv-dn="${esc(t.id)}" style="padding:4px 7px;" title="Ниже" ${i===list.length-1?'disabled':''}>⬇️</button><button class="chip-btn" data-et="${esc(t.id)}" style="padding:4px 8px;" title="Изменить">✏️</button><button class="chip-btn bad" data-dt="${esc(t.id)}" style="padding:4px 8px;" title="Удалить">✕</button></div></div>`).join('') : '<div style="color:var(--muted);font-size:13px;padding:8px 0;">В этом блоке пока нет задач — добавьте первую ниже.</div>'}</div>
+      <div class="stack" id="task-drag-list" title="Перетащите за ⠿ или свайпните влево для удаления" style="margin-bottom:12px;max-height:300px;overflow-y:auto;">${list.length ? list.map((t,i)=>`<div class="card-soft swipe-row" draggable="true" data-task-id="${esc(t.id)}" title="👈 свайп или долгое нажатие — удалить" style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><span class="drag-handle" title="Перетащите задачу">⠿</span><div style="min-width:0;flex:1;"><b>${i+1}. ${esc(t.title)}</b> ${t.photo?'<span class="badge accent">📷</span>':''}<div style="font-size:11.5px;color:var(--muted);margin-top:2px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(t.instruction || 'По стандарту Coffee Illy.')}</div></div><div style="display:flex;gap:4px;flex-shrink:0;"><button class="chip-btn" data-mv-up="${esc(t.id)}" style="padding:4px 7px;" title="Выше" ${i===0?'disabled':''}>⬆️</button><button class="chip-btn" data-mv-dn="${esc(t.id)}" style="padding:4px 7px;" title="Ниже" ${i===list.length-1?'disabled':''}>⬇️</button><button class="chip-btn" data-et="${esc(t.id)}" style="padding:4px 8px;" title="Изменить">✏️</button></div></div>`).join('') : '<div style="color:var(--muted);font-size:13px;padding:8px 0;">В этом блоке пока нет задач — добавьте первую ниже.</div>'}</div>
       <div class="field"><label>Новая задача</label><input id="nt-t" placeholder="Название шага"></div>
       <div class="field"><label>Инструкция / стандарт</label><input id="nt-i" placeholder="Что именно нужно проверить или сфотографировать"></div>
       <div class="grid-2"><div class="field"><label>Ответственный</label><select id="nt-o">${optList(OWNERS,'Бариста')}</select></div><div class="field"><label>Фото / видео</label><select id="nt-p"><option value="1">Да</option><option value="0">Нет</option></select></div></div>
       <button class="btn-lg primary" id="nt-s">+ Добавить и синхронизировать</button>
     `);
     const taskListEl = document.getElementById('task-drag-list');
-    if (taskListEl) bindDragSort(taskListEl, '[data-task-id]', 'taskId', (fromId, toId) => {
-      guard('Порядок задач', () => {
-        if (reorderTaskById(blk, fromId, toId)) { openTasksModal(blk); render(); }
+    if (taskListEl) {
+      bindDragSort(taskListEl, '[data-task-id]', 'taskId', (fromId, toId) => {
+        guard('Порядок задач', () => {
+          if (reorderTaskById(blk, fromId, toId)) { openTasksModal(blk); render(); }
+        });
       });
-    });
+      bindSwipeLongPressDelete(taskListEl, '[data-task-id]', (row) => row.dataset.taskId, (delId) => guard('Удалить задачу', async () => {
+        const tObj = (state.tasks || []).find(x => String(x.id) === String(delId));
+        if (!(await appConfirm('Удалить задачу?', 'Удалить шаг «' + ((tObj && tObj.title) || delId) + '» из чек-листа «' + blk + '»?', 'Удалить', true))) return;
+        state.tasks = state.tasks.filter(x => String(x.id) !== String(delId));
+        saveSharedState(state, 'Администратор', 'Удалена задача ' + delId);
+        showToast('✓ Задача удалена и синхронизирована');
+        openTasksModal(blk);
+        render();
+      }));
+    }
     document.querySelectorAll('[data-mv-up]').forEach(b => b.onclick = () => guard('Порядок задач', () => { if (moveTaskInBlock(blk, b.dataset.mvUp, -1)) { openTasksModal(blk); render(); } }));
     document.querySelectorAll('[data-mv-dn]').forEach(b => b.onclick = () => guard('Порядок задач', () => { if (moveTaskInBlock(blk, b.dataset.mvDn, 1)) { openTasksModal(blk); render(); } }));
     document.querySelectorAll('[data-et]').forEach(b=>b.onclick=()=>openEditTaskModal(b.dataset.et, blk));
-    document.querySelectorAll('[data-dt]').forEach(b=>b.onclick=()=>guard('Удалить задачу', async ()=>{ const delId = b.dataset.dt; const tObj = (state.tasks || []).find(x=>String(x.id)===String(delId)); if (!(await appConfirm('Удалить задачу?', 'Удалить шаг «' + ((tObj && tObj.title) || delId) + '» из чек-листа «' + blk + '»?', 'Удалить', true))) return; state.tasks=state.tasks.filter(x=>String(x.id)!==String(delId)); saveSharedState(state,'Администратор','Удалена задача ' + delId); showToast('✓ Задача удалена и синхронизирована'); openTasksModal(blk); render(); }));
     const batchBtn = document.getElementById('btn-batch-tasks');
     if (batchBtn) batchBtn.onclick = () => openBatchTasksModal(blk);
     document.getElementById('nt-s').onclick = () => guard('Добавить задачу', () => {
@@ -3636,7 +3892,15 @@ function initTheme(btnId) {
   if (syncCh) syncCh.onmessage = onRemoteSync;
   window.addEventListener('storage', (e) => { if (e.key === STORE_KEY) onRemoteSync(); });
 
-  document.querySelectorAll('#admin-nav button').forEach(b => b.onclick = () => { tab = b.dataset.tab; render(); var bd = document.getElementById('content'); if (bd) { bd.classList.remove('tab-enter'); void bd.offsetWidth; bd.classList.add('tab-enter'); } });
+  const _navMenuBtn = document.getElementById('nav-menu-btn');
+  if (_navMenuBtn) _navMenuBtn.onclick = () => { if (isNavDrawerOpen()) closeNavDrawer(); else openNavDrawer(); };
+  const _navDrawerBg = document.getElementById('nav-drawer-bg');
+  if (_navDrawerBg) _navDrawerBg.onclick = () => closeNavDrawer();
+  const _navDrawerClose = document.getElementById('nav-drawer-close');
+  if (_navDrawerClose) _navDrawerClose.onclick = () => closeNavDrawer();
+  const _dateFilterBtn = document.getElementById('date-filter-btn');
+  if (_dateFilterBtn) _dateFilterBtn.onclick = () => { dateFilterOpen = !dateFilterOpen; render(); };
+  document.querySelectorAll('#admin-nav button').forEach(b => b.onclick = () => { tab = b.dataset.tab; closeNavDrawer(); render(); var bd = document.getElementById('content'); if (bd) { bd.classList.remove('tab-enter'); void bd.offsetWidth; bd.classList.add('tab-enter'); } });
   document.getElementById('btn-lock').onclick = async () => { if (adminUnlocked) { if (window.CoffeeCloudV93 && window.CoffeeCloudV93.authLogout) await window.CoffeeCloudV93.authLogout('admin'); adminUnlocked = false; adminAuthNeeded = true; render(); } else guard('Вход', () => {}); };
   let cloudLoop = null;
   document.getElementById('btn-reset').onclick = async () => {
@@ -3760,13 +4024,12 @@ function initTheme(btnId) {
   function updateNavAmbientGlow() {
     const dock = document.getElementById('dash-sticky-dock');
     const activeBtn = document.querySelector('#admin-nav button.active');
-    if (dock && activeBtn) {
-      const dr = dock.getBoundingClientRect();
-      const br = activeBtn.getBoundingClientRect();
-      if (dr.width > 0) {
-        const cx = Math.max(4, Math.min(96, ((br.left + br.width / 2 - dr.left) / dr.width) * 100));
-        dock.style.setProperty('--lg-dock-ambient-x', cx.toFixed(1) + '%');
-      }
+    if (!dock || !activeBtn || activeBtn.offsetParent === null) return;
+    const dr = dock.getBoundingClientRect();
+    const br = activeBtn.getBoundingClientRect();
+    if (dr.width > 0) {
+      const cx = Math.max(4, Math.min(96, ((br.left + br.width / 2 - dr.left) / dr.width) * 100));
+      dock.style.setProperty('--lg-dock-ambient-x', cx.toFixed(1) + '%');
     }
   }
   function renderFailedOpsBanner() {

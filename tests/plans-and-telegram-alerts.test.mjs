@@ -563,7 +563,7 @@ test('76) v99.12.9: Переименование в ILLY, эмодзи-фави�
   assert.ok(syncCode.includes("desc.indexOf('Выплата зарплаты') === 0"), 'cloud-sync.js missing salary expense sync');
   assert.ok(gasCode.includes('secondBarista: secBar'), 'gas/Code.gs missing secondBarista persistence');
   assert.ok(dashHtml.includes('doubleShifts'), 'dashboard.html missing doubleShifts payroll calc');
-  assert.ok(dashHtml.includes("if (tab === 'warehouse' || tab === 'settings')"), 'dashboard.html should show date bar on team tab');
+  assert.ok(dashHtml.includes("['warehouse', 'settings', 'import', 'planning'].includes(tab)") && !/hideDateTab\s*=[^\n]*'team'/.test(dashHtml), 'dashboard.html should show date bar on team tab');
 
   // 4. Supplier auto-order modal in Warehouse
   assert.ok(dashHtml.includes('id="wh-order-btn"'), 'dashboard.html missing wh-order-btn');
@@ -724,7 +724,7 @@ test('85) v99.12.9 Commercial Audit: Manager authLogin in cloud-sync, anti-race/
   assert.ok(syncCode.includes("srvRole !== 'admin' && srvRole !== 'manager'"), 'cloud-sync authLogin must accept manager role');
   assert.ok(syncCode.includes("safeMutateWithOutbox('save_foodcost_meta'"), 'saveFoodCostMeta must use outbox + anti-race');
   assert.ok(syncCode.includes("safeMutateWithOutbox('save_shops'"), 'saveShops must use outbox + anti-race');
-  assert.ok(dashHtml.includes('Операционный режим:') && dashHtml.includes('id="mgr-go-audit"'), 'dashboard.html must render clean Manager Operational Overview');
+  assert.ok(dashHtml.includes('if (isManagerRole)') && dashHtml.includes('id="mgr-go-audit"') && dashHtml.includes('id="mgr-go-chk"') && dashHtml.includes('id="mgr-go-inc"'), 'dashboard.html must render clean Manager Operational Overview');
   assert.ok(!dashHtml.includes('Инициализирован релиз v93.1'), 'dashboard.html must not contain legacy v93.1 dev text');
   assert.ok(swCode.includes('./js/time-picker.js'), 'sw.js must precache time-picker.js for offline resilience');
 });

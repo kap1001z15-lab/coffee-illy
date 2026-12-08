@@ -354,7 +354,8 @@ test('Zero-Data-Loss Auto-Migration: upgrading legacy 6-col sheets preserves all
   const res = sandbox.autoMigrateSchemaIfNeeded_(ss, false);
   assert.equal(res.ok, true);
   assert.equal(res.migrated, true);
-  assert.equal(props.getProperty('SCHEMA_MIGRATED_VERSION'), 'v100.0.0');
+  const expectedSrvVer = 'v' + JSON.parse(fs.readFileSync(path.join(rootDir, 'package.json'), 'utf8')).version;
+  assert.equal(props.getProperty('SCHEMA_MIGRATED_VERSION'), expectedSrvVer);
 
   assert.equal(shTl._data[0].length, 9);
   assert.equal(shTl._data[0][6], 'Сотрудник');

@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Coffee Illy ERP & Checklist — Material 3 Soft Cross-Platform Styles (v100.0.0)
+   Coffee Illy ERP & Checklist — Material 3 Soft Cross-Platform Styles (v100.1.0)
    Поддержка: Android, iOS (safe-area), macOS, Windows (клавиатура/мышь),
    Светлая / Тёмная / Авто тема, Accessibility (focus-visible, >=44px touch targets)
    ========================================================================== */
@@ -2105,7 +2105,7 @@ html.is-tg-webapp .shell {
 }
 
 /* ==========================================================================
-   v100.0.0 Universal Responsive & Anti-Overflow System (Phone / Tablet / PC / TG)
+   v100.1.0 Universal Responsive & Anti-Overflow System (Phone / Tablet / PC / TG)
    ========================================================================== */
 html, body {
   max-width: 100%;
@@ -2237,7 +2237,7 @@ html, body {
 
 
 /* ==========================================================================
-   Coffee Illy ERP — Unslop Editorial Design System (v100.0.0)
+   Coffee Illy ERP — Unslop Editorial Design System (v100.1.0)
    Чистая иерархия, 1px hairline-поверхности без «нейро-свечения»,
    высокий контраст (WCAG AA/AAA), tabular-nums, 44px touch-targets,
    единый тёплый терракотовый акцент для главного действия.
@@ -2394,3 +2394,121 @@ h1, h2, h3, .card-title, .kpi-val, .brand-title, .sec-title {
 }
 
 /* Bento & Modal base rules remain coordinated with Liquid Glass sheet tokens above */
+
+/* === v100.1.0 Side Navigation Drawer (1C / iiko style) === */
+.nav-drawer-bg {
+  position: fixed;
+  inset: 0;
+  background: rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(3px);
+  -webkit-backdrop-filter: blur(3px);
+  z-index: 9990;
+}
+.nav-drawer-bg[hidden] {
+  display: none !important;
+}
+.nav-drawer {
+  position: fixed;
+  top: 0;
+  left: 0;
+  bottom: 0;
+  width: min(82vw, 300px);
+  transform: translateX(-105%);
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+  z-index: 9991;
+  background: var(--card, var(--surface, #fff));
+  color: var(--ink);
+  border-right: 1px solid var(--border);
+  box-shadow: 12px 0 36px rgba(0, 0, 0, 0.18);
+  padding: calc(env(safe-area-inset-top) + 14px) 12px calc(env(safe-area-inset-bottom) + 14px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  overflow-y: auto;
+}
+.nav-drawer.open {
+  transform: translateX(0);
+}
+.nav-drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 10px 10px;
+  border-bottom: 1px solid var(--border);
+  font-weight: 800;
+  font-size: 16px;
+}
+.nav-drawer .admin-nav {
+  display: flex !important;
+  flex-direction: column !important;
+  align-items: stretch !important;
+  gap: 4px !important;
+  overflow: visible !important;
+  flex-wrap: nowrap !important;
+  background: transparent !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  padding: 0 !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+}
+.nav-drawer .admin-nav button {
+  justify-content: flex-start !important;
+  width: 100% !important;
+  min-height: 44px !important;
+  font-size: 15px !important;
+  padding: 9px 12px !important;
+  text-align: left !important;
+  border-radius: 13px !important;
+  gap: 8px;
+}
+.nav-drawer .admin-nav button .badge {
+  margin-left: auto;
+}
+.nav-drawer-foot {
+  margin-top: auto;
+  padding-top: 10px;
+  border-top: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.dash-topbar #nav-menu-btn,
+.dash-topbar #date-filter-btn {
+  width: auto !important;
+  padding: 5px 10px !important;
+  gap: 5px;
+  flex-shrink: 0;
+}
+@media (max-width: 479px) {
+  #nav-menu-btn .nav-current-name {
+    display: none;
+  }
+}
+
+/* === v100.1.0 Checklist Task Swipe / Long-Press Delete === */
+.swipe-row {
+  touch-action: pan-y;
+  transition: transform 0.18s ease, background-color 0.15s ease;
+  position: relative;
+  user-select: none;
+  -webkit-user-select: none;
+}
+.swipe-row.swiping {
+  transition: none;
+}
+.swipe-row.swipe-armed {
+  background: rgba(217, 45, 32, 0.15) !important;
+  border-color: rgba(217, 45, 32, 0.45) !important;
+}
+.swipe-row.swipe-armed::after {
+  content: '🗑';
+  position: absolute;
+  right: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 16px;
+  pointer-events: none;
+}
