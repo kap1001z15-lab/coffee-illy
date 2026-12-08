@@ -516,7 +516,11 @@
         if (!payloadAuth.staffName) payloadAuth.staffName = payloadAuth.name;
         if (!payloadAuth.userName) payloadAuth.userName = payloadAuth.name;
       }
-      const res = await gasPost('auth_login', payloadAuth);
+      let res = await gasPost('auth_login', payloadAuth);
+      for (let _attempt = 0; _attempt < 3 && res && res.ok === false && (/SERVER_BUSY|LOCK|BUSY/i.test(String(res.error || '')) || res.retryable); _attempt++) {
+        await new Promise((r) => setTimeout(r, 650 + _attempt * 450));
+        res = await gasPost('auth_login', payloadAuth);
+      }
       if (res && res.ok === true && res.sessionToken) {
         const srvRole = String(res.role || role || '').toLowerCase();
         if (role === 'admin' && srvRole !== 'admin' && srvRole !== 'manager') {
@@ -1554,7 +1558,13 @@
     return String(val || '').replace(/^TG-/i, '').replace(/[^0-9-]/g, '').trim();
   }
 
+  let _autoLoginInFlight = null;
   async function autoLoginEmployee(state) {
+    if (_autoLoginInFlight) return _autoLoginInFlight;
+    _autoLoginInFlight = _autoLoginEmployeeImpl(state).finally(() => { _autoLoginInFlight = null; });
+    return _autoLoginInFlight;
+  }
+  async function _autoLoginEmployeeImpl(state) {
     const tg = getTelegramUser();
     const sess = getSession();
     const isOffline = (typeof navigator !== 'undefined' && navigator.onLine === false);

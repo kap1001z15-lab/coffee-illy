@@ -1,6 +1,6 @@
 /**
  * Coffee Illy ERP & Checklist Server — Google Apps Script (V8)
- * Version: v99.12.6 (Production Hardened)
+ * Version: v99.12.9 (Production Hardened)
  *
  * Все секреты и ID хранятся исключительно в PropertiesService.getScriptProperties():
  * - SPREADSHEET_ID (опционально, если скрипт привязан к таблице — используется getActiveSpreadsheet())
@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION = 'v99.12.6';
+var SERVER_VERSION = 'v99.12.9';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -657,13 +657,36 @@ function doPost(e) {
     var replay = getIdempotentResult_(ss, body, actorSess);
     if (replay) return jsonOut_(replay);
 
-    // 4. Загрузка медиа в Drive выполняется вне глобальной блокировки Sheets (P1 v4.0)
+    // 4. Загрузка медиа в Drive и read-only чтения (staff_bootstrap/admin/dashboard/report) выполняются БЕЗ глобальной блокировки Sheets,
+    // чтобы синхронизация одного устройства (~9с) никогда не блокировала вход (auth_login) и запись на других устройствах.
     if (action === 'upload_photo') {
       var upOut = uploadPhotoToDrive_(ss, body, lock);
       return idempotentJsonOut_(ss, body, upOut, actorSess);
     }
+    if (action === 'staff_bootstrap') {
+      return jsonOut_(buildStaffBootstrapDto_(ss, actorSess, body.sinceTs));
+    }
+    if (action === 'dashboard') {
+      var dashPayloadRo = maskSensitiveSettingsInResponse_(getDashboard_(ss, body.date), ss);
+      if (actorSess && actorSess.role === 'manager') {
+        dashPayloadRo = stripDashboardFinancialsForManager_(dashPayloadRo, actorSess);
+      }
+      return jsonOut_(dashPayloadRo);
+    }
+    if (action === 'report') {
+      return jsonOut_(maskSensitiveSettingsInResponse_(getReport_(ss, body.from, body.to), ss));
+    }
+    if (action === 'admin') {
+      var admPayloadRo = maskSensitiveSettingsInResponse_(getAdmin_(ss), ss);
+      if (actorSess && actorSess.role === 'manager') {
+        admPayloadRo = stripFinancialsForManager_(admPayloadRo, actorSess);
+      } else {
+        admPayloadRo.sessionRole = 'admin';
+      }
+      return jsonOut_(admPayloadRo);
+    }
 
-    // 5. Короткая критическая секция для операций с Google Sheets (единая, без вложенных tryLock)
+    // 5. Короткая критическая секция ТОЛЬКО для операций записи в Google Sheets (единая, без вложенных tryLock)
     if (!hasLock) {
       try {
         lock.waitLock(15000);
@@ -676,10 +699,6 @@ function doPost(e) {
     // Повторная проверка идемпотентности под блокировкой на случай конкурентного запроса
     var replayLocked = getIdempotentResult_(ss, body, actorSess);
     if (replayLocked) return jsonOut_(replayLocked);
-
-    if (action === 'staff_bootstrap') {
-      return jsonOut_(buildStaffBootstrapDto_(ss, actorSess, body.sinceTs));
-    }
     if (action === 'save_staff_notif_prefs') {
       return idempotentJsonOut_(ss, body, saveStaffNotifPrefs_(ss, body, actorSess), actorSess);
     }
@@ -1586,14 +1605,21 @@ function normTgNumericId_(val) {
 
 function findStaffByTelegramId_(ss, tgIdRaw, tgUsernameRaw) {
   var num = normTgNumericId_(tgIdRaw);
-  var uname = String(tgUsernameRaw || '').replace(/^@+/, '').trim().toLowerCase();
+  function normTgHandle_(v) {
+    return String(v || '').trim().toLowerCase()
+      .replace(/^https?:\/\/(?:www\.)?t\.me\//, '')
+      .replace(/^t\.me\//, '')
+      .replace(/^@+/, '')
+      .split(/[\s(\/?]/)[0];
+  }
+  var uname = normTgHandle_(tgUsernameRaw);
   if (!num && !uname) return null;
   var list = getStaffList_(ss);
   for (var i = 0; i < list.length; i++) {
     var s = list[i];
     if (!s || s.active === false || String(s.active || 'да').toLowerCase() === 'нет') continue;
     if (num && normTgNumericId_(s.tgId) === num) return s;
-    var sHandle = String(s.tgId || '').replace(/^@+/, '').trim().toLowerCase().split(/[\s(]/)[0];
+    var sHandle = normTgHandle_(s.tgId);
     if (uname && sHandle && sHandle === uname) return s;
   }
   var binds = getJsonProp_('COFFEE_TG_USER_BINDINGS_JSON', {});
@@ -1602,7 +1628,7 @@ function findStaffByTelegramId_(ss, tgIdRaw, tgUsernameRaw) {
     var bVal = binds[bKeys[j]];
     var bTg = (bVal && typeof bVal === 'object') ? normTgNumericId_(bVal.tgId || bVal.id) : normTgNumericId_(bVal);
     var bUserRaw = (bVal && typeof bVal === 'object') ? (bVal.tgUsername || bVal.username || '') : String(bVal || '');
-    var bUser = String(bUserRaw).replace(/^@+/, '').trim().toLowerCase().split(/[\s(]/)[0];
+    var bUser = normTgHandle_(bUserRaw);
     var bName = (bVal && typeof bVal === 'object' && bVal.staffName) ? String(bVal.staffName) : String(bKeys[j]);
     if ((num && bTg === num) || (uname && bUser && bUser === uname)) {
       for (var k = 0; k < list.length; k++) {
@@ -1629,9 +1655,9 @@ function handleAuthLogin_(ss, body) {
   if (typeof LockService !== 'undefined' && LockService.getScriptLock) {
     authLock = LockService.getScriptLock();
     if (authLock && typeof authLock.tryLock === 'function') {
-      try { gotAuthLock = !!authLock.tryLock(5000); } catch (_) { gotAuthLock = false; }
+      try { gotAuthLock = !!authLock.tryLock(12000); } catch (_) { gotAuthLock = false; }
     } else if (authLock && typeof authLock.waitLock === 'function') {
-      try { authLock.waitLock(5000); gotAuthLock = true; } catch (_) { gotAuthLock = false; }
+      try { authLock.waitLock(12000); gotAuthLock = true; } catch (_) { gotAuthLock = false; }
     }
     if (!gotAuthLock) {
       return { ok: false, error: 'SERVER_BUSY', retryable: true, message: 'Сервер занят, повторите вход через пару секунд.' };
@@ -1659,13 +1685,13 @@ function handleAuthLogin_(ss, body) {
     } else {
       // F-01: В ветке сотрудника роль определяется ТОЛЬКО сервером (никогда не берётся из body.role!)
       role = 'staff';
-      if ((body.autoLogin || (!body.pin && !body.pinHash)) && tgCand) {
+      if ((body.autoLogin || (!body.pin && !body.pinHash)) && (tgCand || body.tgUsername || body.initData || body.tgInitData)) {
         var rawInitData = String(body.initData || body.tgInitData || '').trim();
         var hmacRes = verifyTelegramInitDataHmac_(rawInitData, false, TG_LOGIN_MAX_AGE_SEC);
         if (!hmacRes || !hmacRes.ok) {
           throw new Error('TG_AUTH_INVALID: Подпись Telegram WebApp недействительна (' + String((hmacRes && hmacRes.reason) || 'INVALID') + ')');
         }
-        if (normTgNumericId_(hmacRes.tgUserId) !== normTgNumericId_(tgCand)) {
+        if (tgCand && normTgNumericId_(hmacRes.tgUserId) !== normTgNumericId_(tgCand)) {
           throw new Error('TG_AUTH_MISMATCH: Telegram ID в запросе не совпадает с подписанным initData');
         }
         var tgStaff = findStaffByTelegramId_(ss, hmacRes.tgUserId, hmacRes.tgUsername || body.tgUsername || '');
@@ -2833,7 +2859,7 @@ function autoMigrateSchemaIfNeeded_(ss, forceOpt) {
     if (stList && stList.length) migratedItems.push('Сотрудники (' + stList.length + ')');
   } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
 
-  // 6. v99.12.6 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
+  // 6. v99.12.9 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
 
   if (props) {
     try { props.setProperty('SCHEMA_MIGRATED_VERSION', SERVER_VERSION); } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
@@ -5217,7 +5243,7 @@ function deleteCash_(ss, b) {
       if (fmtIso_(txRows[k][0]) === b.date) shTx.deleteRow(k + 1);
     }
   }
-  // v99.12.6 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
+  // v99.12.9 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
   var stornoCount = 0;
   try {
     var targetDt = String(b.date || '').trim();
@@ -6362,7 +6388,16 @@ function verifyTelegramInitDataHmac_(initDataRaw, checkReplayOpt, maxAgeSecOpt) 
     var computedHex = '';
     if (typeof Utilities !== 'undefined' && Utilities.computeHmacSha256Signature) {
       var secretKey = Utilities.computeHmacSha256Signature(botToken, 'WebAppData');
-      var sigBytes = Utilities.computeHmacSha256Signature(dataCheckString, secretKey);
+      var dataBytes = dataCheckString;
+      if (Utilities.newBlob) {
+        try {
+          var blobObj = Utilities.newBlob(dataCheckString);
+          if (blobObj && typeof blobObj.getBytes === 'function') {
+            dataBytes = blobObj.getBytes();
+          }
+        } catch (_) { /* fallback for unit-test mocks */ }
+      }
+      var sigBytes = Utilities.computeHmacSha256Signature(dataBytes, secretKey);
       computedHex = sigBytes.map(function(b) { return ('0' + (b & 0xFF).toString(16)).slice(-2); }).join('');
     }
     if (!computedHex || !timingSafeEqualStr_(computedHex.toLowerCase(), receivedHash)) {
@@ -7064,7 +7099,7 @@ function dedupeTasksV94_(tasks) {
 
 
 /* =========================================================================
-   v99.12.6: СКЛАД (24 ПОЗИЦИИ ПО УМОЛЧАНИЮ, УДАЛЕНИЕ, АЛЕРТ НИЗКИХ ОСТАТКОВ)
+   v99.12.9: СКЛАД (24 ПОЗИЦИИ ПО УМОЛЧАНИЮ, УДАЛЕНИЕ, АЛЕРТ НИЗКИХ ОСТАТКОВ)
             И ВСТРОЕННЫЕ АВТОТЕСТЫ ДЛЯ РЕДАКТОРА APPS SCRIPT
    ========================================================================= */
 function getDefaultWarehouseItemsV97_() {
@@ -7469,7 +7504,7 @@ function saveCashMetaAndAlert_(ss, dt, baristaName, b) {
 
 
 // ============================================================================
-// v99.12.6: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
+// v99.12.9: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
 //          АВТОАРХИВ ЛОГОВ И РЕЗЕРВНОЕ КОПИРОВАНИЕ GOOGLE ТАБЛИЦЫ
 // ============================================================================
 

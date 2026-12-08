@@ -96,7 +96,7 @@ test('v99.12.1 Login UX & Button Wiring: clear Dashboard Owner/Manager gate, Bar
   assert.ok(gasCode.includes("if (typeof onOpen === 'function')"), 'RUN_ONE_CLICK_SETUP must guard onOpen()');
 });
 
-test('v99.12.6 Session & Sync Fix: no tokenless online login, auto-purge stuck bind_telegram_user, and @username (id) matching', () => {
+test('v99.12.9 Session & Sync Fix: no tokenless online login, auto-purge stuck bind_telegram_user, and @username (id) matching', () => {
   const cs = fs.readFileSync(path.join(ROOT, 'js', 'cloud-sync.js'), 'utf8');
   const gs = fs.readFileSync(path.join(ROOT, 'gas', 'Code.gs'), 'utf8');
   const idx = fs.readFileSync(path.join(ROOT, 'js', 'app-index.js'), 'utf8');
@@ -110,7 +110,7 @@ test('v99.12.6 Session & Sync Fix: no tokenless online login, auto-purge stuck b
   assert.ok(idx.includes('terminalCloudLoop.pullNow(true)'), 'completeStaffSignIn must immediately pull staff_bootstrap');
 });
 
-test('v99.12.6 Universal Staff PIN 1234: all active employees can sign in with 1234, inactive staff & admin remain blocked', () => {
+test('v99.12.9 Universal Staff PIN 1234: all active employees can sign in with 1234, inactive staff & admin remain blocked', () => {
   const propsStore = { ADMIN_PIN_HASH: 'v2$salt$deadbeef' };
   const cacheStore = {};
   const staffRows = [
@@ -168,7 +168,7 @@ test('v99.12.6 Universal Staff PIN 1234: all active employees can sign in with 1
   assert.throws(() => sandbox.handleAuthLogin_(ss, { role: 'admin', pin: '1234' }), /PIN_INVALID|PIN_REQUIRED|AUTH_INVALID_PIN/);
 });
 
-test('v99.12.6 Race Guard, 24h Session & Mobile Fetch Retry: fresh PIN login never kicked out by in-flight pullNow', () => {
+test('v99.12.9 Race Guard, 24h Session & Mobile Fetch Retry: fresh PIN login never kicked out by in-flight pullNow', () => {
   const cs = fs.readFileSync(path.join(ROOT, 'js', 'cloud-sync.js'), 'utf8');
   const gs = fs.readFileSync(path.join(ROOT, 'gas', 'Code.gs'), 'utf8');
   const idx = fs.readFileSync(path.join(ROOT, 'js', 'app-index.js'), 'utf8');
@@ -177,4 +177,97 @@ test('v99.12.6 Race Guard, 24h Session & Mobile Fetch Retry: fresh PIN login nev
   assert.ok(cs.includes('if (latestTok && latestTok !== activeStaffTok)'), 'pullNow must never revoke a fresher staffToken');
   assert.ok(cs.includes("if (!activeStaffTok) activeStaffTok = getSession().staffToken || ''"), 'pullNow must re-read staffToken after await');
   assert.ok(idx.includes('if (authed && !curTok)'), 'onAuthRequired must not kick out user when valid staffToken exists');
+});
+
+test('v99.12.9 Fast PIN Login: authLogin retries SERVER_BUSY, autoLoginEmployee deduplicates startup calls, and GAS authLock waits 12s', () => {
+  const cs = fs.readFileSync(path.join(ROOT, 'js', 'cloud-sync.js'), 'utf8');
+  const gs = fs.readFileSync(path.join(ROOT, 'gas', 'Code.gs'), 'utf8');
+  const idx = fs.readFileSync(path.join(ROOT, 'js', 'app-index.js'), 'utf8');
+
+  assert.ok(gs.includes('authLock.tryLock(12000)'), 'GAS authLock must wait up to 12s');
+  assert.ok(cs.includes('SERVER_BUSY|LOCK|BUSY'), 'authLogin must auto-retry SERVER_BUSY');
+  assert.ok(cs.includes('_autoLoginInFlight'), 'autoLoginEmployee must deduplicate concurrent startup calls');
+  assert.ok(idx.includes('Сервер занят, повторите через пару секунд'), 'formatAuthError must translate SERVER_BUSY');
+});
+
+test('v99.12.9 Telegram @username Auto-Login: GAS Byte[] HMAC overload passes and logs in staff by @username / t.me/nick', () => {
+  const botToken = '777123456:TEST_ILLY_BOT_TOKEN';
+  const propsStore = { TG_BOT_TOKEN_SECRET: botToken };
+  const cacheStore = {};
+  const staffRows = [
+    ['ID', 'Имя', 'Роль', 'Точка', 'Активен', 'PIN', 'TG ID'],
+    ['s1', 'Даниил', 'Бариста', 'ILLY', 'да', '••', '@kdmtm'],
+    ['s2', 'Борис', 'Бариста', 'ILLY', 'да', '••', 'https://t.me/maximowbo'],
+  ];
+  const makeSheet = (rows) => ({
+    getLastRow: () => rows.length,
+    getDataRange: () => ({ getValues: () => rows.map((r) => r.slice()) }),
+    getRange: () => ({ setValue: () => {}, setValues: () => {} }),
+    appendRow: (r) => { rows.push(r); },
+  });
+  const sheets = { 'Сотрудники': makeSheet(staffRows), 'Настройки': makeSheet([['Ключ', 'Значение']]) };
+  const ss = { getSheetByName: (n) => sheets[n] || null, getId: () => 'TEST_SS' };
+  const sandbox = {
+    console, Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error,
+    SpreadsheetApp: { getActiveSpreadsheet: () => ss, openById: () => ss },
+    PropertiesService: {
+      getScriptProperties: () => ({
+        getProperty: (k) => (k in propsStore ? propsStore[k] : null),
+        setProperty: (k, v) => { propsStore[k] = String(v); },
+        deleteProperty: (k) => { delete propsStore[k]; },
+        getProperties: () => Object.assign({}, propsStore),
+      }),
+    },
+    CacheService: {
+      getScriptCache: () => ({
+        get: (k) => (k in cacheStore ? cacheStore[k] : null),
+        put: (k, v) => { cacheStore[k] = String(v); },
+        remove: (k) => { delete cacheStore[k]; },
+      }),
+    },
+    Utilities: {
+      newBlob: (str) => ({ getBytes: () => Array.from(Buffer.from(String(str), 'utf8')) }),
+      computeHmacSha256Signature: (val, key) => {
+        // Строгая имитация Google Apps Script: запрещаем (string, byte[])!
+        if (typeof val === 'string' && Array.isArray(key)) {
+          throw new Error('The parameters (String, number[]) do not match Utilities.computeHmacSha256Signature');
+        }
+        const vBuf = Array.isArray(val) ? Buffer.from(val) : Buffer.from(String(val), 'utf8');
+        const kBuf = Array.isArray(key) ? Buffer.from(key) : Buffer.from(String(key), 'utf8');
+        return Array.from(crypto.createHmac('sha256', kBuf).update(vBuf).digest());
+      },
+      computeDigest: (_alg, str) => Array.from(crypto.createHash('sha256').update(String(str)).digest()),
+      DigestAlgorithm: { SHA_256: 'SHA_256' },
+      Charset: { UTF_8: 'UTF_8' },
+      getUuid: () => crypto.randomUUID(),
+      formatDate: () => '17:05',
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(fs.readFileSync(path.join(ROOT, 'gas', 'Code.gs'), 'utf8'), sandbox);
+
+  const buildInitData = (userObj) => {
+    const authDate = String(Math.floor(Date.now() / 1000));
+    const userJson = JSON.stringify(userObj);
+    const dataCheck = `auth_date=${authDate}
+user=${userJson}`;
+    const secret = crypto.createHmac('sha256', 'WebAppData').update(botToken).digest();
+    const hash = crypto.createHmac('sha256', secret).update(dataCheck).digest('hex');
+    return `auth_date=${authDate}&user=${encodeURIComponent(userJson)}&hash=${hash}`;
+  };
+
+  const r1 = sandbox.handleAuthLogin_(ss, {
+    role: 'staff', autoLogin: true, tgId: '900111', tgUsername: 'kdmtm',
+    initData: buildInitData({ id: 900111, username: 'kdmtm' }),
+  });
+  assert.equal(r1.ok, true, '@kdmtm must auto-login cleanly');
+  assert.equal(r1.staffName, 'Даниил');
+  assert.ok(r1.sessionToken && r1.sessionToken.startsWith('st_'));
+
+  const r2 = sandbox.handleAuthLogin_(ss, {
+    role: 'staff', autoLogin: true, tgId: '900222', tgUsername: 'maximowbo',
+    initData: buildInitData({ id: 900222, username: 'maximowbo' }),
+  });
+  assert.equal(r2.ok, true, 't.me/maximowbo must auto-login cleanly');
+  assert.equal(r2.staffName, 'Борис');
 });
