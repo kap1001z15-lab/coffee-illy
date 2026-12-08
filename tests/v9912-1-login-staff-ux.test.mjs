@@ -96,7 +96,7 @@ test('v99.12.1 Login UX & Button Wiring: clear Dashboard Owner/Manager gate, Bar
   assert.ok(gasCode.includes("if (typeof onOpen === 'function')"), 'RUN_ONE_CLICK_SETUP must guard onOpen()');
 });
 
-test('v99.12.5 Session & Sync Fix: no tokenless online login, auto-purge stuck bind_telegram_user, and @username (id) matching', () => {
+test('v99.12.6 Session & Sync Fix: no tokenless online login, auto-purge stuck bind_telegram_user, and @username (id) matching', () => {
   const cs = fs.readFileSync(path.join(ROOT, 'js', 'cloud-sync.js'), 'utf8');
   const gs = fs.readFileSync(path.join(ROOT, 'gas', 'Code.gs'), 'utf8');
   const idx = fs.readFileSync(path.join(ROOT, 'js', 'app-index.js'), 'utf8');
@@ -110,7 +110,7 @@ test('v99.12.5 Session & Sync Fix: no tokenless online login, auto-purge stuck b
   assert.ok(idx.includes('terminalCloudLoop.pullNow(true)'), 'completeStaffSignIn must immediately pull staff_bootstrap');
 });
 
-test('v99.12.5 Universal Staff PIN 1234: all active employees can sign in with 1234, inactive staff & admin remain blocked', () => {
+test('v99.12.6 Universal Staff PIN 1234: all active employees can sign in with 1234, inactive staff & admin remain blocked', () => {
   const propsStore = { ADMIN_PIN_HASH: 'v2$salt$deadbeef' };
   const cacheStore = {};
   const staffRows = [
@@ -166,4 +166,15 @@ test('v99.12.5 Universal Staff PIN 1234: all active employees can sign in with 1
 
   assert.throws(() => sandbox.handleAuthLogin_(ss, { role: 'staff', staffName: 'Уволенный', pin: '1234' }), /STAFF_DISABLED|PIN_INVALID/);
   assert.throws(() => sandbox.handleAuthLogin_(ss, { role: 'admin', pin: '1234' }), /PIN_INVALID|PIN_REQUIRED|AUTH_INVALID_PIN/);
+});
+
+test('v99.12.6 Race Guard, 24h Session & Mobile Fetch Retry: fresh PIN login never kicked out by in-flight pullNow', () => {
+  const cs = fs.readFileSync(path.join(ROOT, 'js', 'cloud-sync.js'), 'utf8');
+  const gs = fs.readFileSync(path.join(ROOT, 'gas', 'Code.gs'), 'utf8');
+  const idx = fs.readFileSync(path.join(ROOT, 'js', 'app-index.js'), 'utf8');
+
+  assert.ok(gs.includes('var SESSION_PERSIST_MS = 86400000'), 'GAS must persist sessions for 24h');
+  assert.ok(cs.includes('if (latestTok && latestTok !== activeStaffTok)'), 'pullNow must never revoke a fresher staffToken');
+  assert.ok(cs.includes("if (!activeStaffTok) activeStaffTok = getSession().staffToken || ''"), 'pullNow must re-read staffToken after await');
+  assert.ok(idx.includes('if (authed && !curTok)'), 'onAuthRequired must not kick out user when valid staffToken exists');
 });

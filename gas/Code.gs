@@ -1,6 +1,6 @@
 /**
  * Coffee Illy ERP & Checklist Server — Google Apps Script (V8)
- * Version: v99.12.5 (Production Hardened)
+ * Version: v99.12.6 (Production Hardened)
  *
  * Все секреты и ID хранятся исключительно в PropertiesService.getScriptProperties():
  * - SPREADSHEET_ID (опционально, если скрипт привязан к таблице — используется getActiveSpreadsheet())
@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION = 'v99.12.5';
+var SERVER_VERSION = 'v99.12.6';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -277,6 +277,7 @@ var SALT_V21 = 'coffee_salt_v21:';
 var MAX_PIN_ATTEMPTS = 5;
 var LOCKOUT_SECONDS = 900; // 15 минут
 var SESSION_TTL_SECONDS = 21600; // 6 часов (максимум CacheService)
+var SESSION_PERSIST_MS = 86400000; // 24 часа в PropertiesService (на всю смену без вылетов)
 
 /* === ЖИВАЯ СИНХРОНИЗАЦИЯ: счётчик версии данных ===
    Любая успешная запись (doPost) или ручная правка таблицы меняет DATA_REV. Клиенты каждые несколько секунд
@@ -1221,7 +1222,7 @@ function changeAdminPin_(ss, body) {
   bumpSessionEpoch_('Администратор');
   try { saveSetting_(ss, { id: 'ADMIN_PIN', value: '••' }); } catch (swErr) { swallow_('changeAdminPin_', swErr); }
   var newToken = 'st_' + Utilities.getUuid().replace(/-/g, '') + '_' + sha256Hex_(Utilities.getUuid()).slice(0, 16);
-  var newExpiresAt = Date.now() + (SESSION_TTL_SECONDS * 1000);
+  var newExpiresAt = Date.now() + SESSION_PERSIST_MS;
   saveServerSession_({
     token: newToken,
     role: 'admin',
@@ -1725,7 +1726,7 @@ function handleAuthLogin_(ss, body) {
   }
 
   var token = 'st_' + Utilities.getUuid().replace(/-/g, '') + '_' + sha256Hex_(Utilities.getUuid()).slice(0, 16);
-  var expiresAt = Date.now() + (SESSION_TTL_SECONDS * 1000);
+  var expiresAt = Date.now() + SESSION_PERSIST_MS;
   var sessionObj = {
     token: token,
     role: role,
@@ -2832,7 +2833,7 @@ function autoMigrateSchemaIfNeeded_(ss, forceOpt) {
     if (stList && stList.length) migratedItems.push('Сотрудники (' + stList.length + ')');
   } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
 
-  // 6. v99.12.5 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
+  // 6. v99.12.6 P1 Privacy: Автомиграция НЕ открывает старые фото по публичной ссылке — медиа остаются приватными до явного разрешения владельца.
 
   if (props) {
     try { props.setProperty('SCHEMA_MIGRATED_VERSION', SERVER_VERSION); } catch (swErr) { swallow_('autoMigrateSchemaIfNeeded_', swErr); }
@@ -5216,7 +5217,7 @@ function deleteCash_(ss, b) {
       if (fmtIso_(txRows[k][0]) === b.date) shTx.deleteRow(k + 1);
     }
   }
-  // v99.12.5 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
+  // v99.12.6 P1: Сторно автосписания склада за удалённую дату и очистка ключа дедупликации
   var stornoCount = 0;
   try {
     var targetDt = String(b.date || '').trim();
@@ -7063,7 +7064,7 @@ function dedupeTasksV94_(tasks) {
 
 
 /* =========================================================================
-   v99.12.5: СКЛАД (24 ПОЗИЦИИ ПО УМОЛЧАНИЮ, УДАЛЕНИЕ, АЛЕРТ НИЗКИХ ОСТАТКОВ)
+   v99.12.6: СКЛАД (24 ПОЗИЦИИ ПО УМОЛЧАНИЮ, УДАЛЕНИЕ, АЛЕРТ НИЗКИХ ОСТАТКОВ)
             И ВСТРОЕННЫЕ АВТОТЕСТЫ ДЛЯ РЕДАКТОРА APPS SCRIPT
    ========================================================================= */
 function getDefaultWarehouseItemsV97_() {
@@ -7468,7 +7469,7 @@ function saveCashMetaAndAlert_(ss, dt, baristaName, b) {
 
 
 // ============================================================================
-// v99.12.5: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
+// v99.12.6: РОЛИ ДОСТУПА (УПРАВЛЯЮЩИЙ), FOOD COST, ИНВЕНТАРИЗАЦИЯ, МУЛЬТИТОЧКА,
 //          АВТОАРХИВ ЛОГОВ И РЕЗЕРВНОЕ КОПИРОВАНИЕ GOOGLE ТАБЛИЦЫ
 // ============================================================================
 

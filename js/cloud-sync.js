@@ -203,7 +203,14 @@
     const qs = Object.keys(params || {}).map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(params[k])).join('&');
     const url = API_URL + (API_URL.indexOf('?') >= 0 ? '&' : '?') + qs + '&t=' + Date.now();
     const tOut = (params && params.action === 'get_rev') ? 20000 : 28000;
-    const r = await fetchWithTimeout(url, { cache: 'no-store' }, tOut);
+    let r;
+    try {
+      r = await fetchWithTimeout(url, { cache: 'no-store' }, tOut);
+    } catch (e1) {
+      if (typeof navigator !== 'undefined' && navigator.onLine === false) throw e1;
+      await new Promise((res) => setTimeout(res, 500));
+      r = await fetchWithTimeout(url + '&r=1', { cache: 'no-store' }, tOut);
+    }
     if (!r.ok) throw new Error('HTTP ' + r.status);
     return r.json();
   }
@@ -265,12 +272,20 @@
     }
     const postTimeout = (action === 'upload_photo' || action === 'batch_submit_cash') ? 45000 : 25000;
     try {
-      const r = await fetchWithTimeout(API_URL, {
+      const reqOpts = {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
         body: JSON.stringify(body)
-      }, postTimeout);
+      };
+      let r;
+      try {
+        r = await fetchWithTimeout(API_URL, reqOpts, postTimeout);
+      } catch (e1) {
+        if (!isReadOnly || (typeof navigator !== 'undefined' && navigator.onLine === false)) throw e1;
+        await new Promise((res) => setTimeout(res, 500));
+        r = await fetchWithTimeout(API_URL, reqOpts, postTimeout);
+      }
       if (!r.ok) throw new Error('HTTP ' + r.status);
       const j = await r.json();
       if (!isReadOnly && j && j.ok) {
@@ -1329,7 +1344,7 @@
           if (onAuthRequired) onAuthRequired('PIN_REQUIRED');
           data = await gasGet({ action: 'get_checklists', nocache: '1' });
         } else if (mode === 'terminal') {
-          let activeStaffTok = sess.staffToken || '';
+          let activeStaffTok = (getSession().staffToken) || sess.staffToken || '';
           if (!activeStaffTok) {
             const tgPre = getTelegramUser();
             if (tgPre && tgPre.initData) {
@@ -1338,28 +1353,39 @@
                 if (rePre && rePre.ok) activeStaffTok = getSession().staffToken || '';
               } catch (_) {}
             }
+            // Повторно читаем токен: пока шёл autoLogin, пользователь мог уже войти по PIN
+            if (!activeStaffTok) activeStaffTok = getSession().staffToken || '';
           }
           if (activeStaffTok) {
             data = await gasPost('staff_bootstrap', { sessionToken: activeStaffTok });
             if (data && data.ok === false && /AUTH_REQUIRED|EXPIRED|INVALID_SESSION/i.test(String(data.error || ''))) {
-              setSession({ staffToken: '' });
-              const tgLive = getTelegramUser();
-              if (tgLive && tgLive.initData) {
-                try {
-                  const reAuth = await autoLoginEmployee(getState ? getState() : null);
-                  const freshSess = getSession();
-                  if (reAuth && reAuth.ok && freshSess.staffToken) {
-                    data = await gasPost('staff_bootstrap', { sessionToken: freshSess.staffToken });
-                  }
-                } catch (_) {}
-              }
-              if (!data || data.ok === false) {
-                if (onAuthRequired) onAuthRequired(String((data && data.error) || 'STAFF_AUTH_REQUIRED'));
-                data = await gasGet({ action: 'get_checklists', nocache: '1' });
+              // Не сбрасываем и не выкидываем, если за время запроса пользователь уже получил новый свежий токен
+              const latestTok = getSession().staffToken || '';
+              if (latestTok && latestTok !== activeStaffTok) {
+                data = await gasPost('staff_bootstrap', { sessionToken: latestTok });
+              } else {
+                setSession({ staffToken: '' });
+                const tgLive = getTelegramUser();
+                if (tgLive && tgLive.initData) {
+                  try {
+                    const reAuth = await autoLoginEmployee(getState ? getState() : null);
+                    const freshSess = getSession();
+                    if (reAuth && reAuth.ok && freshSess.staffToken) {
+                      data = await gasPost('staff_bootstrap', { sessionToken: freshSess.staffToken });
+                    }
+                  } catch (_) {}
+                }
+                if ((!data || data.ok === false) && !getSession().staffToken) {
+                  if (onAuthRequired) onAuthRequired(String((data && data.error) || 'STAFF_AUTH_REQUIRED'));
+                  data = await gasGet({ action: 'get_checklists', nocache: '1' });
+                }
               }
             }
           } else {
-            if (onAuthRequired) onAuthRequired('STAFF_AUTH_REQUIRED');
+            // Если пользователь ещё на экране входа (нет токена), просто подтягиваем публичный список сотрудников без ложного «Сессия истекла»
+            if (!getSession().staffToken) {
+              if (onAuthRequired) onAuthRequired('STAFF_AUTH_REQUIRED');
+            }
             data = await gasGet({ action: 'get_checklists', nocache: '1' });
           }
         } else {
