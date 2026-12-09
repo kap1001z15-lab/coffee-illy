@@ -1,4 +1,4 @@
-/* Coffee Illy v100.6.0 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
+/* Coffee Illy v100.7.0 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
 (function () {
   const CFG = window.COFFEE_CONFIG || {};
   const API_URL = CFG.API_URL || '';
@@ -8,7 +8,7 @@
   const LEGACY_STORE_KEY = 'coffee_illy_v19';
 
 
-  // v100.6.0: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
+  // v100.7.0: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
   let _localMutationSeq = 0;
   let _pullInFlight = false;
   let _sessionGen = 0;
@@ -136,7 +136,7 @@
     });
   }
 
-  // Барьер гидратации IndexedDB (v100.6.0): flushOutbox ждёт завершения чтения IDB до старта отправки
+  // Барьер гидратации IndexedDB (v100.7.0): flushOutbox ждёт завершения чтения IDB до старта отправки
   const outboxReady = (async () => {
     const db = await openOutboxIdb();
     if (!db) return;
@@ -286,7 +286,7 @@
     save_inventory: 1, restock_inventory: 1, writeoff_inventory: 1, delete_inventory: 1,
     submit_inventory_audit: 1, save_foodcost_meta: 1,
     delete_cash: 1, add_expense: 1, delete_expense: 1,
-    update_incident: 1, delete_incident: 1, grant_photo_reader_access: 1,
+    resolve_incident: 1, update_incident: 1, delete_incident: 1, grant_photo_reader_access: 1,
     send_direct_tg: 1, send_telegram_alert: 1, test_telegram_alert: 1,
     save_telegram_settings: 1, setup_autonomous_triggers: 1,
     run_checklist_notifications_now: 1, send_daily_digest: 1,
@@ -770,6 +770,12 @@
       if (sMap.TG_QUIET_END) state.tgQuietEnd = String(sMap.TG_QUIET_END);
       if (sMap.TG_QUIET_START) state.tgQuietStart = String(sMap.TG_QUIET_START);
       if (sMap.TG_NOTIFY_COOLDOWN_MIN !== undefined) state.tgNotifyCooldownMin = Math.max(0, Math.min(180, parseInt(sMap.TG_NOTIFY_COOLDOWN_MIN, 10) || 0));
+      if (sMap.DASHBOARD_LAYOUT_JSON) {
+        try {
+          const parsedLayout = JSON.parse(String(sMap.DASHBOARD_LAYOUT_JSON));
+          if (parsedLayout && typeof parsedLayout === 'object') state.dashboardLayout = parsedLayout;
+        } catch (_) {}
+      }
       changed = true;
     }
     const rawBlocks = Array.isArray(data.checklistBlocks)
@@ -2016,6 +2022,43 @@
     }
     return res;
   }
+  async function resolveIncident(id, actor) {
+    const p = { id: String(id || '').trim(), actor: String(actor || 'Администратор') };
+    if (!p.id) return { ok: false, error: 'INVALID_INCIDENT_ID' };
+    markLocalMutation();
+    try {
+      const res = await gasPost('resolve_incident', p);
+      if (res && res.ok) { _lastServerRev = ''; notifyOtherTabs(res.rev || ''); return res; }
+      if (res && res.ok === false) return res;
+    } catch (_) {}
+    enqueueOp('resolve_incident', p);
+    return { ok: true, queued: true };
+  }
+  async function deleteIncident(id, actor) {
+    const p = { id: String(id || '').trim(), actor: String(actor || 'Администратор') };
+    if (!p.id) return { ok: false, error: 'INVALID_INCIDENT_ID' };
+    markLocalMutation();
+    try {
+      const res = await gasPost('delete_incident', p);
+      if (res && res.ok) { _lastServerRev = ''; notifyOtherTabs(res.rev || ''); return res; }
+      if (res && res.ok === false) return res;
+    } catch (_) {}
+    enqueueOp('delete_incident', p);
+    return { ok: true, queued: true };
+  }
+  async function saveDashboardLayout(layoutObj) {
+    markLocalMutation();
+    try {
+      const res = await gasPost('save_setting', { id: 'DASHBOARD_LAYOUT_JSON', value: JSON.stringify(layoutObj || {}) });
+      if (res && res.ok) {
+        if (res.rev) _lastServerRev = String(res.rev);
+        notifyOtherTabs(res.rev || '');
+      }
+      return res;
+    } catch (err) {
+      return { ok: false, error: String((err && err.message) || err || 'LAYOUT_SAVE_FAILED') };
+    }
+  }
   async function grantPhotoReaderAccess() {
     return gasPost('grant_photo_reader_access', {});
   }
@@ -2265,6 +2308,9 @@
     sendTelegramAlert: sendTelegramAlert,
     saveDailyPlans: saveDailyPlans,
     saveDailyOverrides: saveDailyOverrides,
+    resolveIncident: resolveIncident,
+    deleteIncident: deleteIncident,
+    saveDashboardLayout: saveDashboardLayout,
     reorderTasks: reorderTasks,
     saveTasksBatch: saveTasksBatch,
     saveStaff: saveStaff,

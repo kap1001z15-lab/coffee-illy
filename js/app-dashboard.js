@@ -29,7 +29,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v100.6.0 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v100.7.0 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -111,6 +111,471 @@ function initTheme(btnId) {
     import: { ico: '📥', label: 'Импорт / экспорт' },
     settings: { ico: '⚙️', label: 'Управление' }
   };
+  function isIncidentResolved(inc) {
+    return /реш|закр|resolved|closed/i.test(String((inc && inc.status) || ''));
+  }
+
+  // === v100.7.0 Per-Window Dashboard Interface Configurator ===
+  const LAYOUT_STORE_KEY = 'coffee_illy_v107_dash_layout';
+  const ALL_NAV_TABS = ['overview', 'sales', 'finances', 'planning', 'warehouse', 'checklists', 'incidents', 'team', 'import', 'settings'];
+  const DASH_WIDGET_DEFS = {
+    overview: [
+      { id: 'brief', title: '⚡ Сводка и флаги' },
+      { id: 'mgr_bar', title: '👤 Панель управляющего' },
+      { id: 'kpi', title: '📌 Ключевые KPI' },
+      { id: 'chart', title: '📈 Динамика выручки' },
+      { id: 'pos_diff', title: '⚖️ POS vs Касса' },
+      { id: 'team_shift', title: '👥 Команда на смене' }
+    ],
+    sales: [
+      { id: 'kpi', title: '📌 KPI продаж и COGS' },
+      { id: 'top', title: '🏆 Топ продаж по номенклатуре' },
+      { id: 'journal', title: '📒 Журнал продаж по дням' }
+    ],
+    finances: [
+      { id: 'kpi', title: '📌 Финансовые KPI' },
+      { id: 'cash_shifts', title: '💵 Кассовые смены' },
+      { id: 'expenses', title: '💸 Расходы' }
+    ],
+    planning: [
+      { id: 'today_live', title: '⚡ Смена и назначения на СЕГОДНЯ' },
+      { id: 'kpi', title: '🎯 KPI плана недели' },
+      { id: 'week_plans', title: '📅 График и планы (Пн–Вс)' },
+      { id: 'checklist_assign', title: '✅ Назначение чек-листов' }
+    ],
+    warehouse: [
+      { id: 'kpi', title: '📌 KPI склада' },
+      { id: 'reco', title: '🧭 Что проверить' },
+      { id: 'items', title: '📦 Товары и остатки' },
+      { id: 'moves', title: '🔄 Движения склада', defaultHalf: true },
+      { id: 'expiry', title: '⏳ Сроки годности', defaultHalf: true },
+      { id: 'audits', title: '📋 История инвентаризаций' }
+    ],
+    checklists: [
+      { id: 'blocks', title: '✅ Блоки чек-листов' },
+      { id: 'history', title: '📜 История прохождения' }
+    ],
+    incidents: [
+      { id: 'summary', title: '📌 Сводка по поломкам' },
+      { id: 'list', title: '🔧 Список поломок' }
+    ],
+    team: [
+      { id: 'payroll', title: '💸 Табель и расчёт зарплаты' },
+      { id: 'staff', title: '👥 Сотрудники, PIN и Telegram' },
+      { id: 'ttk', title: '☕ Техкарты ILLY' }
+    ],
+    import: [
+      { id: 'import_csv', title: '📥 Импорт POS (CSV)' },
+      { id: 'export_report', title: '📤 Экспорт и бэкап' }
+    ],
+    settings: [
+      { id: 'kpi', title: '📌 Сводка дисциплины' },
+      { id: 'shop_params', title: '🏪 Параметры кофейни' },
+      { id: 'telegram', title: '🤖 Telegram-бот и уведомления' },
+      { id: 'shops', title: '🌐 Точки сети' },
+      { id: 'backup', title: '🗄️ Архивация и бэкап' },
+      { id: 'audit', title: '📜 Журнал аудита' }
+    ]
+  };
+  function createDefaultDashLayout() {
+    const tabs = {};
+    ALL_NAV_TABS.forEach(t => {
+      const defs = DASH_WIDGET_DEFS[t] || [];
+      tabs[t] = {
+        order: defs.map(d => d.id),
+        hidden: [],
+        collapsed: [],
+        half: defs.filter(d => d.defaultHalf).map(d => d.id)
+      };
+    });
+    return { tabs, navOrder: ALL_NAV_TABS.slice(), navHidden: [], updatedAt: 0 };
+  }
+  function normalizeDashLayout(raw) {
+    const def = createDefaultDashLayout();
+    if (!raw || typeof raw !== 'object') return def;
+    const out = { tabs: {}, navOrder: [], navHidden: [], updatedAt: Number(raw.updatedAt) || 0 };
+    const rawNavOrder = Array.isArray(raw.navOrder) ? raw.navOrder.filter(t => ALL_NAV_TABS.includes(t)) : [];
+    ALL_NAV_TABS.forEach(t => { if (!rawNavOrder.includes(t)) rawNavOrder.push(t); });
+    out.navOrder = rawNavOrder;
+    out.navHidden = Array.isArray(raw.navHidden) ? raw.navHidden.filter(t => ALL_NAV_TABS.includes(t) && t !== 'settings') : [];
+    ALL_NAV_TABS.forEach(t => {
+      const dTab = def.tabs[t];
+      const rTab = (raw.tabs && raw.tabs[t] && typeof raw.tabs[t] === 'object') ? raw.tabs[t] : {};
+      const defs = (DASH_WIDGET_DEFS[t] || []).map(x => x.id);
+      const order = Array.isArray(rTab.order) ? rTab.order.filter(id => defs.includes(id)) : [];
+      defs.forEach(id => { if (!order.includes(id)) order.push(id); });
+      out.tabs[t] = {
+        order,
+        hidden: Array.isArray(rTab.hidden) ? rTab.hidden.filter(id => defs.includes(id)) : [],
+        collapsed: Array.isArray(rTab.collapsed) ? rTab.collapsed.filter(id => defs.includes(id)) : [],
+        half: Array.isArray(rTab.half) ? rTab.half.filter(id => defs.includes(id)) : dTab.half.slice()
+      };
+    });
+    return out;
+  }
+  let dashLayout = createDefaultDashLayout();
+  try {
+    const savedLay = JSON.parse(localStorage.getItem(LAYOUT_STORE_KEY) || 'null');
+    if (savedLay) dashLayout = normalizeDashLayout(savedLay);
+  } catch (_) {}
+  let layoutEditMode = false;
+  let _layoutSyncTimer = null;
+  function getTabLayout(tabId) {
+    if (!dashLayout.tabs[tabId]) dashLayout = normalizeDashLayout(dashLayout);
+    return dashLayout.tabs[tabId] || { order: [], hidden: [], collapsed: [], half: [] };
+  }
+  function saveDashLayout(syncCloud) {
+    dashLayout.updatedAt = Date.now();
+    try { localStorage.setItem(LAYOUT_STORE_KEY, JSON.stringify(dashLayout)); } catch (_) {}
+    if (syncCloud !== false && adminUnlocked && window.CoffeeCloudV93 && typeof window.CoffeeCloudV93.saveDashboardLayout === 'function') {
+      clearTimeout(_layoutSyncTimer);
+      _layoutSyncTimer = setTimeout(() => {
+        window.CoffeeCloudV93.saveDashboardLayout(dashLayout).catch(() => {});
+      }, 500);
+    }
+  }
+  function applyNavLayout() {
+    const nav = document.getElementById('admin-nav');
+    if (!nav) return;
+    const btns = Array.from(nav.querySelectorAll('button[data-tab]'));
+    const byTab = new Map();
+    btns.forEach(b => byTab.set(b.dataset.tab, b));
+    const order = Array.isArray(dashLayout.navOrder) ? dashLayout.navOrder : ALL_NAV_TABS;
+    order.forEach(t => {
+      const btn = byTab.get(t);
+      if (btn) nav.appendChild(btn);
+    });
+    const navHidden = Array.isArray(dashLayout.navHidden) ? dashLayout.navHidden : [];
+    const isMgr = state.sessionRole === 'manager';
+    const mgrHidden = ['sales', 'finances', 'settings', 'import', 'planning'];
+    btns.forEach(b => {
+      const t = b.dataset.tab;
+      const hiddenByMgr = isMgr && mgrHidden.includes(t);
+      const hiddenByUser = t !== 'settings' && t !== tab && navHidden.includes(t);
+      b.style.display = (hiddenByMgr || hiddenByUser) ? 'none' : '';
+      b.classList.toggle('active', t === tab);
+    });
+  }
+  function renderWithScrollPreserve() {
+    const y = typeof window !== 'undefined' ? window.scrollY : 0;
+    render();
+    if (typeof window !== 'undefined' && y > 0) {
+      requestAnimationFrame(() => window.scrollTo(0, y));
+    }
+  }
+  function applyTabLayout(rootEl, tabId) {
+    if (!rootEl) return;
+    const tl = getTabLayout(tabId);
+    const defs = DASH_WIDGET_DEFS[tabId] || [];
+    const defTitleMap = {};
+    defs.forEach(d => { defTitleMap[d.id] = d.title; });
+    const nodes = Array.from(rootEl.children).filter(el => el && el.dataset && el.dataset.widgetId);
+    if (!nodes.length) {
+      rootEl.classList.remove('dash-bento-canvas', 'is-layout-editing');
+      return;
+    }
+    rootEl.classList.add('dash-bento-canvas');
+    rootEl.classList.toggle('is-layout-editing', !!layoutEditMode);
+    const nodeMap = new Map();
+    nodes.forEach(el => nodeMap.set(el.dataset.widgetId, el));
+    const orderedIds = tl.order.filter(id => nodeMap.has(id));
+    nodes.forEach(el => { if (!orderedIds.includes(el.dataset.widgetId)) orderedIds.push(el.dataset.widgetId); });
+    tl.order = orderedIds.slice();
+    orderedIds.forEach(id => {
+      const el = nodeMap.get(id);
+      if (el) rootEl.appendChild(el);
+    });
+
+    const visibleIds = orderedIds.filter(id => !tl.hidden.includes(id));
+    const hiddenIds = orderedIds.filter(id => tl.hidden.includes(id));
+
+    if (layoutEditMode) {
+      const meta = TAB_META[tabId] || { ico: '📊', label: tabId };
+      const bar = document.createElement('div');
+      bar.id = 'dash-layout-bar';
+      bar.className = 'dash-layout-bar';
+      bar.innerHTML = `
+        <div class="dash-layout-bar-top">
+          <span class="dash-layout-bar-title">🎛 Настройка: ${meta.ico} ${esc(meta.label)}</span>
+          <div class="dash-layout-bar-actions">
+            <button type="button" class="chip-btn" id="dlb-all">📋 Все окна и меню</button>
+            <button type="button" class="chip-btn" id="dlb-reset">↺ Сброс окна</button>
+            <button type="button" class="chip-btn accent" id="dlb-done">✓ Готово</button>
+          </div>
+        </div>
+        ${hiddenIds.length ? `<div class="dash-layout-restore"><span>Скрытые блоки:</span>${hiddenIds.map(hid => `<button type="button" class="chip-btn" data-w-show="${esc(hid)}">+ 👁 ${esc((nodeMap.get(hid)?.dataset.widgetTitle) || defTitleMap[hid] || hid)}</button>`).join('')}</div>` : ''}`;
+      rootEl.insertBefore(bar, rootEl.firstChild);
+      const dlbAll = document.getElementById('dlb-all');
+      if (dlbAll) dlbAll.onclick = () => openLayoutConfiguratorModal(tabId);
+      const dlbReset = document.getElementById('dlb-reset');
+      if (dlbReset) dlbReset.onclick = () => {
+        const d = createDefaultDashLayout().tabs[tabId];
+        dashLayout.tabs[tabId] = d;
+        saveDashLayout();
+        showToast('↺ Вид окна сброшен');
+        renderWithScrollPreserve();
+      };
+      const dlbDone = document.getElementById('dlb-done');
+      if (dlbDone) dlbDone.onclick = () => { layoutEditMode = false; renderWithScrollPreserve(); };
+      bar.querySelectorAll('[data-w-show]').forEach(b => b.onclick = () => {
+        const wid = b.dataset.wShow;
+        tl.hidden = tl.hidden.filter(x => x !== wid);
+        saveDashLayout();
+        renderWithScrollPreserve();
+      });
+    }
+
+    orderedIds.forEach(id => {
+      const el = nodeMap.get(id);
+      if (!el) return;
+      const isHidden = tl.hidden.includes(id);
+      const isCollapsed = tl.collapsed.includes(id);
+      const isHalf = tl.half.includes(id);
+      const title = el.dataset.widgetTitle || defTitleMap[id] || id;
+      el.classList.add('dash-widget');
+      el.classList.toggle('dash-widget-hidden', isHidden);
+      el.classList.toggle('dash-widget-collapsed', isCollapsed);
+      el.classList.toggle('dash-widget-half', isHalf);
+      el.setAttribute('draggable', (layoutEditMode && !isHidden) ? 'true' : 'false');
+
+      if (layoutEditMode && !isHidden) {
+        const visIdx = visibleIds.indexOf(id);
+        const wBar = document.createElement('div');
+        wBar.className = 'dash-w-bar';
+        wBar.innerHTML = `
+          <div class="dash-w-bar-left">
+            <span class="drag-handle dash-w-drag" title="Перетащите блок">⠿</span>
+            <span class="dash-w-name">${esc(title)}</span>
+          </div>
+          <div class="dash-w-bar-btns">
+            <button type="button" class="chip-btn" data-w-up="${esc(id)}" ${visIdx <= 0 ? 'disabled' : ''} title="Выше">⬆️</button>
+            <button type="button" class="chip-btn" data-w-dn="${esc(id)}" ${visIdx === visibleIds.length - 1 ? 'disabled' : ''} title="Ниже">⬇️</button>
+            <button type="button" class="chip-btn dash-w-size ${isHalf ? 'accent' : ''}" data-w-size="${esc(id)}" title="Ширина блока на широком экране">${isHalf ? '◫ ½' : '▬ 100%'}</button>
+            <button type="button" class="chip-btn" data-w-col="${esc(id)}" title="${isCollapsed ? 'Развернуть' : 'Свернуть'}">${isCollapsed ? '▸' : '▾'}</button>
+            <button type="button" class="chip-btn bad" data-w-hide="${esc(id)}" title="Скрыть блок">👁</button>
+          </div>`;
+        el.insertBefore(wBar, el.firstChild);
+      }
+
+      if (isCollapsed && !isHidden) {
+        const colBar = document.createElement('div');
+        colBar.className = 'dash-w-collapsed-bar';
+        colBar.innerHTML = `<span class="dash-w-col-title">${esc(title)}</span><button type="button" class="chip-btn" data-w-expand="${esc(id)}">▸ Развернуть</button>`;
+        el.insertBefore(colBar, el.firstChild);
+        const expBtn = colBar.querySelector('[data-w-expand]');
+        if (expBtn) expBtn.onclick = (e) => {
+          e.stopPropagation();
+          tl.collapsed = tl.collapsed.filter(x => x !== id);
+          saveDashLayout();
+          renderWithScrollPreserve();
+        };
+        colBar.onclick = () => {
+          tl.collapsed = tl.collapsed.filter(x => x !== id);
+          saveDashLayout();
+          renderWithScrollPreserve();
+        };
+      }
+    });
+
+    if (layoutEditMode) {
+      const moveVisibleWidget = (wid, delta) => {
+        const curVis = tl.order.filter(id => nodeMap.has(id) && !tl.hidden.includes(id));
+        const pos = curVis.indexOf(wid);
+        const toPos = pos + delta;
+        if (pos < 0 || toPos < 0 || toPos >= curVis.length) return;
+        const targetId = curVis[toPos];
+        const iA = tl.order.indexOf(wid);
+        const iB = tl.order.indexOf(targetId);
+        if (iA >= 0 && iB >= 0) {
+          const tmp = tl.order[iA];
+          tl.order[iA] = tl.order[iB];
+          tl.order[iB] = tmp;
+          saveDashLayout();
+          renderWithScrollPreserve();
+        }
+      };
+      rootEl.querySelectorAll('[data-w-up]').forEach(b => b.onclick = () => moveVisibleWidget(b.dataset.wUp, -1));
+      rootEl.querySelectorAll('[data-w-dn]').forEach(b => b.onclick = () => moveVisibleWidget(b.dataset.wDn, 1));
+      rootEl.querySelectorAll('[data-w-size]').forEach(b => b.onclick = () => {
+        const wid = b.dataset.wSize;
+        if (tl.half.includes(wid)) tl.half = tl.half.filter(x => x !== wid);
+        else tl.half.push(wid);
+        saveDashLayout();
+        renderWithScrollPreserve();
+      });
+      rootEl.querySelectorAll('[data-w-col]').forEach(b => b.onclick = () => {
+        const wid = b.dataset.wCol;
+        if (tl.collapsed.includes(wid)) tl.collapsed = tl.collapsed.filter(x => x !== wid);
+        else tl.collapsed.push(wid);
+        saveDashLayout();
+        renderWithScrollPreserve();
+      });
+      rootEl.querySelectorAll('[data-w-hide]').forEach(b => b.onclick = () => {
+        const wid = b.dataset.wHide;
+        if (visibleIds.length <= 1) { showToast('В окне должен остаться хотя бы 1 блок'); return; }
+        if (!tl.hidden.includes(wid)) tl.hidden.push(wid);
+        saveDashLayout();
+        renderWithScrollPreserve();
+      });
+      bindDragSort(rootEl, '.dash-widget:not(.dash-widget-hidden)', 'widgetId', (fromId, toId) => {
+        const fIdx = tl.order.indexOf(fromId);
+        const tIdx = tl.order.indexOf(toId);
+        if (fIdx < 0 || tIdx < 0 || fIdx === tIdx) return;
+        const [moved] = tl.order.splice(fIdx, 1);
+        tl.order.splice(tIdx, 0, moved);
+        saveDashLayout();
+        showToast('✓ Порядок блоков сохранён');
+        renderWithScrollPreserve();
+      });
+    }
+  }
+  function openLayoutConfiguratorModal(initialSection) {
+    let curSec = initialSection || tab || 'overview';
+    const renderCfgModal = () => {
+      const secBtns = [`<button type="button" class="date-pill ${curSec==='__nav__'?'active':''}" data-cfg-sec="__nav__">🧭 Меню разделов</button>`]
+        .concat(ALL_NAV_TABS.map(t => {
+          const m = TAB_META[t] || { ico: '📊', label: t };
+          return `<button type="button" class="date-pill ${curSec===t?'active':''}" data-cfg-sec="${t}">${m.ico} ${esc(m.label)}</button>`;
+        })).join('');
+      let bodyHtml = '';
+      if (curSec === '__nav__') {
+        const order = dashLayout.navOrder.slice();
+        bodyHtml = `
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">Перетащите разделы за ⠿, чтобы изменить порядок меню, или скройте ненужные вкладки.</div>
+          <div class="stack" id="cfg-nav-list" style="max-height:48vh;overflow-y:auto;margin-bottom:12px;">
+            ${order.map((t, idx) => {
+              const m = TAB_META[t] || { ico: '📊', label: t };
+              const isLocked = t === 'settings';
+              const isVis = isLocked || !dashLayout.navHidden.includes(t);
+              return `<div class="card-soft" draggable="true" data-cfg-nav="${t}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;">
+                <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+                  <span class="drag-handle">⠿</span>
+                  <label style="display:flex;align-items:center;gap:6px;cursor:${isLocked?'default':'pointer'};font-weight:700;font-size:13.5px;">
+                    <input type="checkbox" class="cfg-nav-vis" data-t="${t}" ${isVis?'checked':''} ${isLocked?'disabled':''} style="width:auto;">
+                    ${m.ico} ${esc(m.label)}
+                  </label>
+                </div>
+                <div style="display:flex;gap:4px;">
+                  <button type="button" class="chip-btn" data-nav-mv="${t}" data-d="-1" ${idx===0?'disabled':''} style="padding:4px 7px;">⬆️</button>
+                  <button type="button" class="chip-btn" data-nav-mv="${t}" data-d="1" ${idx===order.length-1?'disabled':''} style="padding:4px 7px;">⬇️</button>
+                </div>
+              </div>`;
+            }).join('')}
+          </div>`;
+      } else {
+        const tl = getTabLayout(curSec);
+        const defs = DASH_WIDGET_DEFS[curSec] || [];
+        const defMap = {};
+        defs.forEach(d => { defMap[d.id] = d.title; });
+        const order = tl.order.slice();
+        bodyHtml = `
+          <div style="font-size:12px;color:var(--muted);margin-bottom:8px;">Перетаскивайте блоки за ⠿, скрывайте лишние, сворачивайте или ставьте ½ ширины на ПК.</div>
+          <div class="stack" id="cfg-w-list" style="max-height:48vh;overflow-y:auto;margin-bottom:12px;">
+            ${order.map((wid, idx) => {
+              const isVis = !tl.hidden.includes(wid);
+              const isHalf = tl.half.includes(wid);
+              const isCol = tl.collapsed.includes(wid);
+              return `<div class="card-soft" draggable="true" data-cfg-w="${esc(wid)}" style="display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;">
+                <div style="display:flex;align-items:center;gap:8px;min-width:0;flex:1;">
+                  <span class="drag-handle">⠿</span>
+                  <label style="display:flex;align-items:center;gap:6px;cursor:pointer;font-weight:700;font-size:13px;min-width:0;">
+                    <input type="checkbox" class="cfg-w-vis" data-w="${esc(wid)}" ${isVis?'checked':''} style="width:auto;">
+                    <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(defMap[wid] || wid)}</span>
+                  </label>
+                </div>
+                <div style="display:flex;gap:4px;flex-shrink:0;">
+                  <button type="button" class="chip-btn" data-w-mv="${esc(wid)}" data-d="-1" ${idx===0?'disabled':''} style="padding:4px 7px;">⬆️</button>
+                  <button type="button" class="chip-btn" data-w-mv="${esc(wid)}" data-d="1" ${idx===order.length-1?'disabled':''} style="padding:4px 7px;">⬇️</button>
+                  <button type="button" class="chip-btn dash-w-size ${isHalf?'accent':''}" data-w-sz="${esc(wid)}" style="padding:4px 7px;">${isHalf?'◫ ½':'▬ 100%'}</button>
+                  <button type="button" class="chip-btn ${isCol?'accent':''}" data-w-cl="${esc(wid)}" style="padding:4px 7px;" title="Свернуть/развернуть">${isCol?'▸':'▾'}</button>
+                </div>
+              </div>`;
+            }).join('')}
+          </div>`;
+      }
+      openModal('🎛 Конфигуратор интерфейса дашборда', `
+        <div class="date-pills" style="margin-bottom:10px;flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px;">${secBtns}</div>
+        ${bodyHtml}
+        <div style="display:flex;gap:8px;flex-wrap:wrap;">
+          <button type="button" class="chip-btn" id="cfg-reset-cur">↺ Сбросить ${curSec==='__nav__'?'меню':'окно'}</button>
+          <button type="button" class="chip-btn bad" id="cfg-reset-all">↺ Сбросить всё</button>
+          <button type="button" class="btn-lg primary" id="cfg-close" style="flex:1;">✓ Применить</button>
+        </div>
+      `);
+      document.querySelectorAll('[data-cfg-sec]').forEach(b => b.onclick = () => { curSec = b.dataset.cfgSec; renderCfgModal(); });
+      document.getElementById('cfg-close').onclick = () => { closeModal(); renderWithScrollPreserve(); };
+      document.getElementById('cfg-reset-cur').onclick = () => {
+        const def = createDefaultDashLayout();
+        if (curSec === '__nav__') { dashLayout.navOrder = def.navOrder; dashLayout.navHidden = []; }
+        else dashLayout.tabs[curSec] = def.tabs[curSec];
+        saveDashLayout(); renderCfgModal(); renderWithScrollPreserve();
+      };
+      document.getElementById('cfg-reset-all').onclick = () => {
+        dashLayout = createDefaultDashLayout();
+        saveDashLayout(); renderCfgModal(); renderWithScrollPreserve();
+        showToast('↺ Весь интерфейс дашборда сброшен');
+      };
+      if (curSec === '__nav__') {
+        const nl = document.getElementById('cfg-nav-list');
+        if (nl) bindDragSort(nl, '[data-cfg-nav]', 'cfgNav', (fromT, toT) => {
+          const fi = dashLayout.navOrder.indexOf(fromT), ti = dashLayout.navOrder.indexOf(toT);
+          if (fi < 0 || ti < 0) return;
+          const [mv] = dashLayout.navOrder.splice(fi, 1); dashLayout.navOrder.splice(ti, 0, mv);
+          saveDashLayout(); renderCfgModal(); applyNavLayout();
+        });
+        document.querySelectorAll('.cfg-nav-vis').forEach(cb => cb.onchange = () => {
+          const t = cb.dataset.t;
+          if (cb.checked) dashLayout.navHidden = dashLayout.navHidden.filter(x => x !== t);
+          else if (!dashLayout.navHidden.includes(t)) dashLayout.navHidden.push(t);
+          saveDashLayout(); applyNavLayout();
+        });
+        document.querySelectorAll('[data-nav-mv]').forEach(b => b.onclick = () => {
+          const t = b.dataset.navMv, d = Number(b.dataset.d);
+          const i = dashLayout.navOrder.indexOf(t), ni = i + d;
+          if (i < 0 || ni < 0 || ni >= dashLayout.navOrder.length) return;
+          const tmp = dashLayout.navOrder[i]; dashLayout.navOrder[i] = dashLayout.navOrder[ni]; dashLayout.navOrder[ni] = tmp;
+          saveDashLayout(); renderCfgModal(); applyNavLayout();
+        });
+      } else {
+        const tl = getTabLayout(curSec);
+        const wl = document.getElementById('cfg-w-list');
+        if (wl) bindDragSort(wl, '[data-cfg-w]', 'cfgW', (fromW, toW) => {
+          const fi = tl.order.indexOf(fromW), ti = tl.order.indexOf(toW);
+          if (fi < 0 || ti < 0) return;
+          const [mv] = tl.order.splice(fi, 1); tl.order.splice(ti, 0, mv);
+          saveDashLayout(); renderCfgModal(); renderWithScrollPreserve();
+        });
+        document.querySelectorAll('.cfg-w-vis').forEach(cb => cb.onchange = () => {
+          const wid = cb.dataset.w;
+          if (cb.checked) tl.hidden = tl.hidden.filter(x => x !== wid);
+          else {
+            const visCnt = tl.order.filter(x => !tl.hidden.includes(x)).length;
+            if (visCnt <= 1) { cb.checked = true; showToast('В окне должен остаться хотя бы 1 блок'); return; }
+            if (!tl.hidden.includes(wid)) tl.hidden.push(wid);
+          }
+          saveDashLayout(); renderWithScrollPreserve();
+        });
+        document.querySelectorAll('[data-w-mv]').forEach(b => b.onclick = () => {
+          const wid = b.dataset.wMv, d = Number(b.dataset.d);
+          const i = tl.order.indexOf(wid), ni = i + d;
+          if (i < 0 || ni < 0 || ni >= tl.order.length) return;
+          const tmp = tl.order[i]; tl.order[i] = tl.order[ni]; tl.order[ni] = tmp;
+          saveDashLayout(); renderCfgModal(); renderWithScrollPreserve();
+        });
+        document.querySelectorAll('[data-w-sz]').forEach(b => b.onclick = () => {
+          const wid = b.dataset.wSz;
+          if (tl.half.includes(wid)) tl.half = tl.half.filter(x => x !== wid); else tl.half.push(wid);
+          saveDashLayout(); renderCfgModal(); renderWithScrollPreserve();
+        });
+        document.querySelectorAll('[data-w-cl]').forEach(b => b.onclick = () => {
+          const wid = b.dataset.wCl;
+          if (tl.collapsed.includes(wid)) tl.collapsed = tl.collapsed.filter(x => x !== wid); else tl.collapsed.push(wid);
+          saveDashLayout(); renderCfgModal(); renderWithScrollPreserve();
+        });
+      }
+    };
+    renderCfgModal();
+  }
   function isNavDrawerOpen() {
     const d = document.getElementById('nav-drawer');
     return !!(d && d.classList.contains('open'));
@@ -555,7 +1020,7 @@ function initTheme(btnId) {
     });
     const bList = Object.values(byBarista).sort((a, b) => b.rev - a.rev);
     const probChks = fChecklists.filter(c => Number(c.problems) > 0).length;
-    const openIncCnt = fIncidents.filter(i => i.status !== 'Решена').length;
+    const openIncCnt = fIncidents.filter(i => i && !isIncidentResolved(i)).length;
 
     openModal('📊 Сводный отчёт · ' + rngLabel, `
       <div class="grid-2" style="margin-bottom:10px;">
@@ -1000,10 +1465,19 @@ function initTheme(btnId) {
     lb.innerHTML = adminUnlocked ? '<svg class="ui-ico" viewBox="0 0 24 24"><rect width="14" height="10" x="5" y="11" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.6"/></svg><span class="pill-lbl"> Сессия</span>' : '<svg class="ui-ico" viewBox="0 0 24 24"><rect width="14" height="10" x="5" y="11" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg><span class="pill-lbl"> Войти</span>';
     lb.className = 'chip-btn dash-icon-pill ' + (adminUnlocked ? 'good' : 'warn');
 
+    if (state.dashboardLayout && typeof state.dashboardLayout === 'object' && Number(state.dashboardLayout.updatedAt) > Number(dashLayout.updatedAt || 0)) {
+      dashLayout = normalizeDashLayout(state.dashboardLayout);
+      try { localStorage.setItem(LAYOUT_STORE_KEY, JSON.stringify(dashLayout)); } catch (_) {}
+    }
     const navDock = document.getElementById('dash-sticky-dock') || document.getElementById('admin-nav');
     const dateBarEl = document.getElementById('date-filter-bar');
     const navMenuBtn = document.getElementById('nav-menu-btn');
     const dateFilterBtn = document.getElementById('date-filter-btn');
+    const layoutEditBtn = document.getElementById('btn-layout-edit');
+    if (layoutEditBtn) {
+      layoutEditBtn.style.display = adminUnlocked ? '' : 'none';
+      layoutEditBtn.classList.toggle('accent', !!layoutEditMode);
+    }
     document.body.classList.toggle('dash-locked', !adminUnlocked);
     if (!adminUnlocked) {
       closeNavDrawer();
@@ -1119,7 +1593,8 @@ function initTheme(btnId) {
     fCash.forEach(c => { if (c && (c.revenue == null || isNaN(Number(c.revenue)))) c.revenue = cashRev(c); });
     const totalRev = fCash.reduce((a,c)=>a+cashRev(c),0);
     const totalExp = fExpenses.reduce((a,e)=>a+e.amount,0);
-    const openIncs = fIncidents.filter(i=>i.status!=='Решена').length;
+    const allOpenIncidents = (state.incidents || []).filter(i => i && !isIncidentResolved(i));
+    const openIncs = allOpenIncidents.length;
     const salesQtyTotal = fSales.reduce((a, s) => a + (Number(s.qty) || 0), 0);
     document.getElementById('cnt-chk').textContent = fChecklists.length;
     document.getElementById('cnt-fin').textContent = fCash.length;
@@ -1129,11 +1604,7 @@ function initTheme(btnId) {
     const tmMeta = TAB_META[tab] || TAB_META.overview;
     const navLblEl = document.getElementById('nav-current-lbl');
     if (navLblEl) navLblEl.innerHTML = tmMeta.ico + ' <span class="nav-current-name">' + esc(tmMeta.label) + '</span>';
-    document.querySelectorAll('#admin-nav button').forEach(b => {
-      const hidden = isManagerRole && managerHiddenTabs.includes(b.dataset.tab);
-      b.style.display = hidden ? 'none' : '';
-      b.classList.toggle('active', b.dataset.tab === tab);
-    });
+    applyNavLayout();
     if (isManagerRole && adminUnlocked) {
       lb.innerHTML = '<svg class="ui-ico" viewBox="0 0 24 24"><rect width="14" height="10" x="5" y="11" rx="2"/><path d="M8 11V7a4 4 0 0 1 7.6-1.6"/></svg><span class="pill-lbl"> ' + esc(state.sessionName || 'Управляющий') + '</span>';
     }
@@ -1178,7 +1649,7 @@ function initTheme(btnId) {
           return { name: nm, done: mine.length, late: myLate, prob: myProb };
         }).sort((a, b) => (b.done - a.done) || (a.late - b.late));
         const leader = byBarista.find(x => x.done > 0 && x.late === 0) || null;
-        return `<div class="card" id="exec-7day-brief" style="margin-bottom:14px;border-left:4px solid ${flags.length ? 'var(--bad)' : 'var(--good)'};">
+        return `<div class="card dash-widget" data-widget-id="brief" data-widget-title="⚡ Сводка и флаги" id="exec-7day-brief" style="margin-bottom:14px;border-left:4px solid ${flags.length ? 'var(--bad)' : 'var(--good)'};">
           <div class="card-head" style="margin-bottom:8px;">
             <div>
               <h2 class="card-title" title="${esc(rng.label)}">⚡ ${esc(rng.short || rng.label)}</h2>
@@ -1209,7 +1680,7 @@ function initTheme(btnId) {
         const onShiftNow = Object.values(state.staffPresence || {}).filter(p => p && p.status === 'on_shift').length;
         const lateChks = fChecklists.filter(c => c.isLate).length;
         root.innerHTML = `${syncBanner}${buildExecutive7DayBriefHtml(true)}
-          <div class="card-soft" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
+          <div class="card-soft dash-widget" data-widget-id="mgr_bar" data-widget-title="👤 Панель управляющего" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
             <span>👤 <b>${esc(state.sessionName || 'Управляющий')}</b></span>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
               <button type="button" class="chip-btn accent" id="mgr-go-audit">📋 Инвентаризация</button>
@@ -1217,17 +1688,18 @@ function initTheme(btnId) {
               <button type="button" class="chip-btn" id="mgr-go-inc">🔧 Поломки</button>
             </div>
           </div>
-          <div class="kpi-grid">
+          <div class="dash-widget" data-widget-id="kpi" data-widget-title="📌 Ключевые KPI"><div class="kpi-grid">
             <div class="kpi"><div class="kpi-lbl">✅ Чек-листы</div><div class="kpi-val">${fChecklists.length}</div><div class="kpi-meta">⏰ ${lateChks}</div></div>
             <div class="kpi"><div class="kpi-lbl">📦 Склад ILLY</div><div class="kpi-val" style="color:${lowStockCount?'var(--bad)':'var(--good)'}">${invAll.length}</div><div class="kpi-meta">🔴 ${lowStockCount}</div></div>
             <div class="kpi"><div class="kpi-lbl">🔧 Поломки</div><div class="kpi-val" style="color:${openIncs?'var(--warn)':'var(--good)'}">${openIncs}</div><div class="kpi-meta">📅 ${fIncidents.length}</div></div>
             <div class="kpi"><div class="kpi-lbl">👥 На смене</div><div class="kpi-val" style="color:var(--accent)">${onShiftNow}</div><div class="kpi-meta">👤 ${state.staff.filter(s=>s.active!==false).length}</div></div>
-          </div>`;
+          </div></div>`;
         const b1 = document.getElementById('mgr-go-audit'); if (b1) b1.onclick = () => { tab = 'warehouse'; render(); openInventoryAuditModal(); };
         const b2 = document.getElementById('mgr-go-chk'); if (b2) b2.onclick = () => { tab = 'checklists'; render(); };
         const b3 = document.getElementById('mgr-go-inc'); if (b3) b3.onclick = () => { tab = 'incidents'; render(); };
         bindExecBriefFlags();
         const uBtn = document.getElementById('ov-unlock'); if (uBtn) uBtn.onclick = () => guard('Вход', () => {});
+        applyTabLayout(root, 'overview');
         return;
       }
       const todayPlan = getDayPlan(getTodayISO());
@@ -1325,13 +1797,13 @@ function initTheme(btnId) {
       const chartTitle = effGran === 'month' ? 'Динамика выручки по месяцам' : (effGran === 'week' ? 'Динамика выручки по неделям' : 'Динамика выручки по дням');
       const planRefLabel = effGran === 'day' ? `План (${todayPlan.day}): ${fmtRub(refPlanVal)}` : `Ср. план: ${fmtRub(refPlanVal)}`;
       root.innerHTML = syncBanner + buildExecutive7DayBriefHtml(false) + `
-        <div class="kpi-grid">
+        <div class="dash-widget" data-widget-id="kpi" data-widget-title="📌 Ключевые KPI"><div class="kpi-grid">
           <div class="kpi"><div class="kpi-lbl">💰 Выручка (${fCash.length})</div><div class="kpi-val">${fmtRub(totalRev)}</div><div class="kpi-meta">🎯 ${fmtRub(totalPlanRev)} (<b style="color:${revPlanPct>=100?'var(--good)':'var(--accent)'}">${revPlanPct}%</b>) · ${esc(todayPlan.day)} ${fmtRub(todayPlan.rev)}</div></div>
           <div class="kpi"><div class="kpi-lbl">🧾 Чеки · ср. чек</div><div class="kpi-val" style="color:${actualAvgCheck>=targetAvgCheck?'var(--good)':'var(--accent)'}">${actualAvgCheck} ₽</div><div class="kpi-meta">🧾 <b>${totalChecks}</b>/${totalPlanChecks} (${checksPlanPct}%) · ≥ ${todayPlan.avg} ₽</div></div>
           <div class="kpi"><div class="kpi-lbl">📉 Остаток</div><div class="kpi-val" style="color:var(--good)">${fmtRub(totalRev-totalExp)}</div><div class="kpi-meta">💸 ${fmtRub(totalExp)} · ✅ ${fChecklists.length}</div></div>
           <div class="kpi"><div class="kpi-lbl">🔧 Поломки</div><div class="kpi-val" style="color:${openIncs?'var(--bad)':'var(--good)'}">${openIncs}</div><div class="kpi-meta">📅 ${fIncidents.length} · 📝 ${state.tasks.length}</div></div>
-        </div>
-        <div class="card" style="margin-bottom:16px;">
+        </div></div>
+        <div class="card dash-widget" data-widget-id="chart" data-widget-title="📈 Динамика выручки" style="margin-bottom:16px;">
           <div class="card-head">
             <div>
               <h2 class="card-title">${chartTitle}</h2>
@@ -1370,7 +1842,7 @@ function initTheme(btnId) {
           const covPct = totalRev > 0 ? Math.min(100, Math.round((posRev / totalRev) * 100)) : 0;
           const diffStr = (diff > 0 ? '+' : '') + fmtRub(diff);
           const diffCol = Math.abs(diff) <= 5 ? 'var(--good)' : 'var(--warn)';
-          return `<div class="card" style="margin-bottom:16px;">
+          return `<div class="card dash-widget" data-widget-id="pos_diff" data-widget-title="⚖️ POS vs Касса" style="margin-bottom:16px;">
             <div class="card-head"><div><h2 class="card-title">⚖️ POS vs Касса</h2></div></div>
             <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:10px;">
               <div class="card-soft">
@@ -1391,7 +1863,7 @@ function initTheme(btnId) {
             </div>
           </div>`;
         })()}
-        <div class="card">
+        <div class="card dash-widget" data-widget-id="team_shift" data-widget-title="👥 Команда на смене">
           <div class="card-head"><div><h2 class="card-title">Команда на смене</h2></div></div>
           <div class="stack">
             ${state.staff.filter(s=>s.active!==false).map(s => {
@@ -1569,6 +2041,7 @@ function initTheme(btnId) {
       });
       root.querySelectorAll('[data-cg]').forEach(b => b.onclick = () => { chartGranularity = b.dataset.cg; render(); });
       const _ovU = document.getElementById('ov-unlock'); if (_ovU) _ovU.onclick = () => guard('Живые данные дашборда', () => {});
+      applyTabLayout(root, 'overview');
       return;
     }
 
@@ -1579,7 +2052,7 @@ function initTheme(btnId) {
         return String(b.time||'').padStart(5,'0').localeCompare(String(a.time||'').padStart(5,'0'));
       });
       root.innerHTML = `
-        <div class="card" style="margin-bottom:16px;">
+        <div class="card dash-widget" data-widget-id="blocks" data-widget-title="✅ Блоки чек-листов" style="margin-bottom:16px;">
           <div class="card-head"><div><h2 class="card-title" title="Перетащите блок за ⠿, чтобы изменить порядок чек-листов в терминале">Чек-листы (${state.blocks.length})</h2></div><button class="chip-btn accent" id="b-add">+ Новый блок</button></div>
           <div class="stack" id="blk-drag-list">
             ${state.blocks.map(b => {
@@ -1598,7 +2071,7 @@ function initTheme(btnId) {
             }).join('')}
           </div>
         </div>
-        <div class="card">
+        <div class="card dash-widget" data-widget-id="history" data-widget-title="📜 История прохождения">
           <div class="card-head"><div><h2 class="card-title">История прохождения (${logs.length})</h2></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
               <button type="button" class="chip-btn good" id="chk-grant-photos" title="Открыть доступ читателя ко всем фото в Google Drive (и ко всем новым загрузкам)">🔓 Доступ читателя к фото</button>
@@ -1783,6 +2256,7 @@ function initTheme(btnId) {
           }
         };
       });
+      applyTabLayout(root, 'checklists');
       return;
     }
 
@@ -1830,8 +2304,8 @@ function initTheme(btnId) {
         });
         return { stTop, denomSum, filteredSales, topProducts, sortedSalesLog };
       };
-      const renderSalesTablesHtml = () => {
-        const { stTop, denomSum, filteredSales, topProducts, sortedSalesLog } = computeSalesView();
+      const renderSalesTopBodyHtml = () => {
+        const { stTop, denomSum, topProducts } = computeSalesView();
         return `
           <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
             <div class="date-pills">
@@ -1860,20 +2334,20 @@ function initTheme(btnId) {
               <td><span class="badge accent">${Math.round((p.sum / denomSum) * 100)}%</span></td>
               <td style="color:var(--muted)">${p.qty ? Math.round(p.sum / p.qty) : 0} ₽</td>
             </tr>`).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px;">📭 Нет продаж <button type="button" class="chip-btn accent" id="sales-go-import" style="margin-left:8px;">📥 Импорт</button></td></tr>`}
-          </tbody></table></div>
-        </div>
-        <div class="card">
-          <div class="card-head"><div><h2 class="card-title">Журнал продаж по дням (${filteredSales.length})</h2></div></div>
-          <div class="tbl-wrap"><table><thead><tr>${sortTh('salesLog','date','Дата','desc')}${sortTh('salesLog','barista','Бариста','asc')}${sortTh('salesLog','name','Позиция','asc')}${sortTh('salesLog','kind','Категория','asc')}${sortTh('salesLog','qty','Кол-во','desc')}${sortTh('salesLog','sum','Сумма','desc')}</tr></thead><tbody>
-            ${sortedSalesLog.length ? sortedSalesLog.slice(0, 120).map(s => `<tr>
-              <td><b>${esc(s.date)}</b></td>
-              <td>${esc(s.barista)}</td>
-              <td><b>${esc(s.name)}</b></td>
-              <td><span class="badge">${esc(s.kind)}</span></td>
-              <td>${s.qty} шт.</td>
-              <td><b>${fmtRub(s.sum)}</b></td>
-            </tr>`).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:14px;">Нет записей за выбранный период</td></tr>`}
           </tbody></table></div>`;
+      };
+      const renderSalesJournalBodyHtml = () => {
+        const { sortedSalesLog } = computeSalesView();
+        return `<div class="tbl-wrap"><table><thead><tr>${sortTh('salesLog','date','Дата','desc')}${sortTh('salesLog','barista','Бариста','asc')}${sortTh('salesLog','name','Позиция','asc')}${sortTh('salesLog','kind','Категория','asc')}${sortTh('salesLog','qty','Кол-во','desc')}${sortTh('salesLog','sum','Сумма','desc')}</tr></thead><tbody>
+          ${sortedSalesLog.length ? sortedSalesLog.slice(0, 120).map(s => `<tr>
+            <td><b>${esc(s.date)}</b></td>
+            <td>${esc(s.barista)}</td>
+            <td><b>${esc(s.name)}</b></td>
+            <td><span class="badge">${esc(s.kind)}</span></td>
+            <td>${s.qty} шт.</td>
+            <td><b>${fmtRub(s.sum)}</b></td>
+          </tr>`).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:14px;">Нет записей за выбранный период</td></tr>`}
+        </tbody></table></div>`;
       };
       const initSales = computeSalesView();
       const salesTtkMap = buildTtkCostMap();
@@ -1886,20 +2360,24 @@ function initTheme(btnId) {
       const salesGrossMargin = salesTotalSum - salesCogsVal;
       const salesMarginPct = (salesTotalSum > 0 && salesCogsVal > 0) ? Math.max(0, Math.round((100 - salesFoodCostPct) * 10) / 10) : 0;
       root.innerHTML = `
-        <div class="kpi-grid">
+        <div class="dash-widget" data-widget-id="kpi" data-widget-title="📌 KPI продаж и COGS"><div class="kpi-grid">
           <div class="kpi"><div class="kpi-lbl">💰 Выручка</div><div class="kpi-val">${fmtRub(salesTotalSum)}</div><div class="kpi-meta">🧾 ${fSales.length} поз. · ☕ ${coffeeShare}%</div></div>
           <div class="kpi"><div class="kpi-lbl">🧪 Себестоимость</div><div class="kpi-val">${salesCogsVal > 0 ? fmtRub(salesCogsVal) : '—'}</div><div class="kpi-meta">${salesCogsVal > 0 ? ('🔗 ТТК: ' + salesMatchedPct + '% поз.') : '⚠️ нет ТТК'}</div></div>
           <div class="kpi"><div class="kpi-lbl">📊 Фудкост</div><div class="kpi-val" style="color:${salesCogsVal > 0 && salesFoodCostPct <= 35 ? 'var(--good)' : 'var(--warn)'}">${salesCogsVal > 0 && salesTotalSum > 0 ? (salesFoodCostPct + '%') : '—'}</div><div class="kpi-meta">${salesCogsVal > 0 ? '🎯 норма ≤35%' : '⚠️ нет ТТК'}</div></div>
           <div class="kpi"><div class="kpi-lbl">💵 Валовая маржа</div><div class="kpi-val" style="color:var(--good)">${salesCogsVal > 0 ? fmtRub(salesGrossMargin) : '—'}</div><div class="kpi-meta">${salesCogsVal > 0 ? (salesMarginPct + '% · 🧾 ' + initSales.topProducts.length + ' поз.') : '⚠️ нет ТТК'}</div></div>
-        </div>
-        <div class="card" style="margin-bottom:16px;">
+        </div></div>
+        <div class="card dash-widget" data-widget-id="top" data-widget-title="🏆 Топ продаж по номенклатуре" style="margin-bottom:16px;">
           <div class="card-head">
             <div><h2 class="card-title">Топ продаж по номенклатуре (<span id="sales-top-cnt">${initSales.topProducts.length}</span>)</h2></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
               <input id="sales-q" value="${esc(salesQuery)}" placeholder="🔍 Поиск напитка или бариста..." style="background:var(--bg);color:var(--ink);border:1px solid var(--border);border-radius:10px;padding:6px 10px;font-size:12.5px;min-width:190px;">
             </div>
           </div>
-          <div id="sales-results-wrap">${renderSalesTablesHtml()}</div>
+          <div id="sales-top-body">${renderSalesTopBodyHtml()}</div>
+        </div>
+        <div class="card dash-widget" data-widget-id="journal" data-widget-title="📒 Журнал продаж по дням">
+          <div class="card-head"><div><h2 class="card-title">Журнал продаж по дням (<span id="sales-log-cnt">${initSales.filteredSales.length}</span>)</h2></div></div>
+          <div id="sales-journal-body">${renderSalesJournalBodyHtml()}</div>
         </div>`;
       const bindSalesDynamic = () => {
         bindSortHeaders(root);
@@ -1911,14 +2389,16 @@ function initTheme(btnId) {
       const sq = document.getElementById('sales-q');
       if (sq) sq.oninput = (e) => {
         salesQuery = e.target.value;
-        const wrap = document.getElementById('sales-results-wrap');
-        if (wrap) {
-          wrap.innerHTML = renderSalesTablesHtml();
-          const curCnt = computeSalesView().topProducts.length;
-          const c1 = document.getElementById('sales-top-cnt'); if (c1) c1.textContent = curCnt;
-          bindSalesDynamic();
-        }
+        const topWrap = document.getElementById('sales-top-body');
+        const jWrap = document.getElementById('sales-journal-body');
+        if (topWrap) topWrap.innerHTML = renderSalesTopBodyHtml();
+        if (jWrap) jWrap.innerHTML = renderSalesJournalBodyHtml();
+        const curV = computeSalesView();
+        const c1 = document.getElementById('sales-top-cnt'); if (c1) c1.textContent = curV.topProducts.length;
+        const c2 = document.getElementById('sales-log-cnt'); if (c2) c2.textContent = curV.filteredSales.length;
+        bindSalesDynamic();
       };
+      applyTabLayout(root, 'sales');
       return;
     }
 
@@ -2015,20 +2495,20 @@ function initTheme(btnId) {
       whRecos.sort((a, b) => a.prio - b.prio);
       const whRecosTop = whRecos.slice(0, 8);
       root.innerHTML = `
-        <div class="kpi-grid">
+        <div class="dash-widget" data-widget-id="kpi" data-widget-title="📌 KPI склада"><div class="kpi-grid">
           <div class="kpi"><div class="kpi-lbl">📦 Позиций</div><div class="kpi-val">${invAll.length}</div><div class="kpi-meta">Google Таблица</div></div>
           <div class="kpi"><div class="kpi-lbl">🔴 Ниже мин.</div><div class="kpi-val" style="color:${lowStockCount?'var(--bad)':'var(--good)'}">${lowStockCount}</div><div class="kpi-meta">${lowStockCount?'🛒 закупка':'✅'}</div></div>
           <div class="kpi"><div class="kpi-lbl">🔄 Движения</div><div class="kpi-val">${fInvMoves.length}</div><div class="kpi-meta">➕ <b>${restockMoves.length}</b> · ➖ <b>${writeoffMoves.length}</b></div></div>
           <div class="kpi"><div class="kpi-lbl">⏳ Сроки</div><div class="kpi-val" style="color:${expiringSoon?'var(--warn)':'var(--good)'}">${fExpiry.length}</div><div class="kpi-meta">⏰ <b>${expiringSoon}</b></div></div>
-        </div>
-        <div class="card" id="wh-reco" style="margin-bottom:16px;">
+        </div></div>
+        <div class="card dash-widget" data-widget-id="reco" data-widget-title="🧭 Что проверить" id="wh-reco" style="margin-bottom:16px;">
           <div class="card-head">
             <div><h2 class="card-title">🧭 Что проверить</h2></div>
             <span class="badge ${whRecosTop.length?'warn':'good'}">${whRecosTop.length ? whRecosTop.length : '✅'}</span>
           </div>
           ${whRecosTop.length ? `<div class="stack">${whRecosTop.map(r => `<div class="card-soft" style="padding:8px 10px;display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:13px;">${r.html}</div>`).join('')}</div>` : '<div style="color:var(--good);font-weight:700;">✅</div>'}
         </div>
-        <div class="card" style="margin-bottom:16px;">
+        <div class="card dash-widget" data-widget-id="items" data-widget-title="📦 Товары и остатки" style="margin-bottom:16px;">
           <div class="card-head">
             <div><h2 class="card-title">Товары и остатки на складе (<span id="wh-cnt">${invShown.length}</span>)</h2></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
@@ -2045,8 +2525,7 @@ function initTheme(btnId) {
           </div>
           <div id="wh-list-wrap">${renderWhTableHtml(invShown)}</div>
         </div>
-        <div class="grid-2" style="align-items:start;">
-          <div class="card">
+        <div class="card dash-widget" data-widget-id="moves" data-widget-title="🔄 Движения склада">
             <div class="card-head"><div><h2 class="card-title">Движения склада за период (${fInvMoves.length})</h2><div class="card-sub">${esc(rng.label)}</div></div></div>
             <div class="stack" style="max-height:300px;overflow-y:auto;">
               ${fInvMoves.length ? fInvMoves.map(m => `<div class="row-item"><div class="row-main">
@@ -2054,8 +2533,8 @@ function initTheme(btnId) {
                 <div class="row-sub">${esc(m.date)} ${esc(m.time)} · Остаток: <b>${m.stockAfter} ${esc(m.unit)}</b> · ${esc(m.actor)}${m.note?' · '+esc(m.note):''}</div>
               </div></div>`).join('') : `<div style="color:var(--muted);font-size:13px;padding:8px 0;">Нет движений склада за выбранный период (${esc(rng.label)})</div>`}
             </div>
-          </div>
-          <div class="card">
+        </div>
+        <div class="card dash-widget" data-widget-id="expiry" data-widget-title="⏳ Сроки годности">
             <div class="card-head"><div><h2 class="card-title">Сроки годности за период (${fExpiry.length})</h2><div class="card-sub">${esc(rng.label)}</div></div></div>
             <div class="stack" style="max-height:300px;overflow-y:auto;">
               ${fExpiry.length ? fExpiry.map(x => {
@@ -2066,9 +2545,8 @@ function initTheme(btnId) {
                 </div></div>`;
               }).join('') : `<div style="color:var(--muted);font-size:13px;padding:8px 0;">Нет записей сроков годности за выбранный период</div>`}
             </div>
-          </div>
         </div>
-        <div class="card" style="margin-top:16px;">
+        <div class="card dash-widget" data-widget-id="audits" data-widget-title="📋 История инвентаризаций" style="margin-top:16px;">
           <div class="card-head">
             <div><h2 class="card-title">📋 История инвентаризаций (${(state.inventoryAudits||[]).length})</h2><div class="card-sub">Последние сверки фактических и учётных остатков</div></div>
           </div>
@@ -2185,6 +2663,7 @@ function initTheme(btnId) {
       const whRecoAudBtn = document.getElementById('wh-reco-audit'); if (whRecoAudBtn) whRecoAudBtn.onclick = () => guard('Инвентаризация склада', () => openInventoryAuditModal());
       document.getElementById('wh-add').onclick = () => guard('Добавить товар на склад', () => openWarehouseModal(null));
       bindWhRowActions();
+      applyTabLayout(root, 'warehouse');
       return;
     }
 
@@ -2218,14 +2697,14 @@ function initTheme(btnId) {
       const foodCostPct = totalRev > 0 ? Math.round((periodFoodCost / totalRev) * 1000) / 10 : 0;
       const grossProfit = Math.max(0, totalRev - periodFoodCost);
       root.innerHTML = `
-        <div class="kpi-grid">
+        <div class="dash-widget" data-widget-id="kpi" data-widget-title="📌 Финансовые KPI"><div class="kpi-grid">
           <div class="kpi"><div class="kpi-lbl">💰 Выручка (${esc(rng.short || rng.label)})</div><div class="kpi-val">${fmtRub(totalRev)}</div><div class="kpi-meta">💵 ${fmtRub(finCashSum)} · 💳 ${fmtRub(finCardSum)}</div></div>
           <div class="kpi"><div class="kpi-lbl">💸 Расходы</div><div class="kpi-val" style="color:var(--bad)">${fmtRub(totalExp)}</div><div class="kpi-meta">🧾 ${fExpenses.length}</div></div>
           <div class="kpi"><div class="kpi-lbl">📉 Остаток</div><div class="kpi-val" style="color:var(--good)">${fmtRub(totalRev - totalExp)}</div><div class="kpi-meta">🎯 ${fmtRub(finPlan.periodRev)} (${finPlanPct}%) · ${fCash.length}</div></div>
           <div class="kpi"><div class="kpi-lbl">🏷 Средний чек</div><div class="kpi-val" style="color:${finAvg>=finPlan.periodAvg?'var(--good)':'var(--accent)'}">${finAvg} ₽</div><div class="kpi-meta">🧾 <b>${finChecks}</b> / ${finPlan.periodChecks} · ≥ ${finPlan.periodAvg} ₽</div></div>
           <div class="kpi"><div class="kpi-lbl">🧪 Food Cost</div><div class="kpi-val" style="color:${foodCostPct<=35?'var(--good)':'var(--warn)'}">${periodFoodCost ? fmtRub(periodFoodCost) : '—'}</div><div class="kpi-meta">${periodFoodCost ? ('FC: <b>'+foodCostPct+'%</b> · Маржа: <b>'+fmtRub(grossProfit)+'</b>') : '⚠️ нет ТТК'}</div></div>
-        </div>
-        <div class="card" style="margin-bottom:16px;">
+        </div></div>
+        <div class="card dash-widget" data-widget-id="cash_shifts" data-widget-title="💵 Кассовые смены" style="margin-bottom:16px;">
           <div class="card-head">
             <div><h2 class="card-title">Кассовые смены (${fCash.length})</h2></div>
             <div class="date-pills" title="Быстрая сортировка смен">
@@ -2261,7 +2740,7 @@ function initTheme(btnId) {
             }).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:16px;">Нет смен за период (${esc(rng.label)})</td></tr>`}
           </tbody></table></div>
         </div>
-        <div class="card">
+        <div class="card dash-widget" data-widget-id="expenses" data-widget-title="💸 Расходы">
           <div class="card-head">
             <div><h2 class="card-title">Расходы (${fmtRub(totalExp)})</h2></div>
             <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
@@ -2302,6 +2781,7 @@ function initTheme(btnId) {
         state.expenses = state.expenses.filter(x=>x.id!==b.dataset.de);
         saveSharedState(state, 'Администратор', 'Удалён расход ' + b.dataset.de); render();
       }));
+      applyTabLayout(root, 'finances');
       return;
     }
 
@@ -2331,7 +2811,7 @@ function initTheme(btnId) {
       const liveBlocksPl = (state.blocks || []).filter(b => b && b.active !== false && !b.isCash);
 
       root.innerHTML = `
-        <div class="card" style="margin-bottom:16px;">
+        <div class="card dash-widget" data-widget-id="today_live" data-widget-title="⚡ Смена и назначения на СЕГОДНЯ" style="margin-bottom:16px;">
           <div class="card-head">
             <div>
               <h2 class="card-title">⚡ Смена и назначения на СЕГОДНЯ (${esc(todayIsoPl)} · ${esc(todayWdPl)})</h2>
@@ -2370,13 +2850,13 @@ function initTheme(btnId) {
             </div>
           </div>
         </div>
-        <div class="kpi-grid">
+        <div class="dash-widget" data-widget-id="kpi" data-widget-title="🎯 KPI плана недели"><div class="kpi-grid">
           <div class="kpi"><div class="kpi-lbl">🎯 План недели</div><div class="kpi-val">${fmtRub(weekTotalRev)}</div><div class="kpi-meta">Пн–Вс</div></div>
           <div class="kpi"><div class="kpi-lbl">🧾 Чеков/нед.</div><div class="kpi-val">${weekTotalChk}</div><div class="kpi-meta">🎯 цель</div></div>
           <div class="kpi"><div class="kpi-lbl">🏷 Ср. чек</div><div class="kpi-val" style="color:var(--accent)">${weekAvgChk} ₽</div><div class="kpi-meta">Пн–Вс</div></div>
           <div class="kpi"><div class="kpi-lbl">🗓 Раб. дней</div><div class="kpi-val" style="color:var(--good)">${weekWorkDays}</div><div class="kpi-meta">выходных: ${7 - weekWorkDays}</div></div>
-        </div>
-        <div class="card" style="margin-bottom:16px;">
+        </div></div>
+        <div class="card dash-widget" data-widget-id="week_plans" data-widget-title="📅 График и планы (Пн–Вс)" style="margin-bottom:16px;">
           <div class="card-head">
             <div>
               <h2 class="card-title">График смен и планы по дням (Пн–Вс)</h2>
@@ -2392,7 +2872,7 @@ function initTheme(btnId) {
             <tr style="background:var(--surface-2);font-weight:700;"><td>Итого</td><td>${fmtRub(weekTotalRev)}</td><td>${weekTotalChk}</td><td><span class="badge good">${weekAvgChk} ₽</span></td><td style="font-size:12px;color:var(--muted)">${weekWorkDays} / ${7 - weekWorkDays} вых.</td><td></td></tr>
           </tbody></table></div>
         </div>
-        <div class="card">
+        <div class="card dash-widget" data-widget-id="checklist_assign" data-widget-title="✅ Назначение чек-листов">
           <div class="card-head"><div><h2 class="card-title">✅ Назначение чек-листов (${state.blocks.length})</h2></div></div>
           <div class="stack">
             ${state.blocks.map(b => {
@@ -2662,12 +3142,13 @@ function initTheme(btnId) {
           }
         };
       }));
+      applyTabLayout(root, 'planning');
       return;
     }
 
     if (tab === 'import') {
       root.innerHTML = `
-        <div class="card" style="margin-bottom:16px;">
+        <div class="card dash-widget" data-widget-id="import_csv" data-widget-title="📥 Импорт POS (CSV)" style="margin-bottom:16px;">
           <div class="card-head">
             <div><h2 class="card-title">📥 Импорт</h2></div>
             <label class="chip-btn accent" style="cursor:pointer;">📂 Выбрать CSV<input id="csv-imp-in" type="file" accept=".csv,.txt,text/csv" multiple style="display:none;"></label>
@@ -2679,7 +3160,7 @@ function initTheme(btnId) {
           </div>
           <div id="csv-imp-preview" style="display:none;margin-top:10px;"></div>
         </div>
-        <div class="card">
+        <div class="card dash-widget" data-widget-id="export_report" data-widget-title="📤 Экспорт и бэкап">
           <div class="card-head">
             <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;"><h2 class="card-title">📤 Экспорт</h2><span class="badge" title="${esc(rng.label)}">📅 ${esc(rng.short || rng.label)}</span></div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -2764,16 +3245,51 @@ function initTheme(btnId) {
         const inlineSaveBtn = document.getElementById('csv-imp-save');
         if (inlineSaveBtn) inlineSaveBtn.onclick = () => guard('Импорт CSV в Google Таблицу', () => saveBatchFn(inlineSaveBtn));
       };
+      applyTabLayout(root, 'import');
       return;
     }
 
     if (tab === 'incidents') {
-      const list = incFilter==='all'?fIncidents:(incFilter==='open'?fIncidents.filter(i=>i.status!=='Решена'):fIncidents.filter(i=>i.status==='Решена'));
-      root.innerHTML = `<div class="card"><div class="card-head"><div><h2 class="card-title">Поломки (${list.length})</h2></div><div class="seg"><button class="${incFilter==='open'?'active':''}" data-f="open">Открытые (${openIncs})</button><button class="${incFilter==='resolved'?'active':''}" data-f="resolved">Решённые</button><button class="${incFilter==='all'?'active':''}" data-f="all">Все</button></div></div>
-      <div class="stack">${list.map(i=>`<div class="row-item"><div class="row-main"><div class="row-title">${esc(i.step)} <span class="badge ${i.priority==='Критично'?'bad':'warn'}">${esc(i.priority)}</span></div><div class="row-sub">${i.date} ${i.time} · ${esc(i.who)} — ${esc(i.text||'—')}${i.photoUrl?` · <button type="button" class="badge accent" data-mv="${esc(i.photoUrl)}" data-mvt="${esc(i.step)}" style="border:0;cursor:pointer;">${isVideoMediaUrl(i.photoUrl)?'🎬 Видео':'📷 Фото'}</button>`:''}</div></div>${i.status!=='Решена'?`<button class="chip-btn good" data-rs="${esc(i.id)}">✓ Решить</button>`:'<span class="badge good">Решена</span>'}</div>`).join('')}</div></div>`;
+      const resolvedInPeriod = fIncidents.filter(isIncidentResolved);
+      const mergedAll = allOpenIncidents.slice();
+      const seenIncIds = new Set(mergedAll.map(i => i.id));
+      fIncidents.forEach(i => { if (i && !seenIncIds.has(i.id)) { seenIncIds.add(i.id); mergedAll.push(i); } });
+      const list = incFilter === 'all' ? mergedAll : (incFilter === 'open' ? allOpenIncidents : resolvedInPeriod);
+      const critOpenCnt = allOpenIncidents.filter(i => String(i.priority || '').toLowerCase().includes('крит')).length;
+      root.innerHTML = `
+        <div class="dash-widget" data-widget-id="summary" data-widget-title="📌 Сводка по поломкам"><div class="kpi-grid">
+          <div class="kpi"><div class="kpi-lbl">🔧 Открыто сейчас</div><div class="kpi-val" style="color:${openIncs?'var(--bad)':'var(--good)'}">${openIncs}</div><div class="kpi-meta">За всё время</div></div>
+          <div class="kpi"><div class="kpi-lbl">🔴 Критичные</div><div class="kpi-val" style="color:${critOpenCnt?'var(--bad)':'var(--good)'}">${critOpenCnt}</div><div class="kpi-meta">Требуют внимания</div></div>
+          <div class="kpi"><div class="kpi-lbl">✅ Решено за период</div><div class="kpi-val" style="color:var(--good)">${resolvedInPeriod.length}</div><div class="kpi-meta">${esc(rng.short || rng.label)}</div></div>
+        </div></div>
+        <div class="card dash-widget" data-widget-id="list" data-widget-title="🔧 Список поломок"><div class="card-head"><div><h2 class="card-title">Поломки (${list.length})</h2></div><div class="seg"><button class="${incFilter==='open'?'active':''}" data-f="open">Открытые (${openIncs})</button><button class="${incFilter==='resolved'?'active':''}" data-f="resolved">Решённые (${resolvedInPeriod.length})</button><button class="${incFilter==='all'?'active':''}" data-f="all">Все</button></div></div>
+        <div class="stack">${list.length ? list.map(i=>`<div class="row-item"><div class="row-main"><div class="row-title">${esc(i.step)} <span class="badge ${i.priority==='Критично'?'bad':'warn'}">${esc(i.priority)}</span></div><div class="row-sub">${i.date} ${i.time} · ${esc(i.who)} — ${esc(i.text||'—')}${i.photoUrl?` · <button type="button" class="badge accent" data-mv="${esc(i.photoUrl)}" data-mvt="${esc(i.step)}" style="border:0;cursor:pointer;">${isVideoMediaUrl(i.photoUrl)?'🎬 Видео':'📷 Фото'}</button>`:''}</div></div><div style="display:flex;gap:6px;align-items:center;">${!isIncidentResolved(i)?`<button class="chip-btn good" data-rs="${esc(i.id)}">✓ Решить</button>`:'<span class="badge good">Решена</span>'}<button type="button" class="chip-btn bad" data-del-inc="${esc(i.id)}" title="Удалить запись полностью">🗑️</button></div></div>`).join('') : '<div style="color:var(--muted);font-size:13px;padding:8px 0;">Поломок нет</div>'}</div></div>`;
       root.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => openMediaViewer(b.dataset.mv, b.dataset.mvt));
       root.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{ incFilter=b.dataset.f; render(); });
-      root.querySelectorAll('[data-rs]').forEach(b=>b.onclick=()=>guard('Закрыть поломку',()=>{ const x=state.incidents.find(i=>i.id===b.dataset.rs); if(x){ x.status='Решена'; saveSharedState(state,'Администратор','Решён инцидент '+x.id); render(); } }));
+      root.querySelectorAll('[data-rs]').forEach(b=>b.onclick=()=>guard('Закрыть поломку', async ()=>{
+        const x = state.incidents.find(i=>i.id===b.dataset.rs);
+        if (!x) return;
+        x.status = 'Решена';
+        if (window.CoffeeCloudV93 && window.CoffeeCloudV93.resolveIncident) {
+          await window.CoffeeCloudV93.resolveIncident(x.id, state.sessionName || 'Администратор');
+        }
+        saveSharedState(state,'Администратор','Решён инцидент '+x.id);
+        showToast('✓ Поломка отмечена как решённая');
+        render();
+      }));
+      root.querySelectorAll('[data-del-inc]').forEach(b=>b.onclick=()=>guard('Удалить поломку', async ()=>{
+        const id = b.dataset.delInc;
+        const x = state.incidents.find(i=>i.id===id);
+        if (!(await appConfirm('Удалить поломку?', 'Удалить «' + ((x && x.step) || id) + '» из приложения и Google Таблицы?', 'Удалить', true))) return;
+        state.incidents = state.incidents.filter(i => i.id !== id);
+        if (window.CoffeeCloudV93 && window.CoffeeCloudV93.deleteIncident) {
+          await window.CoffeeCloudV93.deleteIncident(id, state.sessionName || 'Администратор');
+        }
+        saveSharedState(state, 'Администратор', '');
+        showToast('🗑️ Поломка удалена');
+        render();
+      }));
+      applyTabLayout(root, 'incidents');
       return;
     }
 
@@ -2822,7 +3338,7 @@ function initTheme(btnId) {
       const totalPayrollRev = payrollRows.reduce((a, r) => a + r.rev, 0);
 
       root.innerHTML = `
-        ${isManagerRole ? '' : `<div class="card" style="margin-bottom:16px;">
+        ${isManagerRole ? '' : `<div class="card dash-widget" data-widget-id="payroll" data-widget-title="💸 Табель и расчёт зарплаты" style="margin-bottom:16px;">
           <div class="card-head">
             <div>
               <h2 class="card-title">💸 Табель и расчёт зарплаты (${esc(rng.label)})</h2>
@@ -2846,7 +3362,7 @@ function initTheme(btnId) {
             <tr style="background:var(--surface-2);font-weight:700;"><td>Итого ФОТ</td><td>${totalPayrollShifts}</td><td>${fmtRub(totalPayrollRev)}</td><td></td><td></td><td></td><td>${fmtRub(totalFot)}</td><td></td></tr>
           </tbody></table></div>
         </div>`}
-        <div class="card" style="margin-bottom:16px;">
+        <div class="card dash-widget" data-widget-id="staff" data-widget-title="👥 Сотрудники, PIN и Telegram" style="margin-bottom:16px;">
           ${(() => {
             const hideInact = localStorage.getItem('illy_hide_inactive_staff') === '1';
             const inactCnt = (state.staff || []).filter(x => x && x.active === false).length;
@@ -2863,7 +3379,7 @@ function initTheme(btnId) {
           }).join('') || '<div class="empty-note">Нет отображаемых сотрудников</div>'}</div>`;
           })()}
         </div>
-        <div class="card">
+        <div class="card dash-widget" data-widget-id="ttk" data-widget-title="☕ Техкарты ILLY">
           <div class="card-head"><div><h2 class="card-title">Техкарты ILLY (${state.ttk.length})</h2></div><button class="chip-btn accent" id="k-add">+ Техкарта</button></div>
           <div class="tbl-wrap"><table><thead><tr><th>Напиток</th><th>Объём</th><th>Цена</th><th>Ср. цена</th><th>Себест.</th><th>Маржа</th><th></th></tr></thead><tbody>
             ${state.ttk.map(k=>{ const fc = computeTtkFoodCost(k); const hasIng = getTtkRecipeItems(k.id).length > 0; const mg = k.price ? Math.round(((k.price - fc) / k.price) * 100) : 0; return `<tr><td><b>${esc(k.name)}</b></td><td style="color:var(--muted)">${esc(k.vol)}</td><td>${k.price} ₽</td><td style="color:var(--muted)">${k.avgPrice!=null?k.avgPrice:k.price} ₽</td><td>${fc} ₽${hasIng?' <span title="Рассчитано по ценам склада">🧮</span>':''}</td><td><span class="badge ${mg>=65?'good':(mg>=45?'warn':'bad')}">${mg}%</span></td><td><button class="chip-btn" data-ek="${esc(k.id)}" style="padding:4px 8px;">✏️</button></td></tr>`; }).join('')}
@@ -2963,22 +3479,23 @@ function initTheme(btnId) {
       }));
       document.getElementById('k-add').onclick = () => guard('Новая ТТК', () => openTtkModal(null));
       root.querySelectorAll('[data-ek]').forEach(b => b.onclick = () => guard('Изменить ТТК', () => openTtkModal(b.dataset.ek)));
+      applyTabLayout(root, 'team');
       return;
     }
 
     if (tab === 'settings') {
       const lateChks = fChecklists.filter(c => c.isLate).length;
       const onTimeChks = Math.max(0, fChecklists.length - lateChks);
-      const resolvedIncs = fIncidents.filter(i => i.status === 'Решена').length;
+      const resolvedIncs = fIncidents.filter(isIncidentResolved).length;
       const onShiftNow = Object.values(state.staffPresence || {}).filter(p => p && p.status === 'on_shift').length;
       root.innerHTML = `
-        <div class="kpi-grid">
+        <div class="dash-widget" data-widget-id="kpi" data-widget-title="📌 Сводка дисциплины"><div class="kpi-grid">
           <div class="kpi"><div class="kpi-lbl">Дисциплина чек-листов</div><div class="kpi-val" style="color:var(--good)">${onTimeChks}/${fChecklists.length}</div><div class="kpi-meta">В срок · Опозданий: <b>${lateChks}</b> · ${esc(rng.label)}</div></div>
           <div class="kpi"><div class="kpi-lbl">Управление поломками</div><div class="kpi-val">${resolvedIncs}/${fIncidents.length}</div><div class="kpi-meta">Решено · Открыто: <b>${openIncs}</b></div></div>
           <div class="kpi"><div class="kpi-lbl">Сотрудников на смене</div><div class="kpi-val" style="color:var(--accent)">${onShiftNow}</div><div class="kpi-meta">Всего активных: ${state.staff.filter(s=>s.active!==false).length}</div></div>
           <div class="kpi"><div class="kpi-lbl">События управления</div><div class="kpi-val">${fAudit.length}</div><div class="kpi-meta">Записей аудита за период</div></div>
-        </div>
-        <div class="card" style="margin-bottom:16px;">
+        </div></div>
+        <div class="card dash-widget" data-widget-id="shop_params" data-widget-title="🏪 Параметры кофейни" style="margin-bottom:16px;">
           <div class="card-head"><div><h2 class="card-title">Параметры кофейни</h2><div style="font-size:12px;color:var(--muted);margin-top:2px;">Планы выручки, чеков и среднего чека настраиваются индивидуально по дням недели (Пн–Вс)</div></div><button class="chip-btn accent" id="s-open-plans">📅 Планы по дням (Пн–Вс)</button></div>
           <div class="grid-2">
             <div class="field"><label>Название точки</label><input id="sl" value="${esc(state.location)}"></div>
@@ -2994,7 +3511,7 @@ function initTheme(btnId) {
             <button class="chip-btn" id="s-change-pin">🔑 Сменить PIN владельца</button>
           </div>
         </div>
-        <div class="card" style="margin-bottom:16px;">
+        <div class="card dash-widget" data-widget-id="telegram" data-widget-title="🤖 Telegram-бот и уведомления" style="margin-bottom:16px;">
           <div class="card-head"><div><h2 class="card-title">Telegram-бот и авто-уведомления</h2></div><span class="badge ${state.tgConfiguredOnServer?'good':'warn'}">${state.tgConfiguredOnServer?'🤖 Бот подключён':'⚠️ Нужен токен'}</span></div>
           <div class="card-soft" style="margin-bottom:12px;padding:12px;">
             <div style="font-weight:700;font-size:13px;margin-bottom:8px;">Какие уведомления отправлять бариста (одновременные группируются в 1 сообщение)</div>
@@ -3039,7 +3556,7 @@ function initTheme(btnId) {
             <button class="chip-btn accent" id="tg-direct-send">📨 Отправить выбранному получателю</button>
           </div>
         </div>
-        <div class="card" style="margin-bottom:16px;">
+        <div class="card dash-widget" data-widget-id="shops" data-widget-title="🌐 Точки сети" style="margin-bottom:16px;">
           <div class="card-head">
             <div><h2 class="card-title">🏪 Точки сети (Мультиточка · ${(state.shops||[]).length})</h2><div class="card-sub">При 2+ активных точках в шапке дашборда автоматически появляется переключатель</div></div>
             <button type="button" class="chip-btn accent" id="btn-add-shop">+ Добавить точку</button>
@@ -3055,7 +3572,7 @@ function initTheme(btnId) {
               </div>
             </div>`).join('')}</div>
         </div>
-        <div class="card" style="margin-bottom:16px;">
+        <div class="card dash-widget" data-widget-id="backup" data-widget-title="🗄️ Архивация и бэкап" style="margin-bottom:16px;">
           <div class="card-head">
             <div><h2 class="card-title">🗄️ Архивация логов и бэкап Google Таблицы</h2><div class="card-sub">${state.lastBackup && state.lastBackup.at ? ('Последний бэкап: <b>' + esc(state.lastBackup.at) + '</b>' + (state.lastBackup.url ? (' · <a href="' + esc(state.lastBackup.url) + '" target="_blank" rel="noopener" style="color:var(--accent);">Открыть в Drive</a>') : '')) : 'Автоматическое резервное копирование в папку ILLY_Backups (хранит 10 последних копий)'}</div></div>
           </div>
@@ -3064,7 +3581,7 @@ function initTheme(btnId) {
             <button type="button" class="chip-btn" id="btn-archive-logs">🗄️ Архивировать логи (&gt;180 дн.)</button>
           </div>
         </div>
-        <div class="card">
+        <div class="card dash-widget" data-widget-id="audit" data-widget-title="📜 Журнал аудита">
           <div class="card-head"><div><h2 class="card-title">Журнал аудита и управления (${fAudit.length})</h2></div></div>
           <div class="stack" style="max-height:300px;overflow-y:auto;">${fAudit.length ? fAudit.map(a=>`<div class="card-soft" style="padding:8px 12px;"><div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);"><b>${esc(a.actor)} · ${a.date ? esc(a.date) + ' ' : ''}${esc(a.time || '')}</b><span class="badge accent">rev #${a.rev || state.rev}</span></div><div style="font-size:12.5px;margin-top:2px;">${esc(a.text)}</div></div>`).join('') : `<div style="color:var(--muted);font-size:13px;padding:8px 0;">Нет записей управления за выбранный период (${esc(rng.label)})</div>`}</div>
         </div>`;
@@ -3248,6 +3765,7 @@ function initTheme(btnId) {
           showToast('Ошибка отправки: ' + ((res && res.telegram && (res.telegram.reason || res.telegram.error)) || (res && (res.reason || res.error)) || 'проверьте настройки Telegram'));
         }
       });
+      applyTabLayout(root, 'settings');
     }
   }
 
@@ -4044,6 +4562,16 @@ function initTheme(btnId) {
   if (_navDrawerClose) _navDrawerClose.onclick = () => closeNavDrawer();
   const _dateFilterBtn = document.getElementById('date-filter-btn');
   if (_dateFilterBtn) _dateFilterBtn.onclick = () => { dateFilterOpen = !dateFilterOpen; render(); };
+  const _layoutEditBtn = document.getElementById('btn-layout-edit');
+  if (_layoutEditBtn) _layoutEditBtn.onclick = () => {
+    layoutEditMode = !layoutEditMode;
+    renderWithScrollPreserve();
+  };
+  const _navLayoutBtn = document.getElementById('btn-nav-layout');
+  if (_navLayoutBtn) _navLayoutBtn.onclick = () => {
+    closeNavDrawer();
+    openLayoutConfiguratorModal('__nav__');
+  };
   document.querySelectorAll('#admin-nav button').forEach(b => b.onclick = () => { tab = b.dataset.tab; closeNavDrawer(); render(); var bd = document.getElementById('content'); if (bd) { bd.classList.remove('tab-enter'); void bd.offsetWidth; bd.classList.add('tab-enter'); } });
   document.getElementById('btn-lock').onclick = async () => { if (adminUnlocked) { if (window.CoffeeCloudV93 && window.CoffeeCloudV93.authLogout) await window.CoffeeCloudV93.authLogout('admin'); adminUnlocked = false; adminAuthNeeded = true; render(); } else guard('Вход', () => {}); };
   let cloudLoop = null;

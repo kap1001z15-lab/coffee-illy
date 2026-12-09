@@ -189,6 +189,9 @@ function initTheme(btnId) {
     });
     return out;
   }
+  function isIncidentResolved(inc) {
+    return /реш|закр|resolved|closed/i.test(String((inc && inc.status) || ''));
+  }
   function normBlkName(s) { return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
   function namesMatchStaff(a, b) {
     const sa = String(a || '').trim().toLowerCase().replace(/[«»"'()]/g, '');
@@ -1451,7 +1454,7 @@ function render() {
     }
 
     if (tab === 'issues') {
-      const openIss = state.incidents.filter(i=>i.status!=='Решена').slice(0,20);
+      const openIss = state.incidents.filter(i => i && !isIncidentResolved(i)).slice(0,20);
       body.innerHTML = `<div class="stack" style="padding-bottom:74px;">${openIss.length ? openIss.map(i=>`<div class="card-soft"><b>${esc(i.step)}</b> <span class="badge ${i.priority==='Критично'?'bad':'warn'}">${esc(i.priority)}</span><div style="font-size:12px;color:var(--muted);margin-top:2px;">${i.date} · ${esc(i.text||'—')}</div></div>`).join('') : '<div class="card-soft" style="text-align:center;color:var(--muted);">Активных задач нет</div>'}</div><div class="bottom-action-wrap"><button class="btn-lg primary" id="ni">+ Задача</button></div>`;
       document.getElementById('ni').onclick = () => {
         openModal('Новая задача', `

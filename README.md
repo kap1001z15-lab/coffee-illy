@@ -1,4 +1,4 @@
-# Coffee Illy ERP & Checklist (v100.6.0)
+# Coffee Illy ERP & Checklist (v100.7.0)
 
 Кроссплатформенная система управления кофейней и чек-листами: **Терминал бариста** (`index.html`) + **Дашборд владельца** (`dashboard.html`, алиас `owner.html`), работающая как **PWA** (Android, iOS, macOS, Windows) и **Telegram Mini App** с серверной частью на **Google Apps Script (V8)** и базой в **Google Sheets + Google Drive**.
 
@@ -11,7 +11,7 @@ coffee-illy/
 ├── owner.html                 # Алиас-редирект на dashboard.html (с сохранением query/hash)
 ├── config.js                  # Runtime-конфигурация (URL Web App GAS, интервалы опроса)
 ├── config.example.js          # Шаблон конфигурации
-├── version.js                 # Версия сборки (v100.6.0, единый источник — package.json)
+├── version.js                 # Версия сборки (v100.7.0, единый источник — package.json)
 ├── sw.js                      # Service Worker (SWR для JS/CSS, network-first 1500ms для HTML)
 ├── manifest.webmanifest       # PWA-манифест
 ├── css/

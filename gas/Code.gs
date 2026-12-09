@@ -1,6 +1,6 @@
 /**
  * Coffee Illy ERP & Checklist Server — Google Apps Script (V8)
- * Version: v100.6.0 (Production Hardened & Fast Sync)
+ * Version: v100.7.0 (Production Hardened & Fast Sync)
  *
  * Все секреты и ID хранятся исключительно в PropertiesService.getScriptProperties():
  * - SPREADSHEET_ID (опционально, если скрипт привязан к таблице — используется getActiveSpreadsheet())
@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION = 'v100.6.0';
+var SERVER_VERSION = 'v100.7.0';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -2259,7 +2259,9 @@ function saveSettingSecure_(ss, body) {
   } else if (/^[=+\-@]/.test(val) && !/^https?:\/\//i.test(val)) {
     body = Object.assign({}, body, { id: nk, value: "'" + val });
   }
-  return saveSetting_(ss, body);
+  var resSet = saveSetting_(ss, body);
+  bumpDataRev_();
+  return Object.assign({}, resSet, { rev: getDataRev_() });
 }
 
 function validateSettingItem_(item) {
@@ -6133,11 +6135,12 @@ function reportIncident_(ss, b) {
 }
 
 function updateIncident_(ss, b) {
+  var targetId = String((b && b.id) || '').trim();
   var sh = ss.getSheetByName('Поломки');
-  var rows = sh.getDataRange().getValues();
+  var rows = sh ? sh.getDataRange().getValues() : [];
   var tm = Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm');
   for (var i = 1; i < rows.length; i++) {
-    if (String(rows[i][0]).trim() === String(b.id).trim()) {
+    if (String(rows[i][0]).trim() === targetId) {
       var hist = [];
       try { hist = JSON.parse(String(rows[i][11] || '[]')); } catch (swErr) { swallow_('updateIncident_', swErr); }
       if (b.status) sh.getRange(i + 1, 7).setValue(b.status);
@@ -6147,21 +6150,48 @@ function updateIncident_(ss, b) {
       if (b.incType != null) sh.getRange(i + 1, 11).setValue(b.incType);
       hist.push({ time: isoDate_() + ' ' + tm, actor: b.actor || 'Администратор', status: b.status || rows[i][6], note: b.statusNote || 'Обновление' });
       sh.getRange(i + 1, 12).setValue(JSON.stringify(hist));
-      appendAudit_(ss, b.actor || 'Администратор', 'Обновление инцидента ' + b.id, 'Статус: ' + (b.status || rows[i][6]));
-      break;
+      appendAudit_(ss, b.actor || 'Администратор', 'Обновление инцидента ' + targetId, 'Статус: ' + (b.status || rows[i][6]));
     }
   }
-  bumpDataRev_();
-  return { ok: true };
+  var shLegacyInc = ss.getSheetByName('Coffee_illy_Incidents');
+  if (shLegacyInc && targetId) {
+    var legRows = shLegacyInc.getDataRange().getValues();
+    for (var li = 1; li < legRows.length; li++) {
+      var rawLeg = String(legRows[li][0] || '').trim();
+      var legId = 'INC-LEG-' + String(legRows[li][0] || li).replace(/[^0-9a-zA-Z_-]/g, '');
+      if (rawLeg === targetId || legId === targetId) {
+        if (b.status) {
+          var legSt = (String(b.status) === 'Решена') ? 'resolved' : String(b.status);
+          shLegacyInc.getRange(li + 1, 10).setValue(legSt);
+        }
+      }
+    }
+  }
+  var rev = bumpDataRev_();
+  return { ok: true, rev: rev };
 }
 
 function deleteIncident_(ss, b) {
+  var targetId = String((b && b.id) || '').trim();
   var sh = ss.getSheetByName('Поломки');
-  var rows = sh.getDataRange().getValues();
-  for (var i = rows.length - 1; i >= 1; i--) {
-    if (String(rows[i][0]).trim() === String(b.id).trim()) sh.deleteRow(i + 1);
+  if (sh && targetId) {
+    var rows = sh.getDataRange().getValues();
+    for (var i = rows.length - 1; i >= 1; i--) {
+      if (String(rows[i][0]).trim() === targetId) sh.deleteRow(i + 1);
+    }
   }
-  return { ok: true };
+  var shLegacyInc = ss.getSheetByName('Coffee_illy_Incidents');
+  if (shLegacyInc && targetId) {
+    var legRows = shLegacyInc.getDataRange().getValues();
+    for (var li = legRows.length - 1; li >= 1; li--) {
+      var rawLeg = String(legRows[li][0] || '').trim();
+      var legId = 'INC-LEG-' + String(legRows[li][0] || li).replace(/[^0-9a-zA-Z_-]/g, '');
+      if (rawLeg === targetId || legId === targetId) shLegacyInc.deleteRow(li + 1);
+    }
+  }
+  var rev = bumpDataRev_();
+  appendAudit_(ss, (b && b.actor) || 'Администратор', 'Удалён инцидент ' + targetId, '');
+  return { ok: true, rev: rev };
 }
 
 /* =========================================================================

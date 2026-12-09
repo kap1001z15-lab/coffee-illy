@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Coffee Illy ERP & Checklist — Material 3 Soft Cross-Platform Styles (v100.6.0)
+   Coffee Illy ERP & Checklist — Material 3 Soft Cross-Platform Styles (v100.7.0)
    Поддержка: Android, iOS (safe-area), macOS, Windows (клавиатура/мышь),
    Светлая / Тёмная / Авто тема, Accessibility (focus-visible, >=44px touch targets)
    ========================================================================== */
@@ -2105,7 +2105,7 @@ html.is-tg-webapp .shell {
 }
 
 /* ==========================================================================
-   v100.6.0 Universal Responsive & Anti-Overflow System (Phone / Tablet / PC / TG)
+   v100.7.0 Universal Responsive & Anti-Overflow System (Phone / Tablet / PC / TG)
    ========================================================================== */
 html, body {
   max-width: 100%;
@@ -2237,7 +2237,7 @@ html, body {
 
 
 /* ==========================================================================
-   Coffee Illy ERP — Unslop Editorial Design System (v100.6.0)
+   Coffee Illy ERP — Unslop Editorial Design System (v100.7.0)
    Чистая иерархия, 1px hairline-поверхности без «нейро-свечения»,
    высокий контраст (WCAG AA/AAA), tabular-nums, 44px touch-targets,
    единый тёплый терракотовый акцент для главного действия.
@@ -2396,7 +2396,7 @@ h1, h2, h3, .card-title, .kpi-val, .brand-title, .sec-title {
 /* Bento & Modal base rules remain coordinated with Liquid Glass sheet tokens above */
 
 /* ==========================================================================
-   v100.6.0 Unified Apple iOS 26 Liquid Glass Design System
+   v100.7.0 Unified Apple iOS 26 Liquid Glass Design System
    Единый стиль для Terminal и Dashboard (Phone / Tablet / PC / TG Mini App):
    - Translucent glass refraction & specular rims (Light & Dark)
    - iPhone capsule buttons, spring physics & segmented tracks
@@ -2735,7 +2735,7 @@ body {
   }
 }
 
-/* === v100.6.0 Side Navigation Drawer (1C / iiko style) === */
+/* === v100.7.0 Side Navigation Drawer (1C / iiko style) === */
 .nav-drawer-bg {
   position: fixed;
   inset: 0;
@@ -2830,7 +2830,7 @@ body {
   }
 }
 
-/* === v100.6.0 Checklist Task Swipe / Long-Press Delete === */
+/* === v100.7.0 Checklist Task Swipe / Long-Press Delete === */
 .swipe-row {
   touch-action: pan-y;
   transition: transform 0.18s ease, background-color 0.15s ease;
@@ -2856,7 +2856,7 @@ body {
 }
 
 /* ==========================================================================
-   v100.6.0 Cross-Device Adaptation (Phone / Tablet / Laptop / Desktop · iOS / Android)
+   v100.7.0 Cross-Device Adaptation (Phone / Tablet / Laptop / Desktop · iOS / Android)
    + Strict Phone-Only Telegram Mini App Mode (html.is-tg-webapp)
    ========================================================================== */
 
@@ -3175,4 +3175,163 @@ html.is-tg-webapp .modal-card {
 }
 html.is-tg-webapp .toast {
   max-width: min(456px, calc(100vw - 24px)) !important;
+}
+
+/* ==========================================================================
+   v100.7.0 Dashboard Interface Configurator (Bento Grid · Drag-and-Drop · Collapse)
+   ========================================================================== */
+.dash-bento-canvas {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
+  align-items: start;
+}
+@media (min-width: 960px) {
+  html:not(.is-tg-webapp) .dash-bento-canvas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.dash-bento-canvas > .dash-layout-bar {
+  grid-column: 1 / -1;
+}
+.dash-widget {
+  grid-column: 1 / -1;
+  min-width: 0;
+  position: relative;
+  border-radius: var(--radius-card, 22px);
+  transition: transform 0.16s ease, box-shadow 0.18s ease, border-color 0.18s ease, opacity 0.18s ease;
+}
+@media (min-width: 960px) {
+  html:not(.is-tg-webapp) .dash-widget.dash-widget-half {
+    grid-column: span 1;
+  }
+}
+.dash-bento-canvas > .dash-widget > .card,
+.dash-bento-canvas > .dash-widget > .kpi-grid,
+.dash-bento-canvas > .dash-widget > .card-soft {
+  margin-bottom: 0 !important;
+  margin-top: 0 !important;
+}
+.dash-widget-hidden {
+  display: none !important;
+}
+.dash-widget-collapsed > :not(.dash-w-bar):not(.dash-w-collapsed-bar) {
+  display: none !important;
+}
+.dash-w-collapsed-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 16px;
+  border-radius: var(--radius-card, 22px);
+  background: var(--lg-glass-surface, var(--card));
+  border: 1px solid var(--lg-glass-rim, var(--border));
+  box-shadow: var(--shadow);
+  cursor: pointer;
+}
+.dash-w-collapsed-bar .dash-w-col-title {
+  font-weight: 700;
+  font-size: 14px;
+}
+
+.dash-layout-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 20px;
+  background: var(--lg-glass-chrome, var(--card));
+  border: 1px solid var(--accent, var(--border));
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+  backdrop-filter: blur(22px) saturate(180%);
+  box-shadow: var(--lg-pill-glow, var(--shadow));
+}
+.dash-layout-bar-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dash-layout-bar-title {
+  font-weight: 700;
+  font-size: 13.5px;
+}
+.dash-layout-bar-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.dash-layout-restore {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.is-layout-editing .dash-widget {
+  outline: 1.5px dashed var(--accent, rgba(154, 74, 36, 0.55));
+  outline-offset: 2px;
+  padding: 6px;
+  background: var(--accent-soft, rgba(154, 74, 36, 0.05));
+}
+.dash-widget.is-dragging {
+  opacity: 0.45 !important;
+  transform: scale(0.99);
+}
+.dash-widget.drag-over {
+  outline: 2px solid var(--accent) !important;
+  outline-offset: 3px;
+}
+.dash-w-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  padding: 6px 10px;
+  margin-bottom: 8px;
+  border-radius: 14px;
+  background: var(--lg-glass-chrome, var(--surface));
+  border: 1px solid var(--lg-glass-rim, var(--border));
+}
+.dash-w-bar-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  flex: 1;
+}
+.dash-w-name {
+  font-size: 12.5px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.dash-w-bar-btns {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+.dash-w-bar-btns .chip-btn {
+  min-height: 30px !important;
+  padding: 4px 8px !important;
+  font-size: 11.5px !important;
+  border-radius: 10px !important;
+}
+@media (max-width: 959px) {
+  .dash-w-size {
+    display: none !important;
+  }
+}
+html.is-tg-webapp .dash-w-size {
+  display: none !important;
 }
