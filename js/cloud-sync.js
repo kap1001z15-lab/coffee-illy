@@ -1,4 +1,4 @@
-/* Coffee Illy v100.5.0 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
+/* Coffee Illy v100.6.0 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
 (function () {
   const CFG = window.COFFEE_CONFIG || {};
   const API_URL = CFG.API_URL || '';
@@ -8,7 +8,7 @@
   const LEGACY_STORE_KEY = 'coffee_illy_v19';
 
 
-  // v100.5.0: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
+  // v100.6.0: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
   let _localMutationSeq = 0;
   let _pullInFlight = false;
   let _sessionGen = 0;
@@ -136,7 +136,7 @@
     });
   }
 
-  // Барьер гидратации IndexedDB (v100.5.0): flushOutbox ждёт завершения чтения IDB до старта отправки
+  // Барьер гидратации IndexedDB (v100.6.0): flushOutbox ждёт завершения чтения IDB до старта отправки
   const outboxReady = (async () => {
     const db = await openOutboxIdb();
     if (!db) return;
@@ -281,7 +281,7 @@
     save_checklist_blocks: 1, add_checklist_block: 1, delete_checklist_block: 1,
     save_task: 1, save_tasks_batch: 1, delete_task: 1, reorder_tasks: 1, reorder_task: 1,
     extend_deadline: 1, clear_deadline_extension: 1, review_checklist_photo: 1,
-    save_daily_plans: 1, save_shift_roster: 1, save_ttk: 1, delete_ttk: 1,
+    save_daily_plans: 1, save_daily_overrides: 1, save_shift_roster: 1, save_ttk: 1, delete_ttk: 1,
     save_all_settings: 1, save_setting: 1, save_shops: 1,
     save_inventory: 1, restock_inventory: 1, writeoff_inventory: 1, delete_inventory: 1,
     submit_inventory_audit: 1, save_foodcost_meta: 1,
@@ -1025,6 +1025,22 @@
     }
     if (data.lastBackup !== undefined) {
       state.lastBackup = data.lastBackup;
+      changed = true;
+    }
+    if (data.dailyOverrides && typeof data.dailyOverrides === 'object') {
+      state.dailyOverrides = Object.assign({}, data.dailyOverrides);
+      changed = true;
+    }
+    if (Array.isArray(data.todayShiftStaff)) {
+      state.todayShiftStaff = data.todayShiftStaff.slice();
+      changed = true;
+    }
+    if (data.todayDayOff !== undefined) {
+      state.todayDayOff = !!data.todayDayOff;
+      changed = true;
+    }
+    if (data.completedByBlockAndWho && typeof data.completedByBlockAndWho === 'object') {
+      state.completedByBlockAndWho = Object.assign({}, data.completedByBlockAndWho);
       changed = true;
     }
     if (data.sessionRole) {
@@ -1988,6 +2004,18 @@
     enqueueOp('extend_deadline', p);
     return { ok: true, queued: true };
   }
+  async function saveDailyOverrides(dateIso, rosterArr, assigneesMap) {
+    const p = {
+      date: dateIso || localISO(),
+      roster: rosterArr === undefined ? undefined : rosterArr,
+      assignees: assigneesMap || {}
+    };
+    const res = await gasPost('save_daily_overrides', p);
+    if (res && res.ok && _syncCallbacks && _syncCallbacks.pullNow) {
+      _syncCallbacks.pullNow(true);
+    }
+    return res;
+  }
   async function grantPhotoReaderAccess() {
     return gasPost('grant_photo_reader_access', {});
   }
@@ -2236,6 +2264,7 @@
     testTelegramAlert: testTelegramAlert,
     sendTelegramAlert: sendTelegramAlert,
     saveDailyPlans: saveDailyPlans,
+    saveDailyOverrides: saveDailyOverrides,
     reorderTasks: reorderTasks,
     saveTasksBatch: saveTasksBatch,
     saveStaff: saveStaff,

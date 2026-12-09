@@ -29,7 +29,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v100.5.0 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v100.6.0 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -2319,7 +2319,57 @@ function initTheme(btnId) {
         if (stPl.key === 'roster') return String(x.p.roster || '');
         return x.idx;
       });
+      const todayIsoPl = todayISO();
+      const todayWdPl = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'][new Date().getDay()];
+      const activeStaffNamesPl = (state.staff || []).filter(s => s && s.active !== false && s.name).map(s => s.name);
+      const ovDayPl = (state.dailyOverrides && state.dailyOverrides[todayIsoPl]) || { roster: null, assignees: {} };
+      const ovRosterPl = Array.isArray(ovDayPl.roster) && ovDayPl.roster.length ? ovDayPl.roster : null;
+      const curShiftPl = ovRosterPl || (Array.isArray(state.todayShiftStaff) && state.todayShiftStaff.length ? state.todayShiftStaff : []);
+      const curS1Pl = curShiftPl[0] || activeStaffNamesPl[0] || '';
+      const curS2Pl = curShiftPl[1] || '';
+      const ovAssigneesPl = (ovDayPl.assignees && typeof ovDayPl.assignees === 'object') ? ovDayPl.assignees : {};
+      const liveBlocksPl = (state.blocks || []).filter(b => b && b.active !== false && !b.isCash);
+
       root.innerHTML = `
+        <div class="card" style="margin-bottom:16px;">
+          <div class="card-head">
+            <div>
+              <h2 class="card-title">⚡ Смена и назначения на СЕГОДНЯ (${esc(todayIsoPl)} · ${esc(todayWdPl)})</h2>
+              <div class="card-sub">${ovRosterPl ? '<span class="badge warn">⚡ Скорректировано в моменте</span> ' : ''}На смене: <b>${curShiftPl.length ? esc(curShiftPl.join(' + ')) : (state.todayDayOff ? 'Выходной по графику' : 'По графику')}</b></div>
+            </div>
+            <span id="ov-roster-status" class="badge" style="display:none;"></span>
+          </div>
+          <div class="grid-2" style="gap:8px;margin-bottom:10px;">
+            <div class="field" style="margin-bottom:0;"><label style="font-size:11.5px;">Бариста 1 на сегодня</label><select id="ov-s1">${activeStaffNamesPl.map(n => `<option value="${esc(n)}" ${n===curS1Pl?'selected':''}>${esc(n)}</option>`).join('')}</select></div>
+            <div class="field" style="margin-bottom:0;"><label style="font-size:11.5px;">Бариста 2 (если вышел на замену)</label><select id="ov-s2"><option value="">— Один —</option>${activeStaffNamesPl.map(n => `<option value="${esc(n)}" ${n===curS2Pl?'selected':''}>${esc(n)}</option>`).join('')}</select></div>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px;">
+            <button type="button" class="chip-btn accent" id="btn-save-today-roster">💾 Применить смену на сегодня</button>
+            ${ovRosterPl ? '<button type="button" class="chip-btn" id="btn-reset-today-roster">↩ По графику</button>' : ''}
+          </div>
+          <div style="border-top:1px solid var(--border);padding-top:12px;">
+            <div style="font-weight:700;font-size:13.5px;margin-bottom:8px;">🎯 Назначение чек-листов на СЕГОДНЯ (мгновенно в бот и терминал)</div>
+            <div class="stack" style="gap:8px;">
+              ${liveBlocksPl.map(b => {
+                const ovVal = ovAssigneesPl[b.name];
+                const curA = ovVal !== undefined ? String(ovVal) : (String(b.assignee || '').trim() || '__SHIFT__');
+                const tCnt = blockTasks(b.name).length;
+                return `<div class="row-item" style="padding:8px 10px;">
+                  <div class="row-main">
+                    <div class="row-title" style="font-size:13.5px;">${esc(b.name)} <span style="font-size:11.5px;color:var(--muted);">(${tCnt})</span></div>
+                    <div class="row-sub">🕒 ${esc(b.openTime)}–${esc(b.deadline)} ${ovVal && ovVal !== '__SHIFT__' ? '· <span style="color:var(--accent);font-weight:600;">⚡ переназначен</span>' : ''}</div>
+                  </div>
+                  <div style="min-width:160px;max-width:210px;flex:0 0 auto;">
+                    <select class="ov-blk-sel" data-blk="${esc(b.name)}" style="font-size:13px;min-height:38px;">
+                      <option value="__SHIFT__" ${curA==='__SHIFT__'?'selected':''}>👥 По смене сегодня</option>
+                      ${activeStaffNamesPl.map(n => `<option value="${esc(n)}" ${curA===n?'selected':''}>👤 ${esc(n)}</option>`).join('')}
+                    </select>
+                  </div>
+                </div>`;
+              }).join('')}
+            </div>
+          </div>
+        </div>
         <div class="kpi-grid">
           <div class="kpi"><div class="kpi-lbl">🎯 План недели</div><div class="kpi-val">${fmtRub(weekTotalRev)}</div><div class="kpi-meta">Пн–Вс</div></div>
           <div class="kpi"><div class="kpi-lbl">🧾 Чеков/нед.</div><div class="kpi-val">${weekTotalChk}</div><div class="kpi-meta">🎯 цель</div></div>
@@ -2360,6 +2410,54 @@ function initTheme(btnId) {
           </div>
         </div>`;
       bindSortHeaders(root);
+      const setOvBadge = (txt, cls) => {
+        const el = document.getElementById('ov-roster-status');
+        if (!el) return;
+        el.style.display = 'inline-flex';
+        el.className = 'badge ' + (cls || '');
+        el.textContent = txt;
+      };
+      const applyLiveOverrides = async (rosterVal, assigneesPatch, okMsg) => {
+        setOvBadge('⏳ Сохранение...', 'warn');
+        if (!window.CoffeeCloudV93 || typeof window.CoffeeCloudV93.saveDailyOverrides !== 'function') {
+          showToast('Обновите страницу (нет метода saveDailyOverrides)');
+          return;
+        }
+        const res = await window.CoffeeCloudV93.saveDailyOverrides(todayIsoPl, rosterVal, assigneesPatch);
+        if (res && res.ok) {
+          state.dailyOverrides = state.dailyOverrides || {};
+          state.dailyOverrides[todayIsoPl] = res.dailyOverrides || { roster: null, assignees: {} };
+          if (Array.isArray(rosterVal)) state.todayShiftStaff = rosterVal.slice();
+          saveSharedState(state, 'Администратор', '');
+          setOvBadge('✓ Сохранено', 'good');
+          showToast(okMsg || '✓ Сохранено в Google Таблице');
+          render();
+        } else {
+          setOvBadge('⚠️ Ошибка', 'bad');
+          showToast('Ошибка сохранения: ' + ((res && res.error) || 'проверьте вход по PIN'));
+        }
+      };
+      const btnSaveOvRoster = document.getElementById('btn-save-today-roster');
+      if (btnSaveOvRoster) btnSaveOvRoster.onclick = () => guard('Смена на сегодня', () => {
+        const s1 = String((document.getElementById('ov-s1') || {}).value || '').trim();
+        const s2 = String((document.getElementById('ov-s2') || {}).value || '').trim();
+        const list = [s1, s2].filter((x, i, a) => x && a.indexOf(x) === i);
+        if (!list.length) { showToast('Выберите хотя бы одного бариста'); return; }
+        applyLiveOverrides(list, undefined, '✓ Смена на сегодня обновлена: ' + list.join(' + '));
+      });
+      const btnResetOvRoster = document.getElementById('btn-reset-today-roster');
+      if (btnResetOvRoster) btnResetOvRoster.onclick = () => guard('Смена по графику', () => {
+        applyLiveOverrides(null, undefined, '✓ Возвращена смена по графику');
+      });
+      root.querySelectorAll('.ov-blk-sel').forEach(sel => {
+        sel.onchange = () => guard('Назначить чек-лист', () => {
+          const blkName = sel.dataset.blk;
+          const val = String(sel.value || '__SHIFT__');
+          const patch = {};
+          patch[blkName] = val;
+          applyLiveOverrides(undefined, patch, val === '__SHIFT__' ? ('✓ «' + blkName + '» назначен на смену') : ('✓ «' + blkName + '» → ' + val));
+        });
+      });
       root.querySelectorAll('[data-eb]').forEach(b => b.onclick = () => guard('Настроить окно', () => openBlockSettingsModal(b.dataset.eb)));
       async function persistAllPlansToServer(toastOk) {
         const plansObj = {};
@@ -3520,7 +3618,10 @@ function initTheme(btnId) {
       row.addEventListener('pointercancel', () => { clearLp(); active = false; lastDx = 0; resetVisual(); });
     });
   }
+  let _tasksModalRestoreScroll = 0;
   function openTasksModal(blk) {
+    const restoreScroll = _tasksModalRestoreScroll;
+    _tasksModalRestoreScroll = 0;
     const list = blockTasks(blk);
     openModal('Задачи «' + blk + '» (' + list.length + ')', `
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px;">
@@ -3534,24 +3635,30 @@ function initTheme(btnId) {
       <button class="btn-lg primary" id="nt-s">+ Добавить и синхронизировать</button>
     `);
     const taskListEl = document.getElementById('task-drag-list');
+    if (taskListEl && Number(restoreScroll) > 0) {
+      taskListEl.scrollTop = Number(restoreScroll);
+    }
     if (taskListEl) {
       bindDragSort(taskListEl, '[data-task-id]', 'taskId', (fromId, toId) => {
         guard('Порядок задач', () => {
-          if (reorderTaskById(blk, fromId, toId)) { openTasksModal(blk); render(); }
+          const prevScroll = taskListEl.scrollTop;
+          if (reorderTaskById(blk, fromId, toId)) { _tasksModalRestoreScroll = prevScroll; openTasksModal(blk); showToast('✓ Порядок сохранён и синхронизирован'); render(); }
         });
       });
       bindSwipeLongPressDelete(taskListEl, '[data-task-id]', (row) => row.dataset.taskId, (delId) => guard('Удалить задачу', async () => {
+        const prevScroll = taskListEl.scrollTop;
         const tObj = (state.tasks || []).find(x => String(x.id) === String(delId));
         if (!(await appConfirm('Удалить задачу?', 'Удалить шаг «' + ((tObj && tObj.title) || delId) + '» из чек-листа «' + blk + '»?', 'Удалить', true))) return;
         state.tasks = state.tasks.filter(x => String(x.id) !== String(delId));
         saveSharedState(state, 'Администратор', 'Удалена задача ' + delId);
         showToast('✓ Задача удалена и синхронизирована');
+        _tasksModalRestoreScroll = prevScroll;
         openTasksModal(blk);
         render();
       }));
     }
-    document.querySelectorAll('[data-mv-up]').forEach(b => b.onclick = () => guard('Порядок задач', () => { if (moveTaskInBlock(blk, b.dataset.mvUp, -1)) { openTasksModal(blk); render(); } }));
-    document.querySelectorAll('[data-mv-dn]').forEach(b => b.onclick = () => guard('Порядок задач', () => { if (moveTaskInBlock(blk, b.dataset.mvDn, 1)) { openTasksModal(blk); render(); } }));
+    document.querySelectorAll('[data-mv-up]').forEach(b => b.onclick = () => guard('Порядок задач', () => { const sc = taskListEl ? taskListEl.scrollTop : 0; if (moveTaskInBlock(blk, b.dataset.mvUp, -1)) { _tasksModalRestoreScroll = sc; openTasksModal(blk); showToast('✓ Порядок сохранён'); render(); } }));
+    document.querySelectorAll('[data-mv-dn]').forEach(b => b.onclick = () => guard('Порядок задач', () => { const sc = taskListEl ? taskListEl.scrollTop : 0; if (moveTaskInBlock(blk, b.dataset.mvDn, 1)) { _tasksModalRestoreScroll = sc; openTasksModal(blk); showToast('✓ Порядок сохранён'); render(); } }));
     document.querySelectorAll('[data-et]').forEach(b=>b.onclick=()=>openEditTaskModal(b.dataset.et, blk));
     const batchBtn = document.getElementById('btn-batch-tasks');
     if (batchBtn) batchBtn.onclick = () => openBatchTasksModal(blk);

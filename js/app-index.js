@@ -190,36 +190,97 @@ function initTheme(btnId) {
     return out;
   }
   function normBlkName(s) { return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
-  function findDoneToday(blk) {
+  function namesMatchStaff(a, b) {
+    const sa = String(a || '').trim().toLowerCase().replace(/[«»"'()]/g, '');
+    const sb = String(b || '').trim().toLowerCase().replace(/[«»"'()]/g, '');
+    if (!sa || !sb) return false;
+    if (sa === sb || sa.includes(sb) || sb.includes(sa)) return true;
+    const fa = sa.split(/\s+/)[0];
+    const fb = sb.split(/\s+/)[0];
+    return !!(fa && fb && fa === fb);
+  }
+  function getEffectiveAssignee(b) {
+    if (!b) return '';
+    const today = getTodayISO();
+    const ov = (state.dailyOverrides && state.dailyOverrides[today]) || null;
+    const ovMap = (ov && ov.assignees && typeof ov.assignees === 'object') ? ov.assignees : {};
+    const target = normBlkName(b.name);
+    const keys = Object.keys(ovMap);
+    for (let i = 0; i < keys.length; i++) {
+      if (normBlkName(keys[i]) === target) {
+        const val = String(ovMap[keys[i]] || '').trim();
+        if (val === '__SHIFT__') return '';
+        if (val) return val;
+      }
+    }
+    return String(b.assignee || '').trim();
+  }
+  function isAuthedOnShiftToday() {
+    if (!authed) return false;
+    const today = getTodayISO();
+    const ov = (state.dailyOverrides && state.dailyOverrides[today]) || null;
+    if (ov && Array.isArray(ov.roster) && ov.roster.length) {
+      return ov.roster.some(n => namesMatchStaff(n, authed));
+    }
+    if (Array.isArray(state.todayShiftStaff) && state.todayShiftStaff.length) {
+      return state.todayShiftStaff.some(n => namesMatchStaff(n, authed));
+    }
+    if (state.todayDayOff === true) return false;
+    const wd = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'][new Date().getDay()];
+    const dayPlan = (state.plans || []).find(p => p && p.day === wd);
+    const rawR = String((dayPlan && dayPlan.roster) || '').trim();
+    if (/^выходной$/i.test(rawR)) return false;
+    const cleaned = rawR.replace(/\([^)]*\)/g, ' ').trim();
+    if (!cleaned) return true;
+    const parts = cleaned.split(/[,;/+&]+/).map(x => x.trim()).filter(Boolean);
+    return !parts.length || parts.some(n => namesMatchStaff(n, authed));
+  }
+  function findDoneToday(blk, blkObj) {
     const target = normBlkName(blk);
     if (!target) return null;
+    const effA = blkObj ? getEffectiveAssignee(blkObj) : '';
     const todayLocal = getTodayISO();
     const todaySrv = String(state.serverDate || '').slice(0, 10);
     const match = (state.checklists || []).find((c) => {
       if (!c) return false;
       const cd = String(c.date || '').slice(0, 10);
       if (cd !== todayLocal && (!todaySrv || cd !== todaySrv)) return false;
-      return normBlkName(c.block) === target;
+      if (normBlkName(c.block) !== target) return false;
+      if (effA && !namesMatchStaff(c.who, effA)) return false;
+      return true;
     });
     if (match) return match;
+    if (effA && state.completedByBlockAndWho && typeof state.completedByBlockAndWho === 'object') {
+      const byKeys = Object.keys(state.completedByBlockAndWho);
+      for (let i = 0; i < byKeys.length; i++) {
+        const rec = state.completedByBlockAndWho[byKeys[i]];
+        if (!rec) continue;
+        const kBlk = normBlkName(byKeys[i].split('|')[0]);
+        if (kBlk === target && namesMatchStaff(rec.who, effA) && (!rec.date || rec.date === todayLocal || rec.date === todaySrv)) {
+          return rec;
+        }
+      }
+      return null;
+    }
     if (state.shiftCompletedBlocksToday && typeof state.shiftCompletedBlocksToday === 'object') {
       const keys = Object.keys(state.shiftCompletedBlocksToday);
       for (let i = 0; i < keys.length; i++) {
         if (normBlkName(keys[i]) === target) {
           const rec = state.shiftCompletedBlocksToday[keys[i]];
-          if (rec && (!rec.date || rec.date === todayLocal || rec.date === todaySrv)) return rec;
+          if (rec && (!rec.date || rec.date === todayLocal || rec.date === todaySrv)) {
+            if (effA && !namesMatchStaff(rec.who, effA)) continue;
+            return rec;
+          }
         }
       }
     }
     return null;
   }
-  function isDoneToday(blk) { return !!findDoneToday(blk); }
+  function isDoneToday(blk, blkObj) { return !!findDoneToday(blk, blkObj); }
   function isBlockScheduledForBarista(b) {
     if (!b || b.active === false) return false;
-    const assignee = String(b.assignee || '').trim().toLowerCase();
-    if (assignee && authed && String(authed).trim().toLowerCase() !== assignee && !String(authed).trim().toLowerCase().includes(assignee) && !assignee.includes(String(authed).trim().toLowerCase())) {
-      return false;
-    }
+    const isForced = !!(state.extensions && state.extensions[b.name] && state.extensions[b.name].forceOpen);
+    if (!isForced && blockTasks(b.name).length === 0) return false;
     const st = String(b.scheduleType || 'daily').trim().toLowerCase();
     if (st === 'weekly' && Array.isArray(b.scheduleDays) && b.scheduleDays.length) {
       const wd = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'][new Date().getDay()];
@@ -228,20 +289,23 @@ function initTheme(btnId) {
     if (st === 'date' && b.scheduleDate) {
       if (String(b.scheduleDate).slice(0, 10) !== getTodayISO()) return false;
     }
-    return true;
+    const effAssignee = getEffectiveAssignee(b);
+    if (effAssignee) {
+      return !!(authed && namesMatchStaff(authed, effAssignee));
+    }
+    return isAuthedOnShiftToday();
   }
   function getBlkSt(b) {
     if (!b || b.active === false) return { code:'off', label:'Отключён', cls:'', open:false };
     if (!isBlockScheduledForBarista(b)) {
-      const assignee = String(b.assignee || '').trim().toLowerCase();
-      const me = String(authed || '').trim().toLowerCase();
-      const wrongUser = !!(assignee && me && me !== assignee && !me.includes(assignee) && !assignee.includes(me));
+      const effAssignee = getEffectiveAssignee(b);
+      const wrongUser = !!(effAssignee && authed && !namesMatchStaff(authed, effAssignee));
       const lbl = wrongUser
-        ? ('Назначен: ' + b.assignee)
+        ? ('Назначен: ' + effAssignee)
         : (b.scheduleType === 'date' && b.scheduleDate ? ('На дату ' + b.scheduleDate) : 'Не по графику сегодня');
       return { open: false, code: 'sched', cls: '', label: lbl };
     }
-    const doneRec = authed ? findDoneToday(b.name) : null;
+    const doneRec = authed ? findDoneToday(b.name, b) : null;
     if (doneRec) {
       const meta = [doneRec.time, doneRec.who].filter(Boolean).join(' · ');
       return { code:'done', label: (doneRec.isLate ? 'Выполнено с опозд.' : 'Выполнено') + (meta ? ' (' + meta + ')' : ''), cls: doneRec.isLate ? 'warn' : 'good', open:false };
@@ -649,21 +713,22 @@ function render() {
       const welcomeHtml = welcomeBanner ? `<div class="card-soft" id="welcome-card" style="margin-bottom:4px;border:1px solid var(--good);display:flex;justify-content:space-between;align-items:center;gap:10px;"><div style="font-size:13px;"><b>👋 ${esc(welcomeBanner)}</b></div><button class="chip-btn" id="w-close" style="padding:3px 8px;">✕</button></div>` : '';
       const nc = state.blocks.filter(b=>!b.isCash && b.active!==false);
       const schedBlocks = nc.filter(b => isBlockScheduledForBarista(b));
-      const doneCnt = schedBlocks.filter(b=>isDoneToday(b.name, authed)).length;
+      const doneCnt = schedBlocks.filter(b=>isDoneToday(b.name, b)).length;
       const curBlk = finishedBlock ? null : ensureBlk();
 
-      // Screenshot 1: Таймлайн + clean ▾ chevron
+      // Screenshot 1: Таймлайн + clean ▾ chevron (strictly personal/on-shift blocks only)
       let h = `<button class="chip-btn" id="tg-st" style="width:100%;justify-content:space-between;padding:11px 16px;"><span>Таймлайн (${doneCnt}/${schedBlocks.length})</span><span style="font-size:14px;">${stagesOpen?'▴':'▾'}</span></button>`;
       if (stagesOpen) {
-        h += `<div class="stack">` + nc.map(b => {
+        h += `<div class="stack">` + (schedBlocks.length ? schedBlocks.map(b => {
           const st = getBlkSt(b);
-          return `<div class="card-soft" style="display:flex;justify-content:space-between;align-items:center;"><div><b>${esc(b.name)}</b> <span style="font-size:12px;color:var(--muted);">(${blockTasks(b.name).length})</span><div style="font-size:11.5px;color:var(--muted);">${b.openTime}–${b.deadline} · ${st.label}</div></div>${st.open?`<button class="chip-btn accent" data-pk="${esc(b.name)}">Открыть</button>`:`<span class="badge ${st.cls}">${st.code==='done'?'✓':'🔒'}</span>`}</div>`;
-        }).join('') + `</div>`;
+          const effA = getEffectiveAssignee(b);
+          return `<div class="card-soft" style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><div><b>${esc(b.name)}</b> <span style="font-size:12px;color:var(--muted);">(${blockTasks(b.name).length})</span> ${effA?'<span class="badge accent">👤 Личный</span>':''}<div style="font-size:11.5px;color:var(--muted);">${b.openTime}–${b.deadline} · ${st.label}</div></div>${st.open?`<button class="chip-btn accent" data-pk="${esc(b.name)}">Открыть</button>`:`<span class="badge ${st.cls}">${st.code==='done'?'✓':'🔒'}</span>`}</div>`;
+        }).join('') : `<div class="card-soft" style="text-align:center;font-size:13px;color:var(--muted);">${isAuthedOnShiftToday()?'На сегодня нет назначенных чек-листов':'Сегодня вы не в смене по графику'}</div>`) + `</div>`;
       }
 
       if (finishedBlock) {
         // Explicit completion screen — NEVER auto-jumps to next checklist!
-        const nextOpen = nc.find(b => getBlkSt(b).open);
+        const nextOpen = schedBlocks.find(b => getBlkSt(b).open);
         h += `<div class="step-card" style="text-align:center;padding:28px 18px;">
           <div style="font-size:36px;">✅</div>
           <h3 class="step-title">Чек-лист «${esc(finishedBlock)}» завершён</h3>
@@ -672,7 +737,7 @@ function render() {
           ${nextOpen ? `<button class="btn-lg soft" id="fin-next">Перейти к «${esc(nextOpen.name)}»</button>` : ''}
         </div>`;
       } else if (!curBlk) {
-        h += `<div class="step-card" style="text-align:center;padding:28px 18px;"><div style="font-size:30px;">☕</div><div class="step-title">Нет активных чек-листов</div></div>`;
+        h += `<div class="step-card" style="text-align:center;padding:28px 18px;"><div style="font-size:30px;">☕</div><div class="step-title">${schedBlocks.length ? 'Нет активных чек-листов' : (isAuthedOnShiftToday() ? 'На сегодня нет чек-листов' : 'Сегодня у вас выходной по графику')}</div></div>`;
       } else {
         const tasks = blockTasks(curBlk.name);
         if (confirmFinish) {
@@ -741,7 +806,7 @@ function render() {
       body.querySelectorAll('[data-pk]').forEach(b=>b.onclick=()=>{ activeBlock=b.dataset.pk; finishedBlock=''; confirmFinish=false; stepIdx=0; instOpen=true; stagesOpen=false; render(); });
       const ft = document.getElementById('fin-timeline'); if (ft) ft.onclick = () => { stagesOpen = true; render(); };
       const fnx = document.getElementById('fin-next'); if (fnx) fnx.onclick = () => {
-        const nextOpen = nc.find(b => getBlkSt(b).open);
+        const nextOpen = schedBlocks.find(b => getBlkSt(b).open);
         if (nextOpen) { activeBlock = nextOpen.name; finishedBlock = ''; confirmFinish = false; stepIdx = 0; instOpen = true; render(); }
       };
       const bi = document.getElementById('b-inst'); if (bi) bi.onclick = () => { instOpen = !instOpen; render(); };

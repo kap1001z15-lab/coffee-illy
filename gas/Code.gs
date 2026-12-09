@@ -1,6 +1,6 @@
 /**
  * Coffee Illy ERP & Checklist Server — Google Apps Script (V8)
- * Version: v100.5.0 (Production Hardened & Fast Sync)
+ * Version: v100.6.0 (Production Hardened & Fast Sync)
  *
  * Все секреты и ID хранятся исключительно в PropertiesService.getScriptProperties():
  * - SPREADSHEET_ID (опционально, если скрипт привязан к таблице — используется getActiveSpreadsheet())
@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION = 'v100.5.0';
+var SERVER_VERSION = 'v100.6.0';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -981,6 +981,7 @@ function doPost(e) {
     if (action === 'add_checklist_block') return idempotentJsonOut_(ss, body, addChecklistBlock_(ss, body), actorSess);
     if (action === 'delete_checklist_block') return idempotentJsonOut_(ss, body, deleteChecklistBlock_(ss, body), actorSess);
     if (action === 'save_daily_plans') return idempotentJsonOut_(ss, body, saveDailyPlans_(ss, body), actorSess);
+    if (action === 'save_daily_overrides') return idempotentJsonOut_(ss, body, saveDailyOverrides_(ss, body), actorSess);
     if (action === 'issue_staff_reset_code') return idempotentJsonOut_(ss, body, issueStaffResetCode_(ss, body), actorSess);
     if (action === 'save_staff_pins') return idempotentJsonOut_(ss, body, saveStaffPins_(ss, body), actorSess);
     if (action === 'save_good_deed') return idempotentJsonOut_(ss, body, saveGoodDeed_(ss, body), actorSess);
@@ -2468,6 +2469,34 @@ function buildStaffBootstrapDto_(ss, sess, sinceTs, reqBody) {
     return t && String(t.id || '') !== '__SYS_CONFIG_V19__' && String(t.title || '') !== '__SYS_SYNC__';
   }) : [];
 
+  var todayIsoBoot = isoDate_();
+  var todayWdBoot = getWeekdayRuV93_(new Date(), getAppTimeZone_());
+  var mapBoot = getSettingsMap_(ss);
+  var prBoot = getDailyPlansAndRosterFromSheet_(ss, mapBoot) || { dailyPlans: {}, shiftRoster: {} };
+  var resolvedShiftBoot = resolveTargetBaristasForDay_(ss, todayWdBoot, prBoot, todayIsoBoot);
+  var todayOvBoot = getDailyOverrideForDate_(todayIsoBoot);
+  var completedByBlockAndWho = {};
+  (Array.isArray(full.checklists) ? full.checklists : []).forEach(function(c) {
+    if (!c || String(c.date || '').slice(0, 10) !== todayIsoBoot) return;
+    var bNormC = normBlockKey_(c.block);
+    var whoC = String(c.who || '').trim();
+    if (!bNormC || !whoC) return;
+    completedByBlockAndWho[bNormC + '|' + whoC.toLowerCase()] = { date: todayIsoBoot, time: String(c.time || ''), who: whoC, status: String(c.status || 'Выполнено'), isLate: !!c.isLate };
+  });
+  try {
+    Object.keys(rawDrafts || {}).forEach(function(dk) {
+      var d = rawDrafts[dk];
+      if (!d || d.completed !== true || String(d.date || '').slice(0, 10) !== todayIsoBoot) return;
+      var bNormD = normBlockKey_(d.block);
+      var whoD = String(d.userName || '').trim();
+      if (!bNormD || !whoD) return;
+      var ck = bNormD + '|' + whoD.toLowerCase();
+      if (!completedByBlockAndWho[ck]) {
+        completedByBlockAndWho[ck] = { date: todayIsoBoot, time: '', who: whoD, status: 'Выполнено', isLate: false };
+      }
+    });
+  } catch (swErr) { swallow_('buildStaffBootstrapDto_byWho', swErr); }
+
   return {
     ok: true,
     v: full.v || 55,
@@ -2484,6 +2513,10 @@ function buildStaffBootstrapDto_(ss, sess, sinceTs, reqBody) {
     closeDeadline: full.closeDeadline,
     checklistBlocks: full.checklistBlocks || [],
     deadlineExtensions: full.deadlineExtensions || {},
+    dailyOverrides: (function() { var o = {}; o[todayIsoBoot] = todayOvBoot; return o; })(),
+    todayShiftStaff: (resolvedShiftBoot.staff || []).map(function(s) { return s.name; }),
+    todayDayOff: !!resolvedShiftBoot.dayOff,
+    completedByBlockAndWho: completedByBlockAndWho,
     shiftCompletedBlocksToday: (function() {
       var mapDone = {};
       var todayStr = isoDate_();
@@ -4011,6 +4044,19 @@ function getAdmin_(ss) {
     tgChat: PropertiesService.getScriptProperties().getProperty('TG_CHAT_ID_SECRET') || map.TG_CHAT || '',
     webappUrl: map.WEBAPP_URL || '',
     autopilotEnabled: PropertiesService.getScriptProperties().getProperty('AUTOPILOT_ENABLED') === '1',
+    dailyOverrides: getDailyOverridesMap_(),
+    todayShiftStaff: (function() {
+      var dtA = isoDate_();
+      var wdA = getWeekdayRuV93_(new Date(), getAppTimeZone_());
+      var prA = getDailyPlansAndRosterFromSheet_(ss, map) || { dailyPlans: {}, shiftRoster: {} };
+      return (resolveTargetBaristasForDay_(ss, wdA, prA, dtA).staff || []).map(function(s) { return s.name; });
+    })(),
+    todayDayOff: (function() {
+      var dtA = isoDate_();
+      var wdA = getWeekdayRuV93_(new Date(), getAppTimeZone_());
+      var prA = getDailyPlansAndRosterFromSheet_(ss, map) || { dailyPlans: {}, shiftRoster: {} };
+      return !!resolveTargetBaristasForDay_(ss, wdA, prA, dtA).dayOff;
+    })(),
     serverTime: Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm'),
     settings: getSettingsArray_(map)
   };
@@ -4429,6 +4475,106 @@ function writeDailyPlansSheet_(ss, plans, roster) {
     try { sh.deleteRows(2, lastRow - 1); } catch (swErr) { swallow_('writeDailyPlansSheet_', swErr); }
   }
   rows.forEach(function(r) { sh.appendRow(safeRow_(r)); });
+}
+
+function namesMatchStaff_(a, b) {
+  var sa = String(a || '').trim().toLowerCase().replace(/[«»"'()]/g, '');
+  var sb = String(b || '').trim().toLowerCase().replace(/[«»"'()]/g, '');
+  if (!sa || !sb) return false;
+  if (sa === sb || sa.indexOf(sb) >= 0 || sb.indexOf(sa) >= 0) return true;
+  var fa = sa.split(/\s+/)[0];
+  var fb = sb.split(/\s+/)[0];
+  return !!(fa && fb && fa === fb);
+}
+
+function getDailyOverridesMap_() {
+  var m = getJsonProp_('COFFEE_DAILY_OVERRIDES_JSON', {});
+  return (m && typeof m === 'object' && !Array.isArray(m)) ? m : {};
+}
+
+function getDailyOverrideForDate_(isoDate) {
+  var dt = String(isoDate || isoDate_()).slice(0, 10);
+  var all = getDailyOverridesMap_();
+  var rec = all[dt];
+  if (!rec || typeof rec !== 'object') return { roster: null, assignees: {} };
+  return {
+    roster: Array.isArray(rec.roster) ? rec.roster.slice() : null,
+    assignees: (rec.assignees && typeof rec.assignees === 'object' && !Array.isArray(rec.assignees)) ? rec.assignees : {}
+  };
+}
+
+function getEffectiveBlockAssignee_(block, dayOverride) {
+  var bName = String((block && block.name) || '').trim();
+  var bNorm = normBlockKey_(bName);
+  var ovMap = (dayOverride && dayOverride.assignees && typeof dayOverride.assignees === 'object') ? dayOverride.assignees : {};
+  var ovKeys = Object.keys(ovMap);
+  for (var i = 0; i < ovKeys.length; i++) {
+    if (normBlockKey_(ovKeys[i]) === bNorm) {
+      var val = String(ovMap[ovKeys[i]] || '').trim();
+      if (val === '__SHIFT__') return '';
+      if (val) return val;
+    }
+  }
+  return String((block && block.assignee) || '').trim();
+}
+
+function getBlockTaskCountsMap_(ss) {
+  var counts = {};
+  var sh = ss ? ss.getSheetByName('Задачи') : null;
+  if (!sh || sh.getLastRow() <= 1) return counts;
+  var rows = sh.getDataRange().getValues();
+  for (var i = 1; i < rows.length; i++) {
+    var r = rows[i];
+    var id = String(r[0] || '').trim();
+    var title = String(r[3] || '').trim();
+    if (!title || id === '__SYS_CONFIG_V19__' || title === '__SYS_SYNC__') continue;
+    var actRaw = String(r[7] == null ? 'да' : r[7]).trim().toLowerCase();
+    if (actRaw === 'нет' || actRaw === 'false' || actRaw === '0') continue;
+    var bk = normBlockKey_(r[1] || 'Открытие');
+    if (bk) counts[bk] = (counts[bk] || 0) + 1;
+  }
+  return counts;
+}
+
+function saveDailyOverrides_(ss, b) {
+  var dt = String((b && b.date) || isoDate_()).trim().slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dt)) dt = isoDate_();
+  var all = getDailyOverridesMap_();
+  var prev = (all[dt] && typeof all[dt] === 'object') ? all[dt] : { roster: null, assignees: {} };
+  var nextRoster = prev.roster || null;
+  if (b && b.roster !== undefined) {
+    if (b.roster === null) {
+      nextRoster = null;
+    } else if (Array.isArray(b.roster)) {
+      nextRoster = b.roster.map(function(x) { return String(x || '').trim(); }).filter(Boolean);
+    }
+  }
+  var nextAssignees = Object.assign({}, prev.assignees || {});
+  if (b && b.assignees && typeof b.assignees === 'object') {
+    Object.keys(b.assignees).forEach(function(k) {
+      var cleanK = String(k || '').trim();
+      if (!cleanK) return;
+      var val = String(b.assignees[k] == null ? '' : b.assignees[k]).trim();
+      if (!val) {
+        delete nextAssignees[cleanK];
+      } else {
+        nextAssignees[cleanK] = val;
+      }
+    });
+  }
+  if ((!nextRoster || !nextRoster.length) && !Object.keys(nextAssignees).length) {
+    delete all[dt];
+  } else {
+    all[dt] = { roster: (nextRoster && nextRoster.length) ? nextRoster : null, assignees: nextAssignees, updatedAt: Date.now() };
+  }
+  var cutoffMs = Date.now() - 3 * 86400000;
+  Object.keys(all).forEach(function(k) {
+    var kMs = new Date(k + 'T23:59:59Z').getTime();
+    if (!isNaN(kMs) && kMs < cutoffMs) delete all[k];
+  });
+  setJsonProp_('COFFEE_DAILY_OVERRIDES_JSON', all);
+  var rev = bumpDataRev_();
+  return { ok: true, date: dt, dailyOverrides: all[dt] || { roster: null, assignees: {} }, rev: rev };
 }
 
 function saveDailyPlans_(ss, b) {
@@ -5843,6 +5989,20 @@ function submitChecklist_(ss, b) {
   var sh = ss.getSheetByName('Чек-листы');
   var dt = isoDate_();
   var tm = Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm');
+  var blkName = String((b && b.block) || 'Открытие').trim();
+  var mapChk = getSettingsMap_(ss);
+  var blkListChk = getChecklistBlocksFromSheet_(ss, mapChk) || [];
+  var blkObjChk = null;
+  for (var bi = 0; bi < blkListChk.length; bi++) {
+    if (blkListChk[bi] && normBlockKey_(blkListChk[bi].name) === normBlockKey_(blkName)) {
+      blkObjChk = blkListChk[bi];
+      break;
+    }
+  }
+  var effAssigneeChk = getEffectiveBlockAssignee_(blkObjChk || { name: blkName }, getDailyOverrideForDate_(dt));
+  if (effAssigneeChk && !namesMatchStaff_(b.userName, effAssigneeChk)) {
+    return { ok: false, error: 'FORBIDDEN: Чек-лист «' + blkName + '» назначен на ' + effAssigneeChk };
+  }
   var items = b.items || [];
   var probs = items.filter(function(x) { return x && x.isIncident; });
   var phs = [];
@@ -6273,6 +6433,22 @@ function pruneEphemeralProps_(nowMs) {
     }
   } catch (e3) { swallow_('pruneEphemeralProps_expiry', e3); }
 
+  try {
+    var ovAll = getDailyOverridesMap_();
+    var ovKeys = Object.keys(ovAll);
+    var ovCut = now - 3 * 86400000;
+    var ovChanged = false;
+    for (var okIdx = 0; okIdx < ovKeys.length; okIdx++) {
+      var okDt = ovKeys[okIdx];
+      var okMs = new Date(okDt + 'T23:59:59Z').getTime();
+      if (!isNaN(okMs) && okMs < ovCut) {
+        delete ovAll[okDt];
+        ovChanged = true;
+      }
+    }
+    if (ovChanged) setJsonProp_('COFFEE_DAILY_OVERRIDES_JSON', ovAll);
+  } catch (e4) { swallow_('pruneEphemeralProps_overrides', e4); }
+
   return { prunedDrafts: prunedDrafts, prunedActive: prunedActive, prunedExpiry: prunedExpiry };
 }
 
@@ -6408,10 +6584,14 @@ function getExtForBlock_(extMap, today, blockName) {
   return null;
 }
 
-function isBlockCompletedToday_(ss, chksToday, today, blockName) {
+function isBlockCompletedToday_(ss, chksToday, today, blockName, requiredAssignee) {
   var target = normBlockKey_(blockName);
   if (!target) return false;
-  if (Array.isArray(chksToday) && chksToday.some(function(c) { return normBlockKey_(c && c.block) === target; })) {
+  var reqA = String(requiredAssignee || '').trim();
+  if (Array.isArray(chksToday) && chksToday.some(function(c) {
+    if (!c || normBlockKey_(c.block) !== target) return false;
+    return !reqA || namesMatchStaff_(c.who, reqA);
+  })) {
     return true;
   }
   // Резервная проверка по завершённым черновикам (исключает ложную просрочку при задержке чтения листа)
@@ -6421,7 +6601,7 @@ function isBlockCompletedToday_(ss, chksToday, today, blockName) {
     for (var i = 0; i < dKeys.length; i++) {
       var d = drafts[dKeys[i]];
       if (d && d.completed === true && String(d.date || '').slice(0, 10) === today && normBlockKey_(d.block) === target) {
-        return true;
+        if (!reqA || namesMatchStaff_(d.userName, reqA)) return true;
       }
     }
   } catch (swErr) { swallow_('isBlockCompletedToday_', swErr); }
@@ -6438,7 +6618,7 @@ function getTgNotifPrefs_(map) {
     onOpen: String(map.TG_NOTIFY_OPEN || 'да').toLowerCase() !== 'нет',
     preDeadline: String(map.TG_NOTIFY_PRE_DEADLINE || 'да').toLowerCase() !== 'нет',
     overdue: String(map.TG_NOTIFY_OVERDUE || 'да').toLowerCase() !== 'нет',
-    quietEnd: String(map.TG_QUIET_END || '07:30').trim() || '07:30',
+    quietEnd: String(map.TG_QUIET_END || '06:00').trim() || '06:00',
     quietStart: String(map.TG_QUIET_START || '23:30').trim() || '23:30',
     cooldownMin: cool
   };
@@ -6483,7 +6663,7 @@ function saveStaffNotifPrefs_(ss, body, actorSess) {
   var cool = parseInt(body.cooldownMin, 10);
   if (isNaN(cool) || cool < 0) cool = 30;
   if (cool > 180) cool = 180;
-  var qEnd = String(body.quietEnd || '07:30').trim();
+  var qEnd = String(body.quietEnd || '06:00').trim();
   var qStart = String(body.quietStart || '23:30').trim();
   if (!/^\d{2}:\d{2}$/.test(qEnd)) qEnd = '07:30';
   if (!/^\d{2}:\d{2}$/.test(qStart)) qStart = '23:30';
@@ -6608,7 +6788,10 @@ function cronCheckDeadlinesAndDigest(opts) {
     var extMap = {};
     try { extMap = JSON.parse(map.DEADLINE_EXTENSIONS_JSON || '{}') || {}; } catch (swErr) { swallow_('cronCheckDeadlinesAndDigest', swErr); }
     var pr = getDailyPlansAndRosterFromSheet_(ss, map) || { dailyPlans: {}, shiftRoster: {} };
-    var resolved = resolveTargetBaristasForDay_(ss, weekday, pr);
+    var resolved = resolveTargetBaristasForDay_(ss, weekday, pr, today);
+    var todayOvCron = getDailyOverrideForDate_(today);
+    var taskCountsCron = getBlockTaskCountsMap_(ss);
+    var hasTaskCountsCron = Object.keys(taskCountsCron).length > 0;
 
     var nPrefs = getTgNotifPrefs_(map);
     var staffPrefsMap = getStaffNotifPrefsMap_();
@@ -6619,21 +6802,23 @@ function cronCheckDeadlinesAndDigest(opts) {
       if (!nPrefs.overdue) return;
       if (!b || b.active === false || b.isCash || String(b.name || '').toLowerCase() === 'касса') return;
       if (!isBlockScheduledForDate_(b, today, weekday)) return;
+      if (hasTaskCountsCron && !(taskCountsCron[normBlockKey_(b.name)] > 0)) return;
       var ext = getExtForBlock_(extMap, today, b.name);
       var effDeadline = (ext && ext.until) ? String(ext.until) : String(b.deadline || '22:00');
       var deadMin = hhmmToMinV93_(effDeadline);
       if (deadMin < 0 || nowMin <= deadMin) return;
 
-      var done = isBlockCompletedToday_(ss, chksToday, today, b.name);
+      var effAssignee = getEffectiveBlockAssignee_(b, todayOvCron);
+      var done = isBlockCompletedToday_(ss, chksToday, today, b.name, effAssignee);
       var alertKey = 'CRON_OVERDUE_' + today + '_' + normBlockKey_(b.name);
       var legacyKey = 'CRON_OVERDUE_' + today + '_' + b.name;
       if (!done && (opts.force || (!props.getProperty(alertKey) && !props.getProperty(legacyKey)))) {
         props.setProperty(alertKey, hm);
-        var blkOvStaff = resolveBlockRecipients_(ss, b, resolved.staff);
-        var staffLabel = (b.assignee || (blkOvStaff.length ? blkOvStaff.map(function(s) { return s.name; }).join(', ') : 'не назначен'));
+        var blkOvStaff = effAssignee ? resolveBlockRecipients_(ss, { assignee: effAssignee }, []) : resolveBlockRecipients_(ss, b, resolved.staff);
+        var staffLabel = (effAssignee || (blkOvStaff.length ? blkOvStaff.map(function(s) { return s.name; }).join(', ') : 'не назначен'));
         adminOverdueItems.push({ block: b, effDeadline: effDeadline, staffLabel: staffLabel });
 
-        if ((!resolved.dayOff || b.assignee) && blkOvStaff.length) {
+        if ((!resolved.dayOff || effAssignee) && blkOvStaff.length) {
           blkOvStaff.forEach(function(emp) {
             var chatId = extractNumericTgId_(emp.tgId);
             if (!chatId) return;
@@ -7342,12 +7527,19 @@ function resolveStaffTelegramChatId_(ss, staffNameRaw) {
   return '';
 }
 
-function resolveTargetBaristasForDay_(ss, weekday, pr) {
+function resolveTargetBaristasForDay_(ss, weekday, pr, todayIso) {
   pr = pr || getDailyPlansAndRosterFromSheet_(ss, getSettingsMap_(ss)) || { dailyPlans: {}, shiftRoster: {} };
   var allStaff = (getStaffList_(ss) || []).filter(function(s) {
     return s && s.active !== false && String(s.active || 'да').toLowerCase() !== 'нет' && normTgNumericId_(s.tgId);
   });
   var presence = getStaffPresenceToday_(ss) || {};
+  var ov = getDailyOverrideForDate_(todayIso || isoDate_());
+  if (Array.isArray(ov.roster) && ov.roster.length) {
+    var ovMatched = allStaff.filter(function(s) {
+      return ov.roster.some(function(rn) { return namesMatchStaff_(s.name, rn); });
+    });
+    return { dayOff: false, staff: ovMatched, rosterRaw: ov.roster.join(' + '), isOverride: true };
+  }
 
   var rRaw = (pr.shiftRoster && pr.shiftRoster[weekday]) || (pr.dailyPlans && pr.dailyPlans[weekday] && pr.dailyPlans[weekday].roster) || '';
   var rStr = Array.isArray(rRaw) ? rRaw.join(', ') : String(rRaw || '').trim();
@@ -7480,21 +7672,31 @@ function checkAndNotifyChecklistWindows_(ss, opts) {
 
   var map = getSettingsMap_(ss);
   var nPrefs = getTgNotifPrefs_(map);
-  if (!opts.ignoreQuietHours && isQuietTimeNow_(nowMin, nPrefs)) {
-    return { ok: true, date: today, time: hm, weekday: weekday, quietHours: true, sent: [], skipped: [{ reason: 'quiet_hours', quietEnd: nPrefs.quietEnd, quietStart: nPrefs.quietStart }] };
-  }
-
   var loc = map.LOCATION || 'ILLY';
   var blocks = getChecklistBlocksFromSheet_(ss, map) || [];
   var chksToday = getChecklistsLogFromSheet_(ss).filter(function(c) { return String(c.date || '').slice(0, 10) === today; });
   var pr = getDailyPlansAndRosterFromSheet_(ss, map) || { dailyPlans: {}, shiftRoster: {} };
   var extMap = {};
   try { extMap = JSON.parse(map.DEADLINE_EXTENSIONS_JSON || '{}') || {}; } catch (swErr) { swallow_('checkAndNotifyChecklistWindows_', swErr); }
+  var todayOv = getDailyOverrideForDate_(today);
+  var taskCounts = getBlockTaskCountsMap_(ss);
+  var hasTaskCounts = Object.keys(taskCounts).length > 0;
 
-  var resolved = resolveTargetBaristasForDay_(ss, weekday, pr);
-  if (resolved.dayOff && !opts.force) {
-    return { ok: true, date: today, time: hm, weekday: weekday, dayOff: true, sent: [], skipped: [{ reason: 'day_off' }] };
+  var anyScheduledWindowActive = blocks.some(function(b) {
+    if (!b || b.active === false || b.isCash || String(b.name || '').toLowerCase() === 'касса') return false;
+    if (!isBlockScheduledForDate_(b, today, weekday)) return false;
+    if (hasTaskCounts && !(taskCounts[normBlockKey_(b.name)] > 0)) return false;
+    var ext = getExtForBlock_(extMap, today, b.name);
+    var openMin = hhmmToMinV93_((ext && ext.openFrom) ? String(ext.openFrom) : String(b.openTime || '08:00'));
+    var deadMin = hhmmToMinV93_((ext && ext.until) ? String(ext.until) : String(b.deadline || '22:00'));
+    return openMin >= 0 && deadMin >= 0 && nowMin >= (openMin - 15) && nowMin <= deadMin;
+  });
+
+  if (!opts.ignoreQuietHours && (nowMin < 360 || !anyScheduledWindowActive) && isQuietTimeNow_(nowMin, nPrefs)) {
+    return { ok: true, date: today, time: hm, weekday: weekday, quietHours: true, sent: [], skipped: [{ reason: 'quiet_hours', quietEnd: nPrefs.quietEnd, quietStart: nPrefs.quietStart }] };
   }
+
+  var resolved = resolveTargetBaristasForDay_(ss, weekday, pr, today);
   var targetStaff = resolved.staff;
 
   var props = PropertiesService.getScriptProperties();
@@ -7516,6 +7718,15 @@ function checkAndNotifyChecklistWindows_(ss, opts) {
       skipped.push({ block: b.name, reason: 'not_scheduled_today' });
       return;
     }
+    if (hasTaskCounts && !(taskCounts[normBlockKey_(b.name)] > 0)) {
+      skipped.push({ block: b.name, reason: 'no_tasks' });
+      return;
+    }
+    var effAssignee = getEffectiveBlockAssignee_(b, todayOv);
+    if (resolved.dayOff && !effAssignee && !opts.force) {
+      skipped.push({ block: b.name, reason: 'day_off' });
+      return;
+    }
     var ext = getExtForBlock_(extMap, today, b.name);
     var effOpen = (ext && ext.openFrom) ? String(ext.openFrom) : String(b.openTime || '08:00');
     var effDeadline = (ext && ext.until) ? String(ext.until) : String(b.deadline || '22:00');
@@ -7523,7 +7734,7 @@ function checkAndNotifyChecklistWindows_(ss, opts) {
     var deadMin = hhmmToMinV93_(effDeadline);
     if (openMin < 0 || deadMin < 0) return;
 
-    if (isBlockCompletedToday_(ss, chksToday, today, b.name)) {
+    if (isBlockCompletedToday_(ss, chksToday, today, b.name, effAssignee)) {
       skipped.push({ block: b.name, reason: 'already_done' });
       return;
     }
@@ -7540,15 +7751,17 @@ function checkAndNotifyChecklistWindows_(ss, opts) {
       return;
     }
 
-    var blkTargets = resolveBlockRecipients_(ss, b, targetStaff);
+    var blkTargets = effAssignee ? resolveBlockRecipients_(ss, { assignee: effAssignee }, []) : targetStaff;
     var bNorm = normBlockKey_(b.name);
     blkTargets.forEach(function(emp) {
       var empPrefs = getEffectiveStaffNotifPrefs_(nPrefs, emp.name, staffPrefsMap);
+      var rawStaffPref = staffPrefsMap[emp.name] || staffPrefsMap[String(emp.name || '').trim().toLowerCase()];
+      var hasPersonalQuiet = !!(rawStaffPref && (rawStaffPref.quietEnd || rawStaffPref.quietStart));
       if (!opts.force && !empPrefs.enabled) {
         skipped.push({ block: b.name, stage: stage, staff: emp.name, reason: 'muted_by_staff' });
         return;
       }
-      if (!opts.ignoreQuietHours && !opts.force && isQuietTimeNow_(nowMin, empPrefs)) {
+      if (!opts.ignoreQuietHours && !opts.force && hasPersonalQuiet && isQuietTimeNow_(nowMin, empPrefs)) {
         skipped.push({ block: b.name, stage: stage, staff: emp.name, reason: 'staff_quiet_hours' });
         return;
       }
