@@ -19,6 +19,7 @@ const jsFiles = [
   'js/time-picker.js',
   'js/custom-select.js',
   'js/sw-register.js',
+  'js/ai-advisor.js',
   'js/app-dashboard.js',
   'js/app-index.js'
 ];

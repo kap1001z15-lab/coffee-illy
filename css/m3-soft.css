@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Coffee Illy ERP & Checklist — Material 3 Soft Cross-Platform Styles (v100.7.1)
+   Coffee Illy ERP & Checklist — Material 3 Soft Cross-Platform Styles (v100.8.0)
    Поддержка: Android, iOS (safe-area), macOS, Windows (клавиатура/мышь),
    Светлая / Тёмная / Авто тема, Accessibility (focus-visible, >=44px touch targets)
    ========================================================================== */
@@ -2105,7 +2105,7 @@ html.is-tg-webapp .shell {
 }
 
 /* ==========================================================================
-   v100.7.1 Universal Responsive & Anti-Overflow System (Phone / Tablet / PC / TG)
+   v100.8.0 Universal Responsive & Anti-Overflow System (Phone / Tablet / PC / TG)
    ========================================================================== */
 html, body {
   max-width: 100%;
@@ -2237,7 +2237,7 @@ html, body {
 
 
 /* ==========================================================================
-   Coffee Illy ERP — Unslop Editorial Design System (v100.7.1)
+   Coffee Illy ERP — Unslop Editorial Design System (v100.8.0)
    Чистая иерархия, 1px hairline-поверхности без «нейро-свечения»,
    высокий контраст (WCAG AA/AAA), tabular-nums, 44px touch-targets,
    единый тёплый терракотовый акцент для главного действия.
@@ -2396,7 +2396,7 @@ h1, h2, h3, .card-title, .kpi-val, .brand-title, .sec-title {
 /* Bento & Modal base rules remain coordinated with Liquid Glass sheet tokens above */
 
 /* ==========================================================================
-   v100.7.1 Unified Apple iOS 26 Liquid Glass Design System
+   v100.8.0 Unified Apple iOS 26 Liquid Glass Design System
    Единый стиль для Terminal и Dashboard (Phone / Tablet / PC / TG Mini App):
    - Translucent glass refraction & specular rims (Light & Dark)
    - iPhone capsule buttons, spring physics & segmented tracks
@@ -2735,7 +2735,7 @@ body {
   }
 }
 
-/* === v100.7.1 Side Navigation Drawer (1C / iiko style) === */
+/* === v100.8.0 Side Navigation Drawer (1C / iiko style) === */
 .nav-drawer-bg {
   position: fixed;
   inset: 0;
@@ -2830,7 +2830,7 @@ body {
   }
 }
 
-/* === v100.7.1 Checklist Task Swipe / Long-Press Delete === */
+/* === v100.8.0 Checklist Task Swipe / Long-Press Delete === */
 .swipe-row {
   touch-action: pan-y;
   transition: transform 0.18s ease, background-color 0.15s ease;
@@ -2856,7 +2856,7 @@ body {
 }
 
 /* ==========================================================================
-   v100.7.1 Cross-Device Adaptation (Phone / Tablet / Laptop / Desktop · iOS / Android)
+   v100.8.0 Cross-Device Adaptation (Phone / Tablet / Laptop / Desktop · iOS / Android)
    + Strict Phone-Only Telegram Mini App Mode (html.is-tg-webapp)
    ========================================================================== */
 
@@ -3178,7 +3178,7 @@ html.is-tg-webapp .toast {
 }
 
 /* ==========================================================================
-   v100.7.1 Dashboard Interface Configurator (Bento Grid · Drag-and-Drop · Collapse)
+   v100.8.0 Dashboard Interface Configurator (Bento Grid · Drag-and-Drop · Collapse)
    ========================================================================== */
 .dash-bento-canvas {
   display: grid;
@@ -3334,4 +3334,137 @@ html.is-tg-webapp .toast {
 }
 html.is-tg-webapp .dash-w-size {
   display: none !important;
+}
+
+/* === v100.8.0 AI Advisor Liquid Glass UI === */
+.adv-score-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  font-weight: 800;
+  font-size: 14px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  border: 1px solid rgba(196, 120, 74, 0.28);
+}
+.adv-score-badge.is-good {
+  background: rgba(46, 160, 67, 0.14);
+  color: var(--good);
+  border-color: rgba(46, 160, 67, 0.35);
+}
+.adv-score-badge.is-warn {
+  background: rgba(210, 153, 34, 0.15);
+  color: var(--warn);
+  border-color: rgba(210, 153, 34, 0.35);
+}
+.adv-sub-bars {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 10px;
+  margin-top: 10px;
+}
+.adv-sub-item {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 8px 10px;
+}
+.adv-sub-track {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(128, 128, 128, 0.16);
+  overflow: hidden;
+  margin-top: 6px;
+}
+.adv-sub-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+.adv-chip-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.adv-card {
+  border-radius: 16px;
+  padding: 11px 13px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--accent);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.adv-card.is-critical { border-left-color: var(--bad); }
+.adv-card.is-warn { border-left-color: var(--warn); }
+.adv-card.is-growth { border-left-color: var(--good); }
+.adv-card.is-info { border-left-color: var(--accent); }
+.adv-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.adv-card-title {
+  font-weight: 700;
+  font-size: 13.5px;
+  line-height: 1.3;
+}
+.adv-card-metric {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.adv-card-detail {
+  font-size: 12.5px;
+  color: var(--muted);
+  line-height: 1.42;
+}
+.adv-answer-box {
+  margin-top: 10px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+}
+.adv-hour-bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 5px;
+  height: 135px;
+  padding: 12px 4px 4px;
+  overflow-x: auto;
+}
+.adv-hr-col {
+  flex: 1 0 28px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  height: 100%;
+  justify-content: flex-end;
+}
+.adv-hr-val {
+  font-size: 10px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.adv-hr-bar {
+  width: 100%;
+  max-width: 24px;
+  border-radius: 6px 6px 3px 3px;
+  background: var(--accent);
+  opacity: 0.78;
+  min-height: 4px;
+}
+.adv-hr-bar.is-peak { background: var(--good); opacity: 1; }
+.adv-hr-bar.is-dead { background: var(--bad); opacity: 0.55; }
+.adv-hr-lbl {
+  font-size: 10px;
+  color: var(--muted);
 }

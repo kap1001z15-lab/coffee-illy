@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION = 'v100.7.1';
+var SERVER_VERSION = 'v100.8.0';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -3662,6 +3662,55 @@ function getAdminCachedRo_(ss) {
   return dto;
 }
 
+function computeTxAnalytics_(ss) {
+  try {
+    var sh = ss.getSheetByName('Транзакции');
+    if (!sh || sh.getLastRow() <= 1) return null;
+    var rows = sh.getDataRange().getValues();
+    var hourly = {};
+    var buckets = { lt20: 0, b20_35: 0, b36_60: 0, gt60: 0 };
+    var daysMap = {};
+    var totalChecks = 0;
+    var totalRev = 0;
+    for (var i = 1; i < rows.length; i++) {
+      var r = rows[i];
+      if (!r[0]) continue;
+      var dt = fmtIso_(r[0]);
+      var amt = parseRubNum_(r[4]);
+      if (!dt || !isFinite(amt) || amt <= 0) continue;
+      daysMap[dt] = true;
+      totalChecks++;
+      totalRev += amt;
+      if (amt < 20) buckets.lt20++;
+      else if (amt <= 35) buckets.b20_35++;
+      else if (amt <= 60) buckets.b36_60++;
+      else buckets.gt60++;
+      var tm = fmtTime_(r[1]);
+      var hr = tm ? String(tm).split(':')[0] : '';
+      if (hr.length === 1) hr = '0' + hr;
+      if (/^\d{2}$/.test(hr)) {
+        if (!hourly[hr]) hourly[hr] = { c: 0, s: 0 };
+        hourly[hr].c++;
+        hourly[hr].s += amt;
+      }
+    }
+    if (!totalChecks) return null;
+    Object.keys(hourly).forEach(function(k) {
+      hourly[k].s = Math.round(hourly[k].s * 100) / 100;
+    });
+    return {
+      totalChecks: totalChecks,
+      totalRev: Math.round(totalRev * 100) / 100,
+      daysCount: Object.keys(daysMap).length,
+      hourly: hourly,
+      buckets: buckets
+    };
+  } catch (swErr) {
+    swallow_('computeTxAnalytics_', swErr);
+    return null;
+  }
+}
+
 function getAdmin_(ss) {
   var map = getSettingsMap_(ss);
   var shT = ss.getSheetByName('Задачи').getDataRange().getValues();
@@ -4000,6 +4049,7 @@ function getAdmin_(ss) {
     cash: cash.reverse(),
     productsByDate: productsByDate,
     salesLog: salesLog,
+    txAnalytics: computeTxAnalytics_(ss),
     expenses: expenses.reverse(),
     incidents: incidents.reverse(),
     announcements: getAnnouncements_(ss),

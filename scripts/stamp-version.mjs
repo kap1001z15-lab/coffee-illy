@@ -58,7 +58,7 @@ updateFile('gas/Code.gs', (s) =>
 for (const rel of [
   'index.html', 'dashboard.html', 'owner.html',
   'config.js', 'config.example.js',
-  'js/shared-ui.js', 'js/app-index.js', 'js/app-dashboard.js',
+  'js/shared-ui.js', 'js/app-index.js', 'js/ai-advisor.js', 'js/app-dashboard.js',
   'js/cloud-sync.js', 'js/sw-register.js', 'js/camera.js',
   'js/pos-csv-parser.js', 'js/custom-select.js', 'js/time-picker.js',
   'js/owner-redirect.js', 'css/m3-soft.css'

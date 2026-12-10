@@ -29,7 +29,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v100.7.1 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v100.8.0 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -55,6 +55,7 @@ function saveSharedState(st, actor, desc) {
     try {
       const slim = Object.assign({}, st, {
         salesLog: Array.isArray(st.salesLog) ? st.salesLog.slice(0, 600) : [],
+        txAnalytics: st.txAnalytics || null,
         auditLog: Array.isArray(st.auditLog) ? st.auditLog.slice(0, 30) : [],
         inventoryMoves: Array.isArray(st.inventoryMoves) ? st.inventoryMoves.slice(0, 150) : []
       });
@@ -101,6 +102,7 @@ function initTheme(btnId) {
   let dateFilterOpen = false;
   const TAB_META = {
     overview: { ico: '📊', label: 'Обзор' },
+    advisor: { ico: '🧠', label: 'Советник' },
     sales: { ico: '📈', label: 'Продажи' },
     finances: { ico: '💰', label: 'Финансы' },
     planning: { ico: '📅', label: 'Смены и планы' },
@@ -115,17 +117,26 @@ function initTheme(btnId) {
     return /реш|закр|resolved|closed/i.test(String((inc && inc.status) || ''));
   }
 
-  // === v100.7.1 Per-Window Dashboard Interface Configurator ===
+  // === v100.8.0 Per-Window Dashboard Interface Configurator ===
   const LAYOUT_STORE_KEY = 'coffee_illy_v107_dash_layout';
-  const ALL_NAV_TABS = ['overview', 'sales', 'finances', 'planning', 'warehouse', 'checklists', 'incidents', 'team', 'import', 'settings'];
+  const ALL_NAV_TABS = ['overview', 'advisor', 'sales', 'finances', 'planning', 'warehouse', 'checklists', 'incidents', 'team', 'import', 'settings'];
   const DASH_WIDGET_DEFS = {
     overview: [
       { id: 'brief', title: '⚡ Сводка и флаги' },
+      { id: 'advisor', title: '🧠 Советник владельца' },
       { id: 'mgr_bar', title: '👤 Панель управляющего' },
       { id: 'kpi', title: '📌 Ключевые KPI' },
       { id: 'chart', title: '📈 Динамика выручки' },
       { id: 'pos_diff', title: '⚖️ POS vs Касса' },
       { id: 'team_shift', title: '👥 Команда на смене' }
+    ],
+    advisor: [
+      { id: 'health', title: '🧠 Индекс здоровья и потенциал' },
+      { id: 'ask', title: '💬 Спросить Советника' },
+      { id: 'actions', title: '🎯 Приоритетные рекомендации' },
+      { id: 'weekday_matrix', title: '📅 Матрица планов (Пн–Вс)' },
+      { id: 'hourly_profile', title: '🕒 Почасовой профиль трафика' },
+      { id: 'team_bench', title: '👥 Сравнение бариста' }
     ],
     sales: [
       { id: 'kpi', title: '📌 KPI продаж и COGS' },
@@ -714,7 +725,7 @@ function initTheme(btnId) {
     const dfBtn = document.getElementById('date-filter-btn');
     const dfLbl = document.getElementById('date-filter-lbl');
     if (dfLbl) dfLbl.textContent = rng.short || rng.label;
-    const hideDateTab = ['warehouse', 'settings', 'import', 'planning'].includes(tab);
+    const hideDateTab = ['warehouse', 'settings', 'import', 'planning'].includes(tab) || tab === 'advisor';
     if (dfBtn) {
       dfBtn.style.display = (hideDateTab || !adminUnlocked) ? 'none' : '';
       dfBtn.classList.toggle('accent', !hideDateTab && dateFilterOpen);
@@ -1601,6 +1612,15 @@ function initTheme(btnId) {
     document.getElementById('cnt-inc').textContent = openIncs;
     const csEl = document.getElementById('cnt-sales'); if (csEl) csEl.textContent = salesQtyTotal || fSales.length;
     const cwEl = document.getElementById('cnt-wh'); if (cwEl) { cwEl.textContent = lowStockCount ? ('!' + lowStockCount) : invAll.length; cwEl.className = 'badge ' + (lowStockCount ? 'bad' : ''); }
+    const advLive = (window.CoffeeAdvisor && typeof window.CoffeeAdvisor.analyze === 'function')
+      ? window.CoffeeAdvisor.analyze(state, { managerOnly: isManagerRole, todayIso: getTodayISO() })
+      : null;
+    const advAlertCount = advLive ? (advLive.insights || []).filter(x => x.severity === 'critical' || x.severity === 'warn').length : 0;
+    const cAdvEl = document.getElementById('cnt-adv');
+    if (cAdvEl) {
+      cAdvEl.textContent = advAlertCount || (advLive ? (advLive.insights || []).length : 0);
+      cAdvEl.className = 'badge ' + (advAlertCount ? 'warn' : 'accent');
+    }
     const tmMeta = TAB_META[tab] || TAB_META.overview;
     const navLblEl = document.getElementById('nav-current-lbl');
     if (navLblEl) navLblEl.innerHTML = tmMeta.ico + ' <span class="nav-current-name">' + esc(tmMeta.label) + '</span>';
@@ -1676,10 +1696,118 @@ function initTheme(btnId) {
           };
         });
       };
+      const openPlanCalibrationModal = (advData) => guard('Калибровка планов Пн–Вс', () => {
+        const rows = (advData && Array.isArray(advData.weekdayStats) ? advData.weekdayStats : []).filter(w => !w.isDayOff);
+        openModal('✨ Калибровка планов по факту (Пн–Вс)', `
+          <div style="font-size:12.5px;color:var(--muted);margin-bottom:10px;">Рекомендованные цели (+5% к реальному факту по каждому дню недели). Выходные и график бариста сохраняются без изменений.</div>
+          <div class="tbl-wrap" style="margin-bottom:14px;"><table><thead><tr><th>День</th><th>Факт</th><th>Было</th><th>Станет</th><th>Чеки</th><th>Ср. чек</th></tr></thead><tbody>
+            ${rows.map(w => `<tr>
+              <td><b>${esc(w.day)}</b></td>
+              <td>${fmtRub(w.avgRev)}</td>
+              <td style="color:var(--muted);">${fmtRub(w.curPlanRev)}</td>
+              <td><b style="color:var(--good);">${fmtRub(w.recPlanRev)}</b></td>
+              <td>${w.curPlanChecks} → <b>${w.recPlanChecks}</b></td>
+              <td>${w.curPlanAvg} → <b>${w.recPlanAvg} ₽</b></td>
+            </tr>`).join('')}
+          </tbody></table></div>
+          <button type="button" class="btn-lg primary" id="adv-apply-plans-btn">💾 Применить планы в Google Таблицу</button>
+        `);
+        const applyBtn = document.getElementById('adv-apply-plans-btn');
+        if (applyBtn) applyBtn.onclick = async () => {
+          applyBtn.disabled = true;
+          applyBtn.textContent = 'Сохранение...';
+          const prevPlans = (state.plans || []).map(x => Object.assign({}, x));
+          const byDay = {};
+          rows.forEach(w => { byDay[w.day] = w; });
+          const plansObj = {};
+          const rosterObj = {};
+          state.plans = (state.plans || []).map(p => {
+            const w = byDay[p.day];
+            const isOff = /^выходной$/i.test(String(p.roster || '').trim());
+            const next = Object.assign({}, p);
+            if (w && !isOff) {
+              next.rev = w.recPlanRev;
+              next.revenue = w.recPlanRev;
+              next.checks = w.recPlanChecks;
+              next.avg = w.recPlanAvg;
+              next.avgCheck = w.recPlanAvg;
+            }
+            plansObj[next.day] = {
+              revenue: isOff ? 0 : (Number(next.rev || next.revenue || 2200) || 0),
+              avgCheck: isOff ? 0 : (Number(next.avg || next.avgCheck || 35) || 0),
+              checks: isOff ? 0 : (Number(next.checks || 70) || 0)
+            };
+            rosterObj[next.day] = String(next.roster || '').trim();
+            return next;
+          });
+          try {
+            let res = { ok: true, queued: true };
+            if (window.CoffeeCloudV93 && typeof window.CoffeeCloudV93.saveDailyPlans === 'function') {
+              window.CoffeeCloudV93.markLocalMutation && window.CoffeeCloudV93.markLocalMutation();
+              res = await window.CoffeeCloudV93.saveDailyPlans(plansObj, rosterObj);
+            }
+            if (res && (res.ok || res.queued)) {
+              saveSharedState(state, 'Администратор', 'Калибровка планов Пн–Вс через Советник');
+              closeModal();
+              showToast(res.queued ? '✓ Планы обновлены (в очереди)' : '✓ Планы откалиброваны в Google Таблице!');
+              render();
+            } else {
+              state.plans = prevPlans;
+              showToast('Ошибка сохранения: ' + ((res && res.error) || 'проверьте вход'));
+            }
+          } catch (err) {
+            state.plans = prevPlans;
+            showToast('Сетевая ошибка сохранения планов');
+          } finally {
+            if (applyBtn && applyBtn.isConnected) { applyBtn.disabled = false; applyBtn.textContent = '💾 Применить планы в Google Таблицу'; }
+          }
+        };
+      });
+      const buildOverviewAdvisorHtml = (advData) => {
+        if (!advData) return '';
+        const top3 = (advData.insights || []).slice(0, 3);
+        const scCls = advData.healthScore >= 80 ? 'is-good' : (advData.healthScore >= 60 ? 'is-warn' : '');
+        return `<div class="card dash-widget" data-widget-id="advisor" data-widget-title="🧠 Советник владельца" style="margin-bottom:14px;">
+          <div class="card-head" style="margin-bottom:8px;">
+            <div>
+              <h2 class="card-title">🧠 Советник владельца</h2>
+              <div class="card-sub">${advData.potentialMonthlyRub > 0 ? `Потенциал роста: <b style="color:var(--good);">+${fmtRub(advData.potentialMonthlyRub)}/мес</b> · ` : ''}Анализ по ${advData.summary.totalDays || 0} сменам</div>
+            </div>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
+              <span class="adv-score-badge ${scCls}">${advData.healthScore}/100</span>
+              <button type="button" class="chip-btn accent" id="ov-open-advisor">Разбор →</button>
+            </div>
+          </div>
+          ${top3.length ? `<div class="stack" style="gap:8px;">
+            ${top3.map(it => `<div class="adv-card is-${esc(it.severity)}">
+              <div class="adv-card-head">
+                <div class="adv-card-title">${it.severity==='critical'?'🔴':(it.severity==='warn'?'🟠':(it.severity==='growth'?'🟢':'ℹ️'))} ${esc(it.title)}</div>
+                ${it.cta ? (it.cta.type === 'calibrate_plans'
+                  ? `<button type="button" class="chip-btn accent" data-adv-action="calibrate_plans" style="padding:3px 9px;font-size:11.5px;">${esc(it.cta.label)}</button>`
+                  : `<button type="button" class="chip-btn" data-adv-tab="${esc(it.cta.tab)}" style="padding:3px 9px;font-size:11.5px;">${esc(it.cta.label)}</button>`) : ''}
+              </div>
+              <div class="adv-card-metric">${esc(it.metric)}</div>
+            </div>`).join('')}
+          </div>` : `<div style="font-size:13px;color:var(--muted);">Критичных отклонений нет — кофейня работает ровно.</div>`}
+        </div>`;
+      };
+      const bindAdvisorQuickCtas = (advData) => {
+        const goAdv = document.getElementById('ov-open-advisor');
+        if (goAdv) goAdv.onclick = () => { tab = 'advisor'; render(); window.scrollTo(0, 0); };
+        root.querySelectorAll('[data-adv-tab]').forEach(b => {
+          b.onclick = () => {
+            const tgt = b.dataset.advTab;
+            if (tgt) { tab = tgt; render(); window.scrollTo(0, 0); }
+          };
+        });
+        root.querySelectorAll('[data-adv-action="calibrate_plans"]').forEach(b => {
+          b.onclick = () => openPlanCalibrationModal(advData);
+        });
+      };
       if (isManagerRole) {
         const onShiftNow = Object.values(state.staffPresence || {}).filter(p => p && p.status === 'on_shift').length;
         const lateChks = fChecklists.filter(c => c.isLate).length;
-        root.innerHTML = `${syncBanner}${buildExecutive7DayBriefHtml(true)}
+        root.innerHTML = `${syncBanner}${buildExecutive7DayBriefHtml(true)}${buildOverviewAdvisorHtml(advLive)}
           <div class="card-soft dash-widget" data-widget-id="mgr_bar" data-widget-title="👤 Панель управляющего" style="margin-bottom:14px;display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;">
             <span>👤 <b>${esc(state.sessionName || 'Управляющий')}</b></span>
             <div style="display:flex;gap:6px;flex-wrap:wrap;">
@@ -1698,6 +1826,7 @@ function initTheme(btnId) {
         const b2 = document.getElementById('mgr-go-chk'); if (b2) b2.onclick = () => { tab = 'checklists'; render(); };
         const b3 = document.getElementById('mgr-go-inc'); if (b3) b3.onclick = () => { tab = 'incidents'; render(); };
         bindExecBriefFlags();
+        bindAdvisorQuickCtas(advLive);
         const uBtn = document.getElementById('ov-unlock'); if (uBtn) uBtn.onclick = () => guard('Вход', () => {});
         applyTabLayout(root, 'overview');
         return;
@@ -1796,7 +1925,7 @@ function initTheme(btnId) {
       const planTrackPct = Math.min(92, Math.max(8, Math.round((refPlanVal / maxRev) * 100)));
       const chartTitle = effGran === 'month' ? 'Динамика выручки по месяцам' : (effGran === 'week' ? 'Динамика выручки по неделям' : 'Динамика выручки по дням');
       const planRefLabel = effGran === 'day' ? `План (${todayPlan.day}): ${fmtRub(refPlanVal)}` : `Ср. план: ${fmtRub(refPlanVal)}`;
-      root.innerHTML = syncBanner + buildExecutive7DayBriefHtml(false) + `
+      root.innerHTML = syncBanner + buildExecutive7DayBriefHtml(false) + buildOverviewAdvisorHtml(advLive) + `
         <div class="dash-widget" data-widget-id="kpi" data-widget-title="📌 Ключевые KPI"><div class="kpi-grid">
           <div class="kpi"><div class="kpi-lbl">💰 Выручка (${fCash.length})</div><div class="kpi-val">${fmtRub(totalRev)}</div><div class="kpi-meta">🎯 ${fmtRub(totalPlanRev)} (<b style="color:${revPlanPct>=100?'var(--good)':'var(--accent)'}">${revPlanPct}%</b>) · ${esc(todayPlan.day)} ${fmtRub(todayPlan.rev)}</div></div>
           <div class="kpi"><div class="kpi-lbl">🧾 Чеки · ср. чек</div><div class="kpi-val" style="color:${actualAvgCheck>=targetAvgCheck?'var(--good)':'var(--accent)'}">${actualAvgCheck} ₽</div><div class="kpi-meta">🧾 <b>${totalChecks}</b>/${totalPlanChecks} (${checksPlanPct}%) · ≥ ${todayPlan.avg} ₽</div></div>
@@ -2041,7 +2170,202 @@ function initTheme(btnId) {
       });
       root.querySelectorAll('[data-cg]').forEach(b => b.onclick = () => { chartGranularity = b.dataset.cg; render(); });
       const _ovU = document.getElementById('ov-unlock'); if (_ovU) _ovU.onclick = () => guard('Живые данные дашборда', () => {});
+      bindAdvisorQuickCtas(advLive);
       applyTabLayout(root, 'overview');
+      return;
+    }
+
+    if (tab === 'advisor') {
+      const adv = advLive || {
+        healthScore: 80,
+        subScores: { revenue: 80, plans: 80, menu: 80, ops: 80 },
+        potentialMonthlyRub: 0,
+        summary: { totalDays: 0, totalRev: 0, overallAvgDay: 0, overallAvgChk: 0 },
+        weekdayStats: [],
+        hourlyProfile: [],
+        peakWindow: null,
+        baristaStats: [],
+        insights: []
+      };
+      const scCls = adv.healthScore >= 80 ? 'is-good' : (adv.healthScore >= 60 ? 'is-warn' : '');
+      const hasHr = Array.isArray(adv.hourlyProfile) && adv.hourlyProfile.length > 0;
+      const maxHrRev = hasHr ? Math.max(...adv.hourlyProfile.map(h => h.rev), 1) : 1;
+      const quickQs = [
+        'Где проседаем и что исправить?',
+        'Как увеличить выручку?',
+        'Что с планами на неделю?',
+        'В какие часы пик и провалы?',
+        'Как работают бариста?',
+        'Что по меню и чекам?'
+      ];
+      let curAdvCat = 'all';
+      const renderInsightsHtml = (cat) => {
+        const list = (adv.insights || []).filter(it => cat === 'all' || it.category === cat);
+        if (!list.length) return '<div style="font-size:13px;color:var(--muted);padding:6px 0;">По выбранной категории критичных сигналов нет.</div>';
+        return list.map(it => `<div class="adv-card is-${esc(it.severity)}">
+          <div class="adv-card-head">
+            <div class="adv-card-title">${it.severity==='critical'?'🔴':(it.severity==='warn'?'🟠':(it.severity==='growth'?'🟢':'ℹ️'))} ${esc(it.title)}</div>
+            ${it.cta ? (it.cta.type === 'calibrate_plans'
+              ? `<button type="button" class="chip-btn accent" data-adv-action="calibrate_plans" style="padding:4px 10px;font-size:12px;">${esc(it.cta.label)}</button>`
+              : `<button type="button" class="chip-btn" data-adv-tab="${esc(it.cta.tab)}" style="padding:4px 10px;font-size:12px;">${esc(it.cta.label)}</button>`) : ''}
+          </div>
+          <div class="adv-card-metric">${esc(it.metric)}</div>
+          <div class="adv-card-detail">${esc(it.detail)}</div>
+        </div>`).join('');
+      };
+      const renderQaBox = (ans) => {
+        if (!ans) return '';
+        const ctaHtml = ans.cta ? (ans.cta.type === 'calibrate_plans'
+          ? `<button type="button" class="chip-btn accent" data-adv-action="calibrate_plans" style="margin-top:8px;">${esc(ans.cta.label)}</button>`
+          : `<button type="button" class="chip-btn" data-adv-tab="${esc(ans.cta.tab)}" style="margin-top:8px;">${esc(ans.cta.label)}</button>`) : '';
+        return `<div class="adv-answer-box">
+          <div style="font-weight:800;font-size:14px;margin-bottom:4px;">${esc(ans.title)}</div>
+          <div style="font-size:13px;margin-bottom:6px;">${esc(ans.summary)}</div>
+          ${(ans.bullets && ans.bullets.length) ? `<div class="stack" style="gap:4px;">${ans.bullets.map(b => `<div style="font-size:12.5px;color:var(--muted);">• ${esc(b)}</div>`).join('')}</div>` : ''}
+          ${ctaHtml}
+        </div>`;
+      };
+      const catsList = isManagerRole
+        ? [['all', 'Все'], ['ops', 'Операционка']]
+        : [['all', 'Все'], ['revenue', 'Выручка'], ['plans', 'Планы'], ['menu', 'Меню и чеки'], ['hours', 'Часы'], ['team', 'Команда'], ['finance', 'Финансы'], ['ops', 'Склад/Поломки']];
+
+      root.innerHTML = `
+        <div class="card dash-widget" data-widget-id="health" data-widget-title="🧠 Индекс здоровья и потенциал" style="margin-bottom:14px;">
+          <div class="card-head" style="margin-bottom:6px;">
+            <div>
+              <h2 class="card-title">🧠 Советник владельца</h2>
+              <div class="card-sub">${isManagerRole ? 'Операционная диагностика точки' : `Анализ ${adv.summary.totalDays} смен · Выручка ${fmtRub(adv.summary.totalRev)} · ⌀ ${fmtRub(adv.summary.overallAvgDay)}/дн`}</div>
+            </div>
+            <span class="adv-score-badge ${scCls}">${adv.healthScore} / 100</span>
+          </div>
+          ${!isManagerRole && adv.potentialMonthlyRub > 0 ? `<div class="card-soft" style="padding:9px 12px;margin-bottom:8px;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+            <span style="font-size:13px;">🚀 <b>Расчётный резерв роста:</b> за счёт ср. чека и допродаж</span>
+            <span class="badge good" style="font-size:13px;">+${fmtRub(adv.potentialMonthlyRub)} / мес</span>
+          </div>` : ''}
+          <div class="adv-sub-bars">
+            ${!isManagerRole ? `
+              <div class="adv-sub-item"><div style="display:flex;justify-content:space-between;font-size:12px;"><span>💰 Выручка</span><b>${adv.subScores.revenue}</b></div><div class="adv-sub-track"><div class="adv-sub-fill" style="width:${adv.subScores.revenue}%;"></div></div></div>
+              <div class="adv-sub-item"><div style="display:flex;justify-content:space-between;font-size:12px;"><span>📅 Планы</span><b>${adv.subScores.plans}</b></div><div class="adv-sub-track"><div class="adv-sub-fill" style="width:${adv.subScores.plans}%;"></div></div></div>
+              <div class="adv-sub-item"><div style="display:flex;justify-content:space-between;font-size:12px;"><span>☕ Меню и чеки</span><b>${adv.subScores.menu}</b></div><div class="adv-sub-track"><div class="adv-sub-fill" style="width:${adv.subScores.menu}%;"></div></div></div>
+            ` : ''}
+            <div class="adv-sub-item"><div style="display:flex;justify-content:space-between;font-size:12px;"><span>🔧 Операционка</span><b>${adv.subScores.ops}</b></div><div class="adv-sub-track"><div class="adv-sub-fill" style="width:${adv.subScores.ops}%;"></div></div></div>
+          </div>
+        </div>
+
+        <div class="card dash-widget" data-widget-id="ask" data-widget-title="💬 Спросить Советника" style="margin-bottom:14px;">
+          <div class="card-head" style="margin-bottom:8px;"><div><h2 class="card-title">💬 Задайте вопрос по данным кофейни</h2></div></div>
+          <form id="adv-q-form" style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
+            <input id="adv-q-input" placeholder="Например: где проседаем, как поднять выручку, что с субботой?" style="flex:1 1 220px;">
+            <button type="submit" class="chip-btn accent">Спросить</button>
+          </form>
+          <div class="adv-chip-row">${quickQs.map(q => `<button type="button" class="chip-btn adv-q-chip" data-q="${esc(q)}" style="font-size:12px;">${esc(q)}</button>`).join('')}</div>
+          <div id="adv-q-answer">${renderQaBox(window.CoffeeAdvisor ? window.CoffeeAdvisor.answerQuestion('где проседаем', adv, state) : null)}</div>
+        </div>
+
+        <div class="card dash-widget" data-widget-id="actions" data-widget-title="🎯 Приоритетные рекомендации" style="margin-bottom:14px;">
+          <div class="card-head" style="margin-bottom:8px;">
+            <div><h2 class="card-title">🎯 Рекомендации (${adv.insights.length})</h2></div>
+            <div class="adv-chip-row">${catsList.map(([k, lbl]) => `<button type="button" class="chip-btn adv-cat-btn ${k==='all'?'accent':''}" data-cat="${esc(k)}" style="font-size:11.5px;padding:4px 9px;">${esc(lbl)}</button>`).join('')}</div>
+          </div>
+          <div class="stack" id="adv-insights-list" style="gap:8px;">${renderInsightsHtml('all')}</div>
+        </div>
+
+        ${!isManagerRole ? `
+        <div class="card dash-widget" data-widget-id="weekday_matrix" data-widget-title="📅 Матрица планов (Пн–Вс)" style="margin-bottom:14px;">
+          <div class="card-head">
+            <div><h2 class="card-title">📅 Факт vs План по дням недели</h2><div class="card-sub">Оптимальные цели: +5% к реальному среднему факту</div></div>
+            <button type="button" class="chip-btn accent" data-adv-action="calibrate_plans">✨ Откалибровать планы</button>
+          </div>
+          <div class="tbl-wrap"><table><thead><tr><th>День</th><th>Дней</th><th>Факт ⌀</th><th>План</th><th>Вып.</th><th>Рек. план</th></tr></thead><tbody>
+            ${(adv.weekdayStats || []).map(w => `<tr>
+              <td><b>${esc(w.day)}</b></td>
+              <td>${w.days}</td>
+              <td><b>${fmtRub(w.avgRev)}</b></td>
+              <td>${w.isDayOff ? 'Выходной' : fmtRub(w.curPlanRev)}</td>
+              <td>${w.isDayOff ? '—' : `<span class="badge ${w.hitRate>=60?'good':(w.hitRate<25?'bad':'warn')}">${w.hitCount}/${w.days} (${w.hitRate}%)</span>`}</td>
+              <td>${w.isDayOff ? '—' : `<b style="color:var(--accent);">${fmtRub(w.recPlanRev)}</b>`}</td>
+            </tr>`).join('')}
+          </tbody></table></div>
+        </div>
+
+        <div class="card dash-widget" data-widget-id="hourly_profile" data-widget-title="🕒 Почасовой профиль трафика" style="margin-bottom:14px;">
+          <div class="card-head">
+            <div><h2 class="card-title">🕒 Почасовая загрузка (07:00–22:00)</h2><div class="card-sub">${hasHr && adv.peakWindow ? `Пик: <b>${esc(adv.peakWindow.from)}–${esc(adv.peakWindow.to)}</b> (${adv.peakWindow.sharePct}% выручки)` : 'Нажмите ↻ для загрузки почасового профиля из Транзакций'}</div></div>
+          </div>
+          ${hasHr ? `<div class="adv-hour-bars">${adv.hourlyProfile.map(h => {
+            const pct = Math.max(5, Math.round((h.rev / maxHrRev) * 100));
+            return `<div class="adv-hr-col" title="${esc(h.label)}: ${h.chkPerDay} чек/дн · ${fmtRub(h.rev)} (${h.sharePct}%)">
+              <div class="adv-hr-val">${h.chkPerDay}</div>
+              <div class="adv-hr-bar ${h.zone==='peak'?'is-peak':(h.zone==='dead'?'is-dead':'')}" style="height:${pct}%;"></div>
+              <div class="adv-hr-lbl">${esc(h.label.slice(0,2))}</div>
+            </div>`;
+          }).join('')}</div>` : `<div style="font-size:13px;color:var(--muted);">Почасовой профиль подтянется после обновления данных (↻).</div>`}
+        </div>
+
+        <div class="card dash-widget" data-widget-id="team_bench" data-widget-title="👥 Сравнение бариста">
+          <div class="card-head"><div><h2 class="card-title">👥 Сравнение бариста (одиночные смены)</h2></div></div>
+          ${(adv.baristaStats && adv.baristaStats.length) ? `<div class="tbl-wrap"><table><thead><tr><th>Бариста</th><th>Смен</th><th>Выручка ⌀</th><th>Ср. чек</th><th>Чеков/дн</th><th>Допы</th></tr></thead><tbody>
+            ${adv.baristaStats.map(b => `<tr>
+              <td><b>${esc(b.name)}</b></td>
+              <td>${b.days}</td>
+              <td><b>${fmtRub(b.avgRev)}</b></td>
+              <td>${b.avgChk} ₽</td>
+              <td>${b.chkPerDay}</td>
+              <td><span class="badge ${b.addOnRatio>=1?'good':'accent'}">${b.addOnRatio}</span></td>
+            </tr>`).join('')}
+          </tbody></table></div>` : `<div style="font-size:13px;color:var(--muted);">Недостаточно одиночных смен для сравнения.</div>`}
+        </div>
+        ` : ''}
+      `;
+
+      const rebindAdvisorCtas = () => {
+        root.querySelectorAll('[data-adv-tab]').forEach(b => {
+          b.onclick = () => {
+            const tgt = b.dataset.advTab;
+            if (tgt) { tab = tgt; render(); window.scrollTo(0, 0); }
+          };
+        });
+        root.querySelectorAll('[data-adv-action="calibrate_plans"]').forEach(b => {
+          b.onclick = () => openPlanCalibrationModal(adv);
+        });
+      };
+      rebindAdvisorCtas();
+
+      const runAdvQuestion = (qStr) => {
+        if (!window.CoffeeAdvisor) return;
+        const ans = window.CoffeeAdvisor.answerQuestion(qStr, adv, state);
+        const box = document.getElementById('adv-q-answer');
+        if (box) {
+          box.innerHTML = renderQaBox(ans);
+          rebindAdvisorCtas();
+        }
+      };
+      const qForm = document.getElementById('adv-q-form');
+      if (qForm) qForm.onsubmit = (ev) => {
+        ev.preventDefault();
+        const val = String((document.getElementById('adv-q-input') || {}).value || '').trim();
+        runAdvQuestion(val || 'где проседаем');
+      };
+      root.querySelectorAll('.adv-q-chip').forEach(ch => {
+        ch.onclick = () => {
+          const inp = document.getElementById('adv-q-input');
+          if (inp) inp.value = ch.dataset.q || '';
+          runAdvQuestion(ch.dataset.q || '');
+        };
+      });
+      root.querySelectorAll('.adv-cat-btn').forEach(btn => {
+        btn.onclick = () => {
+          curAdvCat = btn.dataset.cat || 'all';
+          root.querySelectorAll('.adv-cat-btn').forEach(x => x.classList.toggle('accent', x === btn));
+          const listEl = document.getElementById('adv-insights-list');
+          if (listEl) {
+            listEl.innerHTML = renderInsightsHtml(curAdvCat);
+            rebindAdvisorCtas();
+          }
+        };
+      });
+
+      applyTabLayout(root, 'advisor');
       return;
     }
 
@@ -4617,6 +4941,7 @@ function initTheme(btnId) {
     try {
       const slim = Object.assign({}, st, {
         salesLog: Array.isArray(st.salesLog) ? st.salesLog.slice(0, 600) : [],
+        txAnalytics: st.txAnalytics || null,
         auditLog: Array.isArray(st.auditLog) ? st.auditLog.slice(0, 30) : [],
         inventoryMoves: Array.isArray(st.inventoryMoves) ? st.inventoryMoves.slice(0, 150) : []
       });

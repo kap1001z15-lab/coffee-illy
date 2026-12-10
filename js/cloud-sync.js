@@ -1,4 +1,4 @@
-/* Coffee Illy v100.7.1 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
+/* Coffee Illy v100.8.0 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
 (function () {
   const CFG = window.COFFEE_CONFIG || {};
   const API_URL = CFG.API_URL || '';
@@ -8,7 +8,7 @@
   const LEGACY_STORE_KEY = 'coffee_illy_v19';
 
 
-  // v100.7.1: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
+  // v100.8.0: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
   let _localMutationSeq = 0;
   let _pullInFlight = false;
   let _sessionGen = 0;
@@ -136,7 +136,7 @@
     });
   }
 
-  // Барьер гидратации IndexedDB (v100.7.1): flushOutbox ждёт завершения чтения IDB до старта отправки
+  // Барьер гидратации IndexedDB (v100.8.0): flushOutbox ждёт завершения чтения IDB до старта отправки
   const outboxReady = (async () => {
     const db = await openOutboxIdb();
     if (!db) return;
@@ -683,7 +683,7 @@
   }
 
 
-  const SENSITIVE_STATE_KEYS = ['salesLog', 'cash', 'expenses', 'payroll', 'payrollRates', 'payrollPayouts', 'cashMeta'];
+  const SENSITIVE_STATE_KEYS = ['salesLog', 'txAnalytics', 'cash', 'expenses', 'payroll', 'payrollRates', 'payrollPayouts', 'cashMeta'];
   function scrubSensitiveState(st) {
     if (!st || typeof st !== 'object') return st;
     const out = Object.assign({}, st);
@@ -1170,6 +1170,10 @@
         qty: Number(x.qty || 0),
         sum: Number(x.sum || ((Number(x.price || 0)) * (Number(x.qty || 0))))
       })).filter((x) => x.date && x.name && x.qty > 0);
+      changed = true;
+    }
+    if (data.txAnalytics && typeof data.txAnalytics === 'object') {
+      state.txAnalytics = data.txAnalytics;
       changed = true;
     }
     if (Array.isArray(data.inventory)) {
