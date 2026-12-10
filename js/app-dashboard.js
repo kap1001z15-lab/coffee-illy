@@ -29,7 +29,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v100.7.0 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v100.7.1 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -115,7 +115,7 @@ function initTheme(btnId) {
     return /реш|закр|resolved|closed/i.test(String((inc && inc.status) || ''));
   }
 
-  // === v100.7.0 Per-Window Dashboard Interface Configurator ===
+  // === v100.7.1 Per-Window Dashboard Interface Configurator ===
   const LAYOUT_STORE_KEY = 'coffee_illy_v107_dash_layout';
   const ALL_NAV_TABS = ['overview', 'sales', 'finances', 'planning', 'warehouse', 'checklists', 'incidents', 'team', 'import', 'settings'];
   const DASH_WIDGET_DEFS = {
@@ -2799,7 +2799,7 @@ function initTheme(btnId) {
         if (stPl.key === 'roster') return String(x.p.roster || '');
         return x.idx;
       });
-      const todayIsoPl = todayISO();
+      const todayIsoPl = getTodayISO();
       const todayWdPl = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'][new Date().getDay()];
       const activeStaffNamesPl = (state.staff || []).filter(s => s && s.active !== false && s.name).map(s => s.name);
       const ovDayPl = (state.dailyOverrides && state.dailyOverrides[todayIsoPl]) || { roster: null, assignees: {} };
@@ -3449,7 +3449,7 @@ function initTheme(btnId) {
         render();
         showToast('💸 Выплата ' + fmtRub(amt) + ' (' + empName + ') записана в Расходы');
       }));
-      const _tSchedBtn = document.getElementById('team-open-schedule'); if (_tSchedBtn) _tSchedBtn.onclick = () => { tab = 'planning'; render(); setTimeout(() => { const b = document.getElementById('btn-edit-week-plans'); if (b) b.click(); }, 40); };
+      const _tSchedBtn = document.getElementById('team-open-schedule'); if (_tSchedBtn) _tSchedBtn.onclick = () => { tab = 'planning'; render(); window.scrollTo(0, 0); setTimeout(() => { const b = document.getElementById('btn-edit-week-plans'); if (b) b.click(); }, 40); };
       const _tToggleInact = document.getElementById('btn-toggle-inactive-staff'); if (_tToggleInact) _tToggleInact.onclick = () => { const cur = localStorage.getItem('illy_hide_inactive_staff') === '1'; localStorage.setItem('illy_hide_inactive_staff', cur ? '0' : '1'); render(); };
       const _sAddBtn = document.getElementById('s-add'); if (_sAddBtn) _sAddBtn.onclick = () => guard('Новый сотрудник', () => openStaffModal(null));
       root.querySelectorAll('[data-es]').forEach(b => b.onclick = () => guard('Изменить сотрудника', () => openStaffModal(b.dataset.es)));
@@ -3585,7 +3585,7 @@ function initTheme(btnId) {
           <div class="card-head"><div><h2 class="card-title">Журнал аудита и управления (${fAudit.length})</h2></div></div>
           <div class="stack" style="max-height:300px;overflow-y:auto;">${fAudit.length ? fAudit.map(a=>`<div class="card-soft" style="padding:8px 12px;"><div style="display:flex;justify-content:space-between;font-size:11.5px;color:var(--muted);"><b>${esc(a.actor)} · ${a.date ? esc(a.date) + ' ' : ''}${esc(a.time || '')}</b><span class="badge accent">rev #${a.rev || state.rev}</span></div><div style="font-size:12.5px;margin-top:2px;">${esc(a.text)}</div></div>`).join('') : `<div style="color:var(--muted);font-size:13px;padding:8px 0;">Нет записей управления за выбранный период (${esc(rng.label)})</div>`}</div>
         </div>`;
-      const sop = document.getElementById('s-open-plans'); if (sop) sop.onclick = () => { tab = 'planning'; render(); };
+      const sop = document.getElementById('s-open-plans'); if (sop) sop.onclick = () => { tab = 'planning'; render(); window.scrollTo(0, 0); };
       const addShopBtn = document.getElementById('btn-add-shop');
       if (addShopBtn) addShopBtn.onclick = () => guard('Добавить точку сети', () => {
         openModal('🏪 Новая кофейня сети', `
