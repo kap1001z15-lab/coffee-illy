@@ -29,7 +29,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v100.8.0 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v101.0.0 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -66,6 +66,19 @@ function saveSharedState(st, actor, desc) {
   if (window.CoffeeCloudV93 && desc) window.CoffeeCloudV93.dispatchStateChange(st, actor, desc);
 }
 function fmtRub(n) { return (window.CoffeeShared && window.CoffeeShared.fmtRub) ? window.CoffeeShared.fmtRub(n) : ((Number(n) || 0).toLocaleString('ru-RU') + ' ₽'); }
+function pct1(num, denom) {
+  if (window.CoffeeShared && typeof window.CoffeeShared.pct1 === 'function') return window.CoffeeShared.pct1(num, denom);
+  const a = Number(num), b = Number(denom);
+  return (Number.isFinite(a) && Number.isFinite(b) && b > 0) ? (Math.round((a / b) * 1000) / 10) : 0;
+}
+function fmtPct1(val, showSign) {
+  if (window.CoffeeShared && typeof window.CoffeeShared.fmtPct1 === 'function') return window.CoffeeShared.fmtPct1(val, showSign);
+  let n = Number(val);
+  n = Number.isFinite(n) ? (Math.round(n * 10) / 10) : 0;
+  if (Object.is(n, -0)) n = 0;
+  const sign = n < 0 ? '−' : (showSign && n > 0 ? '+' : '');
+  return sign + Math.abs(n).toFixed(1).replace('.', ',') + '%';
+}
 function esc(s) { return (window.CoffeeShared && window.CoffeeShared.esc) ? window.CoffeeShared.esc(s) : String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'); }
 function toMin(hhmm) { return (window.CoffeeShared && window.CoffeeShared.toMin) ? window.CoffeeShared.toMin(hhmm) : 0; }
 function optList(arr, sel, fn) {
@@ -117,7 +130,7 @@ function initTheme(btnId) {
     return /реш|закр|resolved|closed/i.test(String((inc && inc.status) || ''));
   }
 
-  // === v100.8.0 Per-Window Dashboard Interface Configurator ===
+  // === v101.0.0 Per-Window Dashboard Interface Configurator ===
   const LAYOUT_STORE_KEY = 'coffee_illy_v107_dash_layout';
   const ALL_NAV_TABS = ['overview', 'advisor', 'sales', 'finances', 'planning', 'warehouse', 'checklists', 'incidents', 'team', 'import', 'settings'];
   const DASH_WIDGET_DEFS = {
@@ -133,6 +146,7 @@ function initTheme(btnId) {
     advisor: [
       { id: 'health', title: '🧠 Индекс здоровья и потенциал' },
       { id: 'ask', title: '💬 Спросить Советника' },
+      { id: 'forecast', title: '📈 Прогноз месяца и ABC-меню' },
       { id: 'actions', title: '🎯 Приоритетные рекомендации' },
       { id: 'weekday_matrix', title: '📅 Матрица планов (Пн–Вс)' },
       { id: 'hourly_profile', title: '🕒 Почасовой профиль трафика' },
@@ -1016,7 +1030,7 @@ function initTheme(btnId) {
     const avg = checksSum ? Math.round(rev / checksSum) : 0;
     const _repPlan = computePeriodPlan(getActiveDateRange(), fCash);
     const planTotal = _repPlan.periodRev || fCash.reduce((a, c) => a + getDayPlan(c.date).rev, 0);
-    const planPct = planTotal > 0 ? Math.round((rev / planTotal) * 100) : 0;
+    const planPct = pct1(rev, planTotal);
 
     const byBarista = {};
     fCash.forEach(c => {
@@ -1035,7 +1049,7 @@ function initTheme(btnId) {
 
     openModal('📊 Сводный отчёт · ' + rngLabel, `
       <div class="grid-2" style="margin-bottom:10px;">
-        <div class="card-soft"><div style="font-size:11.5px;color:var(--muted);">Выручка (${fCash.length} смен)</div><div style="font-size:18px;font-weight:800;">${fmtRub(rev)}</div><div style="font-size:11.5px;color:var(--muted);">План: ${planPct}% · Нал ${fmtRub(cashSum)} / Безнал ${fmtRub(cardSum)}</div></div>
+        <div class="card-soft"><div style="font-size:11.5px;color:var(--muted);">Выручка (${fCash.length} смен)</div><div style="font-size:18px;font-weight:800;">${fmtRub(rev)}</div><div style="font-size:11.5px;color:var(--muted);">План: ${fmtPct1(planPct)} · Нал ${fmtRub(cashSum)} / Безнал ${fmtRub(cardSum)}</div></div>
         <div class="card-soft"><div style="font-size:11.5px;color:var(--muted);">Остаток после расходов</div><div style="font-size:18px;font-weight:800;color:var(--good);">${fmtRub(net)}</div><div style="font-size:11.5px;color:var(--muted);">Расходы: ${fmtRub(expSum)} · Чеков: ${checksSum} (${avg} ₽)</div></div>
       </div>
       <div class="card-soft" style="margin-bottom:10px;font-size:12.5px;">
@@ -1250,7 +1264,26 @@ function initTheme(btnId) {
     return { code:'open', label:'Открыт до ' + b.deadline, cls:'accent', open:true };
   }
 
-  let activeShopFilter = localStorage.getItem('coffee_illy_shop_filter') || 'all';
+  let activeShopFilter = localStorage.getItem('coffee_illy_shop_filter')
+    || ((window.CoffeeCloudV93 && window.CoffeeCloudV93.getActiveShopId) ? window.CoffeeCloudV93.getActiveShopId() : 'illy_main');
+  let networkSummaryCache = null;
+  let networkSummaryDays = 30;
+  let networkSummaryLoading = false;
+  async function loadNetworkSummary(forceDays) {
+    if (!adminUnlocked || !window.CoffeeCloudV93 || typeof window.CoffeeCloudV93.fetchNetworkSummary !== 'function') return;
+    if (forceDays != null) networkSummaryDays = Number(forceDays) || 0;
+    if (networkSummaryLoading) return;
+    networkSummaryLoading = true;
+    try {
+      const res = await window.CoffeeCloudV93.fetchNetworkSummary(networkSummaryDays);
+      if (res && res.ok) {
+        networkSummaryCache = res;
+        if (tab === 'overview') render();
+      }
+    } catch (_) {} finally {
+      networkSummaryLoading = false;
+    }
+  }
   function getInvUnitPrice(itemId) {
     const prices = (state.foodCostMeta && (state.foodCostMeta.itemPrices || state.foodCostMeta.prices)) || {};
     const v = Number(prices[itemId]);
@@ -1417,19 +1450,29 @@ function initTheme(btnId) {
     const activeShops = (state.shops || []).filter(s => s && s.active !== false);
     if (activeShops.length <= 1) { bar.style.display = 'none'; bar.innerHTML = ''; return; }
     bar.style.display = 'flex';
-    const btns = [{ id: 'all', name: 'Все точки (' + activeShops.length + ')' }].concat(activeShops);
-    bar.innerHTML = btns.map(s => `<button type="button" class="date-pill ${activeShopFilter===s.id?'active':''}" data-shop-sw="${esc(s.id)}">🏪 ${esc(s.name)}</button>`).join('');
+    const curCloudShop = (window.CoffeeCloudV93 && window.CoffeeCloudV93.getActiveShopId) ? window.CoffeeCloudV93.getActiveShopId() : 'illy_main';
+    if (activeShopFilter !== 'all' && !activeShops.some(x => x.id === activeShopFilter)) {
+      activeShopFilter = curCloudShop;
+    }
+    const btns = [{ id: 'all', name: '🌐 Вся сеть (' + activeShops.length + ')' }].concat(activeShops);
+    bar.innerHTML = btns.map(s => `<button type="button" class="date-pill ${activeShopFilter===s.id?'active':''}" data-shop-sw="${esc(s.id)}">${s.id==='all'?'':'🏪 '}${esc(s.name)}</button>`).join('');
     bar.querySelectorAll('[data-shop-sw]').forEach(b => b.onclick = async () => {
       activeShopFilter = b.dataset.shopSw;
       try { localStorage.setItem('coffee_illy_shop_filter', activeShopFilter); } catch (_) {}
       const sel = activeShops.find(x => x.id === activeShopFilter);
       if (sel) {
         state.location = sel.name;
-        if (adminUnlocked && sel.spreadsheetId && window.CoffeeCloudV93 && typeof window.CoffeeCloudV93.switchShopLocation === 'function') {
-          try { await window.CoffeeCloudV93.switchShopLocation(sel.id); } catch (_) {}
+        if (window.CoffeeAdvisor && window.CoffeeAdvisor.clearCache) window.CoffeeAdvisor.clearCache();
+        if (window.CoffeeCloudV93 && typeof window.CoffeeCloudV93.setActiveShopId === 'function') {
+          window.CoffeeCloudV93.setActiveShopId(sel.id);
+        }
+        showToast('🏪 Загружаем точку «' + sel.name + '»...');
+        if (window.CoffeeCloudV93 && typeof window.CoffeeCloudV93.pullNow === 'function') {
+          try { await window.CoffeeCloudV93.pullNow(true); } catch (_) {}
         }
       } else {
         state.location = (activeShops[0] && activeShops[0].name) || 'ILLY';
+        if (adminUnlocked) loadNetworkSummary(networkSummaryDays);
       }
       render();
     });
@@ -1838,8 +1881,8 @@ function initTheme(btnId) {
       const totalPlanChecks = pp.periodChecks;
       const actualAvgCheck = totalChecks > 0 ? Math.round(totalRev / totalChecks) : 0;
       const targetAvgCheck = pp.periodAvg || todayPlan.avg;
-      const revPlanPct = totalPlanRev > 0 ? Math.round((totalRev / totalPlanRev) * 100) : 0;
-      const checksPlanPct = totalPlanChecks > 0 ? Math.round((totalChecks / totalPlanChecks) * 100) : 0;
+      const revPlanPct = pct1(totalRev, totalPlanRev);
+      const checksPlanPct = pct1(totalChecks, totalPlanChecks);
       const sortedCash = fCash.slice().sort((a, b) => String(a.date).localeCompare(String(b.date)));
       const effectiveSpan = rng.spanDays || (sortedCash.length > 1
         ? Math.max(1, Math.round((new Date(sortedCash[sortedCash.length - 1].date + 'T12:00:00') - new Date(sortedCash[0].date + 'T12:00:00')) / 86400000) + 1)
@@ -1855,7 +1898,7 @@ function initTheme(btnId) {
             const revVal = cashRev(c);
             const dp = getDayPlan(c.date);
             const avgC = c.checks ? Math.round(revVal / c.checks) : 0;
-            const pct = dp.rev > 0 ? Math.round((revVal / dp.rev) * 100) : 0;
+            const pct = fmtPct1(pct1(revVal, dp.rev));
             const iso = String(c.date || '').slice(0, 10);
             return {
               gran: 'day',
@@ -1867,7 +1910,7 @@ function initTheme(btnId) {
               plan: dp.rev,
               hit: revVal >= dp.rev,
               shifts: 1,
-              tip: `${dp.day} ${fmtDateRu(iso)} · Выручка: ${fmtRub(revVal)} / ${fmtRub(dp.rev)} (${pct}%) · Чеки: ${c.checks}/${dp.checks} · Ср. чек: ${avgC} ₽ (нажмите для деталей)`
+              tip: `${dp.day} ${fmtDateRu(iso)} · Выручка: ${fmtRub(revVal)} / ${fmtRub(dp.rev)} (${pct}) · Чеки: ${c.checks}/${dp.checks} · Ср. чек: ${avgC} ₽ (нажмите для деталей)`
             };
           });
         }
@@ -1900,7 +1943,7 @@ function initTheme(btnId) {
           map.set(key, cur);
         });
         return Array.from(map.values()).map(g => {
-          const pct = g.plan > 0 ? Math.round((g.rev / g.plan) * 100) : 0;
+          const pct = fmtPct1(pct1(g.rev, g.plan));
           const avgC = g.checks > 0 ? Math.round(g.rev / g.checks) : 0;
           return {
             gran: g.gran,
@@ -1912,7 +1955,7 @@ function initTheme(btnId) {
             plan: g.plan,
             hit: g.rev >= g.plan,
             shifts: g.shifts,
-            tip: `${g.label} (${g.shifts} смен) · Выручка: ${fmtRub(g.rev)} / План: ${fmtRub(g.plan)} (${pct}%) · Чеки: ${g.checks} · Ср. чек: ${avgC} ₽ (нажмите для деталей)`
+            tip: `${g.label} (${g.shifts} смен) · Выручка: ${fmtRub(g.rev)} / План: ${fmtRub(g.plan)} (${pct}) · Чеки: ${g.checks} · Ср. чек: ${avgC} ₽ (нажмите для деталей)`
           };
         });
       }
@@ -1925,10 +1968,48 @@ function initTheme(btnId) {
       const planTrackPct = Math.min(92, Math.max(8, Math.round((refPlanVal / maxRev) * 100)));
       const chartTitle = effGran === 'month' ? 'Динамика выручки по месяцам' : (effGran === 'week' ? 'Динамика выручки по неделям' : 'Динамика выручки по дням');
       const planRefLabel = effGran === 'day' ? `План (${todayPlan.day}): ${fmtRub(refPlanVal)}` : `Ср. план: ${fmtRub(refPlanVal)}`;
-      root.innerHTML = syncBanner + buildExecutive7DayBriefHtml(false) + buildOverviewAdvisorHtml(advLive) + `
+      const buildNetworkHubHtml = () => {
+        const activeShops = (state.shops || []).filter(s => s && s.active !== false);
+        if (activeShops.length < 2 || activeShopFilter !== 'all' || isManagerRole || !adminUnlocked) return '';
+        if (!networkSummaryCache && !networkSummaryLoading) {
+          setTimeout(() => loadNetworkSummary(networkSummaryDays), 0);
+        }
+        const ns = networkSummaryCache;
+        const tot = (ns && ns.totals) || null;
+        return `<div class="card dash-widget" data-widget-id="network_hub" data-widget-title="🌐 Сводка по всей сети" style="margin-bottom:14px;border-left:4px solid var(--accent);">
+          <div class="card-head" style="margin-bottom:8px;">
+            <div>
+              <h2 class="card-title">🌐 Сводка по сети (${activeShops.length} точек)</h2>
+              <div class="card-sub">${ns ? `Период: ${ns.days ? ns.days + ' дн.' : 'Всё время'} · обновлено в ${esc(ns.generatedAt || '')}` : 'Загружаем сводку по таблицам точек...'}</div>
+            </div>
+            <div style="display:flex;gap:4px;flex-wrap:wrap;">
+              ${[[7,'7 дн.'],[30,'30 дн.'],[0,'Всё время']].map(([d,lbl]) => `<button type="button" class="chip-btn ${networkSummaryDays===d?'accent':''}" data-net-days="${d}" style="padding:4px 8px;font-size:11.5px;">${lbl}</button>`).join('')}
+              <button type="button" class="chip-btn" id="btn-net-refresh" style="padding:4px 8px;font-size:11.5px;">↻</button>
+            </div>
+          </div>
+          ${tot ? `
+            <div class="kpi-grid" style="margin-bottom:10px;">
+              <div class="kpi"><div class="kpi-lbl">💰 Выручка сети</div><div class="kpi-val">${fmtRub(tot.totalRev)}</div><div class="kpi-meta">План: <b>${fmtPct1(tot.networkPlanPct)}</b></div></div>
+              <div class="kpi"><div class="kpi-lbl">🧾 Чеки · ср. чек</div><div class="kpi-val">${tot.weightedAvgCheck} ₽</div><div class="kpi-meta">Чеков: <b>${tot.totalChecks}</b></div></div>
+              <div class="kpi"><div class="kpi-lbl">🔧 Поломки</div><div class="kpi-val" style="color:${tot.totalOpenIncidents?'var(--bad)':'var(--good)'}">${tot.totalOpenIncidents}</div><div class="kpi-meta">📦 Склад мин.: ${tot.totalLowStock}</div></div>
+            </div>
+            <div class="tbl-wrap"><table><thead><tr><th>Точка</th><th>Выручка</th><th>План</th><th>Чеков / ⌀</th><th>Поломки</th><th></th></tr></thead><tbody>
+              ${(ns.shops || []).map(sh => `<tr>
+                <td><b>${esc(sh.name)}</b> ${sh.isSharded?'<span class="badge good" title="Отдельная Google Таблица">🟢 Шард</span>':''}</td>
+                <td><b>${fmtRub(sh.rev)}</b></td>
+                <td><span class="badge ${sh.planPct>=100?'good':'warn'}">${fmtPct1(sh.planPct)}</span></td>
+                <td>${sh.checks} · ${sh.avgCheck} ₽</td>
+                <td>${sh.openIncidents ? `<span class="badge bad">${sh.openIncidents}</span>` : '0'}</td>
+                <td><button type="button" class="chip-btn accent" data-net-open="${esc(sh.id)}" style="padding:3px 9px;font-size:11.5px;">Открыть →</button></td>
+              </tr>`).join('')}
+            </tbody></table></div>
+          ` : `<div style="font-size:13px;color:var(--muted);padding:6px 0;">⏳ Собираем показатели со всех точек сети...</div>`}
+        </div>`;
+      };
+      root.innerHTML = syncBanner + buildNetworkHubHtml() + buildExecutive7DayBriefHtml(false) + buildOverviewAdvisorHtml(advLive) + `
         <div class="dash-widget" data-widget-id="kpi" data-widget-title="📌 Ключевые KPI"><div class="kpi-grid">
-          <div class="kpi"><div class="kpi-lbl">💰 Выручка (${fCash.length})</div><div class="kpi-val">${fmtRub(totalRev)}</div><div class="kpi-meta">🎯 ${fmtRub(totalPlanRev)} (<b style="color:${revPlanPct>=100?'var(--good)':'var(--accent)'}">${revPlanPct}%</b>) · ${esc(todayPlan.day)} ${fmtRub(todayPlan.rev)}</div></div>
-          <div class="kpi"><div class="kpi-lbl">🧾 Чеки · ср. чек</div><div class="kpi-val" style="color:${actualAvgCheck>=targetAvgCheck?'var(--good)':'var(--accent)'}">${actualAvgCheck} ₽</div><div class="kpi-meta">🧾 <b>${totalChecks}</b>/${totalPlanChecks} (${checksPlanPct}%) · ≥ ${todayPlan.avg} ₽</div></div>
+          <div class="kpi"><div class="kpi-lbl">💰 Выручка (${fCash.length})</div><div class="kpi-val">${fmtRub(totalRev)}</div><div class="kpi-meta">🎯 ${fmtRub(totalPlanRev)} (<b style="color:${revPlanPct>=100?'var(--good)':'var(--accent)'}">${fmtPct1(revPlanPct)}</b>) · ${esc(todayPlan.day)} ${fmtRub(todayPlan.rev)}</div></div>
+          <div class="kpi"><div class="kpi-lbl">🧾 Чеки · ср. чек</div><div class="kpi-val" style="color:${actualAvgCheck>=targetAvgCheck?'var(--good)':'var(--accent)'}">${actualAvgCheck} ₽</div><div class="kpi-meta">🧾 <b>${totalChecks}</b>/${totalPlanChecks} (${fmtPct1(checksPlanPct)}) · ≥ ${todayPlan.avg} ₽</div></div>
           <div class="kpi"><div class="kpi-lbl">📉 Остаток</div><div class="kpi-val" style="color:var(--good)">${fmtRub(totalRev-totalExp)}</div><div class="kpi-meta">💸 ${fmtRub(totalExp)} · ✅ ${fChecklists.length}</div></div>
           <div class="kpi"><div class="kpi-lbl">🔧 Поломки</div><div class="kpi-val" style="color:${openIncs?'var(--bad)':'var(--good)'}">${openIncs}</div><div class="kpi-meta">📅 ${fIncidents.length} · 📝 ${state.tasks.length}</div></div>
         </div></div>
@@ -1968,7 +2049,7 @@ function initTheme(btnId) {
           const manualCash = fCash.filter(c => !(Array.isArray(c.csvHashes) && c.csvHashes.length > 0) && !(Array.isArray(c.products) && c.products.length > 0));
           const manualRev = manualCash.reduce((a, c) => a + (Number(c.revenue) || 0), 0);
           const diff = totalRev - posRev;
-          const covPct = totalRev > 0 ? Math.min(100, Math.round((posRev / totalRev) * 100)) : 0;
+          const covPct = Math.min(100, pct1(posRev, totalRev));
           const diffStr = (diff > 0 ? '+' : '') + fmtRub(diff);
           const diffCol = Math.abs(diff) <= 5 ? 'var(--good)' : 'var(--warn)';
           return `<div class="card dash-widget" data-widget-id="pos_diff" data-widget-title="⚖️ POS vs Касса" style="margin-bottom:16px;">
@@ -1987,7 +2068,7 @@ function initTheme(btnId) {
               <div class="card-soft">
                 <div class="kpi-lbl">Расхождение / совпадение</div>
                 <div style="font-size:20px;font-weight:800;margin:4px 0;color:${diffCol};">${diffStr}</div>
-                <div class="kpi-meta">Покрытие CSV: <b>${covPct}%</b></div>
+                <div class="kpi-meta">Покрытие CSV: <b>${fmtPct1(covPct)}</b></div>
               </div>
             </div>
           </div>`;
@@ -2029,9 +2110,9 @@ function initTheme(btnId) {
         const avgC = checksSum > 0 ? Math.round(rev / checksSum) : 0;
         const bPlanObj = computePeriodPlan({ from: pt.from, to: pt.to }, bCash);
         const planRev = bPlanObj.periodRev || pt.plan || 0;
-        const planPct = planRev > 0 ? Math.round((rev / planRev) * 100) : 0;
-        const cashPct = rev > 0 ? Math.round((cashSum / rev) * 100) : 0;
-        const cardPct = rev > 0 ? (100 - cashPct) : 0;
+        const planPct = pct1(rev, planRev);
+        const cashPct = pct1(cashSum, rev);
+        const cardPct = rev > 0 ? Math.round((100 - cashPct) * 10) / 10 : 0;
 
         // Top items from POS salesLog for this bucket
         const prodMap = {};
@@ -2051,7 +2132,7 @@ function initTheme(btnId) {
           return `<div class="card-soft" style="padding:8px 10px;font-size:12.5px;">
             <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
               <div><b>${fmtDateRu(c.date)}</b> (${dp.day}) · ${esc(c.barista || 'Бариста')}${c.secondBarista ? ` <span class="badge accent">+ ${esc(c.secondBarista)}</span>` : ''}</div>
-              <div><b>${fmtRub(r)}</b> <span class="badge ${r >= dp.rev ? 'good' : 'warn'}">${dp.rev > 0 ? Math.round((r / dp.rev) * 100) + '%' : '—'}</span></div>
+              <div><b>${fmtRub(r)}</b> <span class="badge ${r >= dp.rev ? 'good' : 'warn'}">${dp.rev > 0 ? fmtPct1(pct1(r, dp.rev)) : '—'}</span></div>
             </div>
             <div style="color:var(--muted);font-size:11.5px;margin-top:4px;display:flex;gap:8px;flex-wrap:wrap;align-items:center;">
               <span>Нал: ${fmtRub(c.cash)} · Безнал: ${fmtRub(c.card)} · Чеков: ${c.checks || 0} (ср. ${aC} ₽)</span>
@@ -2105,12 +2186,12 @@ function initTheme(btnId) {
             <div class="card-soft" style="padding:10px;">
               <div style="font-size:11px;color:var(--muted);">Выручка / План</div>
               <div style="font-size:18px;font-weight:800;margin:2px 0;">${fmtRub(rev)}</div>
-              <div style="font-size:11.5px;color:${planPct>=100?'var(--good)':'var(--accent)'};"><b>${planPct}%</b> от плана ${fmtRub(planRev)}</div>
+              <div style="font-size:11.5px;color:${planPct>=100?'var(--good)':'var(--accent)'};"><b>${fmtPct1(planPct)}</b> от плана ${fmtRub(planRev)}</div>
             </div>
             <div class="card-soft" style="padding:10px;">
               <div style="font-size:11px;color:var(--muted);">Наличные / Безнал</div>
               <div style="font-size:14.5px;font-weight:800;margin:4px 0;">${fmtRub(cashSum)} / ${fmtRub(cardSum)}</div>
-              <div style="font-size:11.5px;color:var(--muted);">${cashPct}% нал · ${cardPct}% безнал</div>
+              <div style="font-size:11.5px;color:var(--muted);">${fmtPct1(cashPct)} нал · ${fmtPct1(cardPct)} безнал</div>
             </div>
             <div class="card-soft" style="padding:10px;">
               <div style="font-size:11px;color:var(--muted);">Чеки и средний чек</div>
@@ -2170,6 +2251,25 @@ function initTheme(btnId) {
       });
       root.querySelectorAll('[data-cg]').forEach(b => b.onclick = () => { chartGranularity = b.dataset.cg; render(); });
       const _ovU = document.getElementById('ov-unlock'); if (_ovU) _ovU.onclick = () => guard('Живые данные дашборда', () => {});
+      root.querySelectorAll('[data-net-days]').forEach(b => { b.onclick = () => loadNetworkSummary(Number(b.dataset.netDays)); });
+      const netRef = document.getElementById('btn-net-refresh');
+      if (netRef) netRef.onclick = () => { networkSummaryCache = null; loadNetworkSummary(networkSummaryDays); render(); };
+      root.querySelectorAll('[data-net-open]').forEach(b => {
+        b.onclick = async () => {
+          const sid = b.dataset.netOpen;
+          if (!sid) return;
+          activeShopFilter = sid;
+          try { localStorage.setItem('coffee_illy_shop_filter', sid); } catch (_) {}
+          if (window.CoffeeAdvisor && window.CoffeeAdvisor.clearCache) window.CoffeeAdvisor.clearCache();
+          if (window.CoffeeCloudV93 && typeof window.CoffeeCloudV93.setActiveShopId === 'function') {
+            window.CoffeeCloudV93.setActiveShopId(sid);
+          }
+          if (window.CoffeeCloudV93 && typeof window.CoffeeCloudV93.pullNow === 'function') {
+            try { await window.CoffeeCloudV93.pullNow(true); } catch (_) {}
+          }
+          render();
+        };
+      });
       bindAdvisorQuickCtas(advLive);
       applyTabLayout(root, 'overview');
       return;
@@ -2190,15 +2290,33 @@ function initTheme(btnId) {
       const scCls = adv.healthScore >= 80 ? 'is-good' : (adv.healthScore >= 60 ? 'is-warn' : '');
       const hasHr = Array.isArray(adv.hourlyProfile) && adv.hourlyProfile.length > 0;
       const maxHrRev = hasHr ? Math.max(...adv.hourlyProfile.map(h => h.rev), 1) : 1;
-      const quickQs = [
-        'Где проседаем и что исправить?',
-        'Как увеличить выручку?',
-        'Что с планами на неделю?',
-        'В какие часы пик и провалы?',
-        'Как работают бариста?',
-        'Что по меню и чекам?'
-      ];
+      const topBaristaNm = (adv.baristaStats && adv.baristaStats[0]) ? adv.baristaStats[0].name : '';
+      const quickQs = isManagerRole
+        ? ['Что со складом и поломками?', 'Какие опоздания по чек-листам?']
+        : [
+            'Где проседаем и что исправить?',
+            'Прогноз на этот месяц',
+            'ABC анализ меню',
+            'Кого поставить на субботу?',
+            'Что если поднять чек на 3 ₽?',
+            'Как работают бариста?',
+            ...(topBaristaNm ? ['Разбор: ' + topBaristaNm] : [])
+          ];
       let curAdvCat = 'all';
+      const renderOptionsHtml = (options) => {
+        if (!Array.isArray(options) || !options.length) return '';
+        return `<div class="adv-options-grid">${options.map(op => `<div class="adv-opt-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;flex-wrap:wrap;">
+            <span class="adv-opt-tag">${esc(op.tag || 'Вариант')}</span>
+            ${op.impact ? `<span class="badge good" style="font-size:10.5px;">${esc(op.impact)}</span>` : ''}
+          </div>
+          <div style="font-weight:700;font-size:12.5px;">${esc(op.title)}</div>
+          <div style="font-size:11.5px;color:var(--muted);line-height:1.35;">${esc(op.detail)}</div>
+          ${op.cta ? (op.cta.type === 'calibrate_plans'
+            ? `<button type="button" class="chip-btn accent" data-adv-action="calibrate_plans" style="padding:3px 8px;font-size:11px;align-self:flex-start;margin-top:2px;">${esc(op.cta.label)}</button>`
+            : `<button type="button" class="chip-btn" data-adv-tab="${esc(op.cta.tab)}" style="padding:3px 8px;font-size:11px;align-self:flex-start;margin-top:2px;">${esc(op.cta.label)}</button>`) : ''}
+        </div>`).join('')}</div>`;
+      };
       const renderInsightsHtml = (cat) => {
         const list = (adv.insights || []).filter(it => cat === 'all' || it.category === cat);
         if (!list.length) return '<div style="font-size:13px;color:var(--muted);padding:6px 0;">По выбранной категории критичных сигналов нет.</div>';
@@ -2211,23 +2329,35 @@ function initTheme(btnId) {
           </div>
           <div class="adv-card-metric">${esc(it.metric)}</div>
           <div class="adv-card-detail">${esc(it.detail)}</div>
+          ${renderOptionsHtml(it.options)}
         </div>`).join('');
       };
       const renderQaBox = (ans) => {
         if (!ans) return '';
+        const metricsHtml = (Array.isArray(ans.metrics) && ans.metrics.length)
+          ? `<div class="adv-metrics-row">${ans.metrics.map(m => `<div class="adv-metric-pill"><span>${esc(m.label)}</span><b>${esc(m.value)}</b></div>`).join('')}</div>`
+          : '';
         const ctaHtml = ans.cta ? (ans.cta.type === 'calibrate_plans'
           ? `<button type="button" class="chip-btn accent" data-adv-action="calibrate_plans" style="margin-top:8px;">${esc(ans.cta.label)}</button>`
           : `<button type="button" class="chip-btn" data-adv-tab="${esc(ans.cta.tab)}" style="margin-top:8px;">${esc(ans.cta.label)}</button>`) : '';
+        const fuHtml = (Array.isArray(ans.followUps) && ans.followUps.length)
+          ? `<div class="adv-followup-row">${ans.followUps.map(fq => `<button type="button" class="chip-btn adv-q-followup" data-q="${esc(fq)}" style="font-size:11.5px;padding:3px 9px;">💬 ${esc(fq)}</button>`).join('')}</div>`
+          : '';
         return `<div class="adv-answer-box">
           <div style="font-weight:800;font-size:14px;margin-bottom:4px;">${esc(ans.title)}</div>
           <div style="font-size:13px;margin-bottom:6px;">${esc(ans.summary)}</div>
-          ${(ans.bullets && ans.bullets.length) ? `<div class="stack" style="gap:4px;">${ans.bullets.map(b => `<div style="font-size:12.5px;color:var(--muted);">• ${esc(b)}</div>`).join('')}</div>` : ''}
+          ${metricsHtml}
+          ${(ans.bullets && ans.bullets.length) ? `<div class="stack" style="gap:4px;margin-top:6px;">${ans.bullets.map(b => `<div style="font-size:12.5px;color:var(--muted);">• ${esc(b)}</div>`).join('')}</div>` : ''}
+          ${renderOptionsHtml(ans.options)}
           ${ctaHtml}
+          ${fuHtml}
         </div>`;
       };
       const catsList = isManagerRole
         ? [['all', 'Все'], ['ops', 'Операционка']]
         : [['all', 'Все'], ['revenue', 'Выручка'], ['plans', 'Планы'], ['menu', 'Меню и чеки'], ['hours', 'Часы'], ['team', 'Команда'], ['finance', 'Финансы'], ['ops', 'Склад/Поломки']];
+      const fc = adv.forecast;
+      const abc = adv.abcSummary || { A: { count: 0, sharePct: 0 }, B: { count: 0, sharePct: 0 }, C: { count: 0, sharePct: 0 }, risingStars: [], fadingItems: [] };
 
       root.innerHTML = `
         <div class="card dash-widget" data-widget-id="health" data-widget-title="🧠 Индекс здоровья и потенциал" style="margin-bottom:14px;">
@@ -2253,14 +2383,33 @@ function initTheme(btnId) {
         </div>
 
         <div class="card dash-widget" data-widget-id="ask" data-widget-title="💬 Спросить Советника" style="margin-bottom:14px;">
-          <div class="card-head" style="margin-bottom:8px;"><div><h2 class="card-title">💬 Задайте вопрос по данным кофейни</h2></div></div>
+          <div class="card-head" style="margin-bottom:8px;"><div><h2 class="card-title">💬 Задайте любой вопрос по данным, сменам или сотрудникам</h2></div></div>
           <form id="adv-q-form" style="display:flex;gap:8px;margin-bottom:8px;flex-wrap:wrap;">
-            <input id="adv-q-input" placeholder="Например: где проседаем, как поднять выручку, что с субботой?" style="flex:1 1 220px;">
+            <input id="adv-q-input" placeholder="Например: как работает Соня, сравни август и ноябрь, что если +3 ₽ к чеку?" style="flex:1 1 220px;">
             <button type="submit" class="chip-btn accent">Спросить</button>
           </form>
           <div class="adv-chip-row">${quickQs.map(q => `<button type="button" class="chip-btn adv-q-chip" data-q="${esc(q)}" style="font-size:12px;">${esc(q)}</button>`).join('')}</div>
           <div id="adv-q-answer">${renderQaBox(window.CoffeeAdvisor ? window.CoffeeAdvisor.answerQuestion('где проседаем', adv, state) : null)}</div>
         </div>
+
+        ${!isManagerRole ? `
+        <div class="card dash-widget" data-widget-id="forecast" data-widget-title="📈 Прогноз месяца и ABC-меню" style="margin-bottom:14px;">
+          <div class="card-head" style="margin-bottom:8px;">
+            <div><h2 class="card-title">📈 Прогноз месяца и ABC-меню</h2><div class="card-sub">${fc ? `${esc(fc.label)}: прошло ${fc.elapsedDays} из ${fc.totalDaysInMonth} дн. · собрано ${fmtRub(fc.currentRev)}` : 'Аналитика прогноза и структуры ассортимента'}</div></div>
+          </div>
+          ${fc ? `<div class="grid-3" style="gap:8px;margin-bottom:10px;">
+            <div class="card-soft" style="padding:9px 11px;"><div style="font-size:11px;color:var(--muted);">Осторожный (−8,0%)</div><div style="font-size:16px;font-weight:800;">${fmtRub(fc.conservative)}</div></div>
+            <div class="card-soft" style="padding:9px 11px;border-color:var(--accent);"><div style="font-size:11px;color:var(--muted);">Базовый темп (${fmtRub(fc.paceAvgDay)}/дн)</div><div style="font-size:16px;font-weight:800;color:var(--accent);">${fmtRub(fc.base)}</div></div>
+            <div class="card-soft" style="padding:9px 11px;"><div style="font-size:11px;color:var(--muted);">С апселлом (+10,0%)</div><div style="font-size:16px;font-weight:800;color:var(--good);">${fmtRub(fc.optimistic)}</div></div>
+          </div>` : ''}
+          <div style="font-size:12px;color:var(--muted);margin-bottom:6px;">🏆 ABC-структура меню: <b>A</b> (${abc.A.count} поз. · ${fmtPct1(abc.A.sharePct)}) · <b>B</b> (${abc.B.count} поз. · ${fmtPct1(abc.B.sharePct)}) · <b>C</b> (${abc.C.count} поз. · ${fmtPct1(abc.C.sharePct)})</div>
+          <div class="adv-abc-bar">
+            <div style="width:${Math.max(4, Math.round(abc.A.sharePct))}%;background:var(--good);" title="Класс A: ${fmtPct1(abc.A.sharePct)}"></div>
+            <div style="width:${Math.max(2, Math.round(abc.B.sharePct))}%;background:var(--accent);" title="Класс B: ${fmtPct1(abc.B.sharePct)}"></div>
+            <div style="width:${Math.max(2, Math.round(abc.C.sharePct))}%;background:var(--warn);" title="Класс C: ${fmtPct1(abc.C.sharePct)}"></div>
+          </div>
+        </div>
+        ` : ''}
 
         <div class="card dash-widget" data-widget-id="actions" data-widget-title="🎯 Приоритетные рекомендации" style="margin-bottom:14px;">
           <div class="card-head" style="margin-bottom:8px;">
@@ -2273,7 +2422,7 @@ function initTheme(btnId) {
         ${!isManagerRole ? `
         <div class="card dash-widget" data-widget-id="weekday_matrix" data-widget-title="📅 Матрица планов (Пн–Вс)" style="margin-bottom:14px;">
           <div class="card-head">
-            <div><h2 class="card-title">📅 Факт vs План по дням недели</h2><div class="card-sub">Оптимальные цели: +5% к реальному среднему факту</div></div>
+            <div><h2 class="card-title">📅 Факт vs План по дням недели</h2><div class="card-sub">Оптимальные цели: +5,0% к реальному среднему факту</div></div>
             <button type="button" class="chip-btn accent" data-adv-action="calibrate_plans">✨ Откалибровать планы</button>
           </div>
           <div class="tbl-wrap"><table><thead><tr><th>День</th><th>Дней</th><th>Факт ⌀</th><th>План</th><th>Вып.</th><th>Рек. план</th></tr></thead><tbody>
@@ -2282,7 +2431,7 @@ function initTheme(btnId) {
               <td>${w.days}</td>
               <td><b>${fmtRub(w.avgRev)}</b></td>
               <td>${w.isDayOff ? 'Выходной' : fmtRub(w.curPlanRev)}</td>
-              <td>${w.isDayOff ? '—' : `<span class="badge ${w.hitRate>=60?'good':(w.hitRate<25?'bad':'warn')}">${w.hitCount}/${w.days} (${w.hitRate}%)</span>`}</td>
+              <td>${w.isDayOff ? '—' : `<span class="badge ${w.hitRate>=60?'good':(w.hitRate<25?'bad':'warn')}">${w.hitCount}/${w.days} (${fmtPct1(w.hitRate)})</span>`}</td>
               <td>${w.isDayOff ? '—' : `<b style="color:var(--accent);">${fmtRub(w.recPlanRev)}</b>`}</td>
             </tr>`).join('')}
           </tbody></table></div>
@@ -2290,11 +2439,11 @@ function initTheme(btnId) {
 
         <div class="card dash-widget" data-widget-id="hourly_profile" data-widget-title="🕒 Почасовой профиль трафика" style="margin-bottom:14px;">
           <div class="card-head">
-            <div><h2 class="card-title">🕒 Почасовая загрузка (07:00–22:00)</h2><div class="card-sub">${hasHr && adv.peakWindow ? `Пик: <b>${esc(adv.peakWindow.from)}–${esc(adv.peakWindow.to)}</b> (${adv.peakWindow.sharePct}% выручки)` : 'Нажмите ↻ для загрузки почасового профиля из Транзакций'}</div></div>
+            <div><h2 class="card-title">🕒 Почасовая загрузка (07:00–22:00)</h2><div class="card-sub">${hasHr && adv.peakWindow ? `Пик: <b>${esc(adv.peakWindow.from)}–${esc(adv.peakWindow.to)}</b> (${fmtPct1(adv.peakWindow.sharePct)} выручки)` : 'Нажмите ↻ для загрузки почасового профиля из Транзакций'}</div></div>
           </div>
           ${hasHr ? `<div class="adv-hour-bars">${adv.hourlyProfile.map(h => {
             const pct = Math.max(5, Math.round((h.rev / maxHrRev) * 100));
-            return `<div class="adv-hr-col" title="${esc(h.label)}: ${h.chkPerDay} чек/дн · ${fmtRub(h.rev)} (${h.sharePct}%)">
+            return `<div class="adv-hr-col" title="${esc(h.label)}: ${h.chkPerDay} чек/дн · ${fmtRub(h.rev)} (${fmtPct1(h.sharePct)})">
               <div class="adv-hr-val">${h.chkPerDay}</div>
               <div class="adv-hr-bar ${h.zone==='peak'?'is-peak':(h.zone==='dead'?'is-dead':'')}" style="height:${pct}%;"></div>
               <div class="adv-hr-lbl">${esc(h.label.slice(0,2))}</div>
@@ -2303,21 +2452,23 @@ function initTheme(btnId) {
         </div>
 
         <div class="card dash-widget" data-widget-id="team_bench" data-widget-title="👥 Сравнение бариста">
-          <div class="card-head"><div><h2 class="card-title">👥 Сравнение бариста (одиночные смены)</h2></div></div>
-          ${(adv.baristaStats && adv.baristaStats.length) ? `<div class="tbl-wrap"><table><thead><tr><th>Бариста</th><th>Смен</th><th>Выручка ⌀</th><th>Ср. чек</th><th>Чеков/дн</th><th>Допы</th></tr></thead><tbody>
-            ${adv.baristaStats.map(b => `<tr>
+          <div class="card-head"><div><h2 class="card-title">👥 Сравнение бариста (нажмите на сотрудника для досье)</h2></div></div>
+          ${(adv.baristaStats && adv.baristaStats.length) ? `<div class="tbl-wrap"><table><thead><tr><th>Бариста</th><th>Смен</th><th>Выручка ⌀</th><th>К команде</th><th>Ср. чек</th><th>Допы</th><th>Опозд.</th></tr></thead><tbody>
+            ${adv.baristaStats.map(b => `<tr class="adv-staff-row" data-staff="${esc(b.name)}" style="cursor:pointer;">
               <td><b>${esc(b.name)}</b></td>
               <td>${b.days}</td>
               <td><b>${fmtRub(b.avgRev)}</b></td>
+              <td><span class="badge ${b.vsTeamRevPct>=0?'good':'warn'}">${fmtPct1(b.vsTeamRevPct, true)}</span></td>
               <td>${b.avgChk} ₽</td>
-              <td>${b.chkPerDay}</td>
               <td><span class="badge ${b.addOnRatio>=1?'good':'accent'}">${b.addOnRatio}</span></td>
+              <td>${fmtPct1(b.latePct)}</td>
             </tr>`).join('')}
           </tbody></table></div>` : `<div style="font-size:13px;color:var(--muted);">Недостаточно одиночных смен для сравнения.</div>`}
         </div>
         ` : ''}
       `;
 
+      let runAdvQuestion = null;
       const rebindAdvisorCtas = () => {
         root.querySelectorAll('[data-adv-tab]').forEach(b => {
           b.onclick = () => {
@@ -2328,10 +2479,17 @@ function initTheme(btnId) {
         root.querySelectorAll('[data-adv-action="calibrate_plans"]').forEach(b => {
           b.onclick = () => openPlanCalibrationModal(adv);
         });
+        root.querySelectorAll('.adv-q-followup').forEach(b => {
+          b.onclick = () => {
+            const qStr = b.dataset.q || '';
+            const inp = document.getElementById('adv-q-input');
+            if (inp) inp.value = qStr;
+            if (runAdvQuestion) runAdvQuestion(qStr);
+          };
+        });
       };
-      rebindAdvisorCtas();
 
-      const runAdvQuestion = (qStr) => {
+      runAdvQuestion = (qStr) => {
         if (!window.CoffeeAdvisor) return;
         const ans = window.CoffeeAdvisor.answerQuestion(qStr, adv, state);
         const box = document.getElementById('adv-q-answer');
@@ -2340,6 +2498,20 @@ function initTheme(btnId) {
           rebindAdvisorCtas();
         }
       };
+      rebindAdvisorCtas();
+
+      root.querySelectorAll('.adv-staff-row').forEach(tr => {
+        tr.onclick = () => {
+          const nm = tr.dataset.staff || '';
+          if (!nm) return;
+          const qStr = 'Разбор: ' + nm;
+          const inp = document.getElementById('adv-q-input');
+          if (inp) inp.value = qStr;
+          runAdvQuestion(qStr);
+          const askEl = document.getElementById('adv-q-form');
+          if (askEl && askEl.scrollIntoView) askEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        };
+      });
       const qForm = document.getElementById('adv-q-form');
       if (qForm) qForm.onsubmit = (ev) => {
         ev.preventDefault();
@@ -2589,7 +2761,7 @@ function initTheme(btnId) {
       const coffeeRows = fSales.filter(s => { const k = String(s.kind || '').toLowerCase(); return (k === 'coffee' || k.includes('кофе')) && !k.includes('не-кофе') && !k.includes('non_coffee'); });
       const coffeeQty = coffeeRows.reduce((a, s) => a + (Number(s.qty) || 0), 0);
       const otherQty = Math.max(0, salesQtyTotal - coffeeQty);
-      const coffeeShare = salesQtyTotal > 0 ? Math.round((coffeeQty / salesQtyTotal) * 100) : 0;
+      const coffeeShare = pct1(coffeeQty, salesQtyTotal);
       const avgUnitPrice = salesQtyTotal > 0 ? Math.round(salesTotalSum / salesQtyTotal) : 0;
       const cats = ['all', ...Array.from(new Set(fSales.map(s => s.kind || 'Прочее').filter(Boolean)))];
       const computeSalesView = () => {
@@ -2655,7 +2827,7 @@ function initTheme(btnId) {
               <td><span class="badge">${esc(p.kind)}</span></td>
               <td><b>${p.qty} шт.</b></td>
               <td><b>${fmtRub(p.sum)}</b></td>
-              <td><span class="badge accent">${Math.round((p.sum / denomSum) * 100)}%</span></td>
+              <td><span class="badge accent">${fmtPct1(pct1(p.sum, denomSum))}</span></td>
               <td style="color:var(--muted)">${p.qty ? Math.round(p.sum / p.qty) : 0} ₽</td>
             </tr>`).join('') : `<tr><td colspan="6" style="text-align:center;color:var(--muted);padding:18px;">📭 Нет продаж <button type="button" class="chip-btn accent" id="sales-go-import" style="margin-left:8px;">📥 Импорт</button></td></tr>`}
           </tbody></table></div>`;
@@ -2679,16 +2851,16 @@ function initTheme(btnId) {
         ? window.CoffeeShared.salesCogs(fSales, salesTtkMap)
         : { cogs: 0, matchedQty: 0, totalQty: 0 };
       const salesCogsVal = salesCogsInfo.cogs || 0;
-      const salesMatchedPct = salesCogsInfo.totalQty > 0 ? Math.round((salesCogsInfo.matchedQty / salesCogsInfo.totalQty) * 100) : 0;
-      const salesFoodCostPct = (salesTotalSum > 0 && salesCogsVal > 0) ? (Math.round((salesCogsVal / salesTotalSum) * 1000) / 10) : 0;
+      const salesMatchedPct = pct1(salesCogsInfo.matchedQty, salesCogsInfo.totalQty);
+      const salesFoodCostPct = (salesTotalSum > 0 && salesCogsVal > 0) ? pct1(salesCogsVal, salesTotalSum) : 0;
       const salesGrossMargin = salesTotalSum - salesCogsVal;
       const salesMarginPct = (salesTotalSum > 0 && salesCogsVal > 0) ? Math.max(0, Math.round((100 - salesFoodCostPct) * 10) / 10) : 0;
       root.innerHTML = `
         <div class="dash-widget" data-widget-id="kpi" data-widget-title="📌 KPI продаж и COGS"><div class="kpi-grid">
-          <div class="kpi"><div class="kpi-lbl">💰 Выручка</div><div class="kpi-val">${fmtRub(salesTotalSum)}</div><div class="kpi-meta">🧾 ${fSales.length} поз. · ☕ ${coffeeShare}%</div></div>
-          <div class="kpi"><div class="kpi-lbl">🧪 Себестоимость</div><div class="kpi-val">${salesCogsVal > 0 ? fmtRub(salesCogsVal) : '—'}</div><div class="kpi-meta">${salesCogsVal > 0 ? ('🔗 ТТК: ' + salesMatchedPct + '% поз.') : '⚠️ нет ТТК'}</div></div>
-          <div class="kpi"><div class="kpi-lbl">📊 Фудкост</div><div class="kpi-val" style="color:${salesCogsVal > 0 && salesFoodCostPct <= 35 ? 'var(--good)' : 'var(--warn)'}">${salesCogsVal > 0 && salesTotalSum > 0 ? (salesFoodCostPct + '%') : '—'}</div><div class="kpi-meta">${salesCogsVal > 0 ? '🎯 норма ≤35%' : '⚠️ нет ТТК'}</div></div>
-          <div class="kpi"><div class="kpi-lbl">💵 Валовая маржа</div><div class="kpi-val" style="color:var(--good)">${salesCogsVal > 0 ? fmtRub(salesGrossMargin) : '—'}</div><div class="kpi-meta">${salesCogsVal > 0 ? (salesMarginPct + '% · 🧾 ' + initSales.topProducts.length + ' поз.') : '⚠️ нет ТТК'}</div></div>
+          <div class="kpi"><div class="kpi-lbl">💰 Выручка</div><div class="kpi-val">${fmtRub(salesTotalSum)}</div><div class="kpi-meta">🧾 ${fSales.length} поз. · ☕ ${fmtPct1(coffeeShare)}</div></div>
+          <div class="kpi"><div class="kpi-lbl">🧪 Себестоимость</div><div class="kpi-val">${salesCogsVal > 0 ? fmtRub(salesCogsVal) : '—'}</div><div class="kpi-meta">${salesCogsVal > 0 ? ('🔗 ТТК: ' + fmtPct1(salesMatchedPct) + ' поз.') : '⚠️ нет ТТК'}</div></div>
+          <div class="kpi"><div class="kpi-lbl">📊 Фудкост</div><div class="kpi-val" style="color:${salesCogsVal > 0 && salesFoodCostPct <= 35 ? 'var(--good)' : 'var(--warn)'}">${salesCogsVal > 0 && salesTotalSum > 0 ? fmtPct1(salesFoodCostPct) : '—'}</div><div class="kpi-meta">${salesCogsVal > 0 ? '🎯 норма ≤35,0%' : '⚠️ нет ТТК'}</div></div>
+          <div class="kpi"><div class="kpi-lbl">💵 Валовая маржа</div><div class="kpi-val" style="color:var(--good)">${salesCogsVal > 0 ? fmtRub(salesGrossMargin) : '—'}</div><div class="kpi-meta">${salesCogsVal > 0 ? (fmtPct1(salesMarginPct) + ' · 🧾 ' + initSales.topProducts.length + ' поз.') : '⚠️ нет ТТК'}</div></div>
         </div></div>
         <div class="card dash-widget" data-widget-id="top" data-widget-title="🏆 Топ продаж по номенклатуре" style="margin-bottom:16px;">
           <div class="card-head">
@@ -2997,7 +3169,7 @@ function initTheme(btnId) {
       const finChecks = fCash.reduce((a, c) => a + (Number(c.checks) || 0), 0);
       const finAvg = finChecks > 0 ? Math.round(totalRev / finChecks) : 0;
       const finPlan = computePeriodPlan(rng, fCash);
-      const finPlanPct = finPlan.periodRev > 0 ? Math.round((totalRev / finPlan.periodRev) * 100) : 0;
+      const finPlanPct = pct1(totalRev, finPlan.periodRev);
       const stCash = sortState.finCash;
       const sortedFinCash = sortList(fCash, stCash.dir, c => {
         if (stCash.key === 'revenue') return Number(c.revenue) || 0;
@@ -3024,9 +3196,9 @@ function initTheme(btnId) {
         <div class="dash-widget" data-widget-id="kpi" data-widget-title="📌 Финансовые KPI"><div class="kpi-grid">
           <div class="kpi"><div class="kpi-lbl">💰 Выручка (${esc(rng.short || rng.label)})</div><div class="kpi-val">${fmtRub(totalRev)}</div><div class="kpi-meta">💵 ${fmtRub(finCashSum)} · 💳 ${fmtRub(finCardSum)}</div></div>
           <div class="kpi"><div class="kpi-lbl">💸 Расходы</div><div class="kpi-val" style="color:var(--bad)">${fmtRub(totalExp)}</div><div class="kpi-meta">🧾 ${fExpenses.length}</div></div>
-          <div class="kpi"><div class="kpi-lbl">📉 Остаток</div><div class="kpi-val" style="color:var(--good)">${fmtRub(totalRev - totalExp)}</div><div class="kpi-meta">🎯 ${fmtRub(finPlan.periodRev)} (${finPlanPct}%) · ${fCash.length}</div></div>
+          <div class="kpi"><div class="kpi-lbl">📉 Остаток</div><div class="kpi-val" style="color:var(--good)">${fmtRub(totalRev - totalExp)}</div><div class="kpi-meta">🎯 ${fmtRub(finPlan.periodRev)} (${fmtPct1(finPlanPct)}) · ${fCash.length}</div></div>
           <div class="kpi"><div class="kpi-lbl">🏷 Средний чек</div><div class="kpi-val" style="color:${finAvg>=finPlan.periodAvg?'var(--good)':'var(--accent)'}">${finAvg} ₽</div><div class="kpi-meta">🧾 <b>${finChecks}</b> / ${finPlan.periodChecks} · ≥ ${finPlan.periodAvg} ₽</div></div>
-          <div class="kpi"><div class="kpi-lbl">🧪 Food Cost</div><div class="kpi-val" style="color:${foodCostPct<=35?'var(--good)':'var(--warn)'}">${periodFoodCost ? fmtRub(periodFoodCost) : '—'}</div><div class="kpi-meta">${periodFoodCost ? ('FC: <b>'+foodCostPct+'%</b> · Маржа: <b>'+fmtRub(grossProfit)+'</b>') : '⚠️ нет ТТК'}</div></div>
+          <div class="kpi"><div class="kpi-lbl">🧪 Food Cost</div><div class="kpi-val" style="color:${foodCostPct<=35?'var(--good)':'var(--warn)'}">${periodFoodCost ? fmtRub(periodFoodCost) : '—'}</div><div class="kpi-meta">${periodFoodCost ? ('FC: <b>'+fmtPct1(foodCostPct)+'</b> · Маржа: <b>'+fmtRub(grossProfit)+'</b>') : '⚠️ нет ТТК'}</div></div>
         </div></div>
         <div class="card dash-widget" data-widget-id="cash_shifts" data-widget-title="💵 Кассовые смены" style="margin-bottom:16px;">
           <div class="card-head">
@@ -3048,10 +3220,10 @@ function initTheme(btnId) {
             ${sortedFinCash.length ? sortedFinCash.map(c => {
               const dp = getDayPlan(c.date);
               const avgC = c.checks ? Math.round(c.revenue / c.checks) : 0;
-              const revPct = dp.rev > 0 ? Math.round((c.revenue / dp.rev) * 100) : 0;
+              const revPct = pct1(c.revenue, dp.rev);
               return `<tr>
                 <td><b>${c.date}</b> <span class="badge">${dp.day}</span></td>
-                <td><b>${fmtRub(c.revenue)}</b> <span class="badge ${c.revenue>=dp.rev?'good':'warn'}">${revPct}% · ${fmtRub(dp.rev)}</span></td>
+                <td><b>${fmtRub(c.revenue)}</b> <span class="badge ${c.revenue>=dp.rev?'good':'warn'}">${fmtPct1(revPct)} · ${fmtRub(dp.rev)}</span></td>
                 <td><b>${c.checks}</b> <span class="badge ${c.checks>=dp.checks?'good':'warn'}">/ ${dp.checks}</span></td>
                 <td><b>${avgC} ₽</b> <span class="badge ${avgC>=dp.avg?'good':'bad'}">≥ ${dp.avg} ₽</span></td>
                 <td style="color:var(--muted)">
@@ -3882,16 +4054,17 @@ function initTheme(btnId) {
         </div>
         <div class="card dash-widget" data-widget-id="shops" data-widget-title="🌐 Точки сети" style="margin-bottom:16px;">
           <div class="card-head">
-            <div><h2 class="card-title">🏪 Точки сети (Мультиточка · ${(state.shops||[]).length})</h2><div class="card-sub">При 2+ активных точках в шапке дашборда автоматически появляется переключатель</div></div>
+            <div><h2 class="card-title">🏪 Точки сети (Мультиточка · ${(state.shops||[]).length}/50)</h2><div class="card-sub">Каждая точка может иметь свою отдельную Google Таблицу (шард) или работать в общей</div></div>
             <button type="button" class="chip-btn accent" id="btn-add-shop">+ Добавить точку</button>
           </div>
           <div class="stack" id="shops-list">${(state.shops && state.shops.length ? state.shops : [{ id:'illy_main', name: state.location || 'ILLY', address:'', active:true }]).map((sh, i) => `
             <div class="row-item">
               <div class="row-main">
-                <div class="row-title">${esc(sh.name)} ${sh.active===false?'<span class="badge">Скрыта</span>':'<span class="badge good">Активна</span>'}</div>
-                <div class="row-sub">${sh.address ? esc(sh.address) : 'Адрес не указан'} · ID: ${esc(sh.id)}</div>
+                <div class="row-title">${esc(sh.name)} ${sh.active===false?'<span class="badge">Скрыта</span>':'<span class="badge good">Активна</span>'} ${sh.spreadsheetId ? '<span class="badge accent">🟢 Своя таблица</span>' : '<span class="badge">📎 Общая</span>'}</div>
+                <div class="row-sub">${sh.address ? esc(sh.address) : 'Адрес не указан'} · ID: ${esc(sh.id)}${sh.spreadsheetId ? ` · <a href="https://docs.google.com/spreadsheets/d/${esc(sh.spreadsheetId)}/edit" target="_blank" rel="noopener" style="color:var(--accent);">📊 Таблица</a>` : ''}</div>
               </div>
-              <div style="display:flex;gap:6px;">
+              <div style="display:flex;gap:6px;flex-wrap:wrap;">
+                <button type="button" class="chip-btn" data-shop-copy-link="${esc(sh.id)}" title="Скопировать ссылку на терминал бариста для этой точки">🔗 Терминал</button>
                 <button type="button" class="chip-btn" data-shop-toggle="${i}">${sh.active===false?'Включить':'Скрыть'}</button>
               </div>
             </div>`).join('')}</div>
@@ -3915,26 +4088,60 @@ function initTheme(btnId) {
         openModal('🏪 Новая кофейня сети', `
           <div class="field"><label>Название точки</label><input id="sh-name" placeholder="Например: ILLY Центр"></div>
           <div class="field"><label>Адрес (необязательно)</label><input id="sh-addr" placeholder="ул. Ленина, 15"></div>
-          <button class="btn-lg primary" id="sh-save">Добавить точку</button>
+          <div class="field"><label>Режим базы данных (Google Таблица)</label>
+            <select id="sh-mode">
+              <option value="auto">✨ Автоматически создать новую таблицу (клонировать чек-листы, ТТК и планы)</option>
+              <option value="link">🔗 Подключить существующую Google Таблицу по ссылке/ID</option>
+              <option value="shared">📎 В текущей таблице (без отдельного шарда)</option>
+            </select>
+          </div>
+          <div class="field" id="sh-url-wrap" style="display:none;"><label>Ссылка или ID Google Таблицы</label><input id="sh-url" placeholder="https://docs.google.com/spreadsheets/d/..."></div>
+          <div class="field"><label>Telegram Chat ID точки (необязательно)</label><input id="sh-tg" placeholder="-1001234567890"></div>
+          <button class="btn-lg primary" id="sh-save">Создать точку</button>
         `);
+        const modeSel = document.getElementById('sh-mode');
+        const urlWrap = document.getElementById('sh-url-wrap');
+        if (modeSel && urlWrap) modeSel.onchange = () => { urlWrap.style.display = modeSel.value === 'link' ? 'block' : 'none'; };
         document.getElementById('sh-save').onclick = async () => {
           const btn = document.getElementById('sh-save');
           const nm = (document.getElementById('sh-name')?.value || '').trim();
           const addr = (document.getElementById('sh-addr')?.value || '').trim();
+          const mode = (document.getElementById('sh-mode')?.value || 'auto');
+          const spUrl = (document.getElementById('sh-url')?.value || '').trim();
+          const tgId = (document.getElementById('sh-tg')?.value || '').trim();
           if (!nm) { showToast('Укажите название точки'); return; }
-          if (btn) { btn.disabled = true; btn.textContent = 'Сохранение...'; }
+          if (mode === 'link' && !spUrl) { showToast('Укажите ссылку или ID таблицы'); return; }
+          if (btn) { btn.disabled = true; btn.textContent = mode === 'auto' ? 'Создаём таблицу...' : 'Сохранение...'; }
           try {
-            const next = (state.shops && state.shops.length ? state.shops.slice() : [{ id: 'illy_main', name: state.location || 'ILLY', address: '', active: true }]);
-            next.push({ id: 'shop_' + Date.now().toString(36), name: nm, address: addr, active: true });
-            const res = window.CoffeeCloudV93 && window.CoffeeCloudV93.saveShops ? await window.CoffeeCloudV93.saveShops(next) : { ok: true, shops: next };
+            let res;
+            if (mode !== 'shared' && window.CoffeeCloudV93 && typeof window.CoffeeCloudV93.createShop === 'function') {
+              res = await window.CoffeeCloudV93.createShop({
+                name: nm, address: addr, tgChatId: tgId,
+                autoCreateSheet: mode === 'auto',
+                cloneTemplate: true,
+                spreadsheetUrl: mode === 'link' ? spUrl : ''
+              });
+            } else {
+              const next = (state.shops && state.shops.length ? state.shops.slice() : [{ id: 'illy_main', name: state.location || 'ILLY', address: '', active: true }]);
+              next.push({ id: 'shop_' + Date.now().toString(36), name: nm, address: addr, tgChatId: tgId, active: true });
+              res = window.CoffeeCloudV93 && window.CoffeeCloudV93.saveShops ? await window.CoffeeCloudV93.saveShops(next) : { ok: true, shops: next };
+            }
             if (!res || res.ok === false) { showToast('Ошибка: ' + ((res && res.error) || 'не удалось сохранить')); return; }
-            state.shops = Array.isArray(res.shops) ? res.shops : next;
+            if (Array.isArray(res.shops)) state.shops = res.shops;
+            networkSummaryCache = null;
             saveSharedState(state, 'Администратор', 'Добавлена точка: ' + nm);
-            closeModal(); showToast(res && res.queued ? '⏳ Точка в очереди синхронизации' : '✓ Точка добавлена'); render();
+            closeModal(); showToast(res && res.queued ? '⏳ Точка в очереди синхронизации' : '✓ Точка «' + nm + '» готова к работе!'); render();
           } finally {
-            if (btn) { btn.disabled = false; btn.textContent = 'Добавить точку'; }
+            if (btn && btn.isConnected) { btn.disabled = false; btn.textContent = 'Создать точку'; }
           }
         };
+      });
+      root.querySelectorAll('[data-shop-copy-link]').forEach(b => b.onclick = async () => {
+        const sid = b.dataset.shopCopyLink || 'illy_main';
+        const base = window.location.href.replace(/dashboard\.html.*$/i, 'index.html').replace(/\?.*$/, '');
+        const url = base + '?shop=' + encodeURIComponent(sid);
+        try { if (navigator.clipboard && navigator.clipboard.writeText) await navigator.clipboard.writeText(url); } catch (_) {}
+        showToast('🔗 Ссылка терминала скопирована: ?shop=' + sid);
       });
       root.querySelectorAll('[data-shop-toggle]').forEach(b => b.onclick = () => guard('Изменить статус точки', async () => {
         const idx = Number(b.dataset.shopToggle);

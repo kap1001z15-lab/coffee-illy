@@ -1,4 +1,4 @@
-/* Coffee Illy ERP — Shared UI Helpers v100.8.0 */
+/* Coffee Illy ERP — Shared UI Helpers v101.0.0 */
 (function (root) {
   'use strict';
 
@@ -298,7 +298,7 @@
       : { online: typeof navigator !== 'undefined' ? navigator.onLine !== false : true, pendingCount: 0, failedCount: 0, foreignPendingCount: 0, totalUnsynced: 0, lastRttMs: 0 };
     var pend = (cloud && typeof cloud.getPendingOps === 'function') ? cloud.getPendingOps() : [];
     var failed = (cloud && typeof cloud.getFailedOps === 'function') ? cloud.getFailedOps() : [];
-    var appVer = String((root.COFFEE_CONFIG && root.COFFEE_CONFIG.APP_VERSION) || (root.COFFEE_VERSION && root.COFFEE_VERSION.version) || 'v100.8.0');
+    var appVer = String((root.COFFEE_CONFIG && root.COFFEE_CONFIG.APP_VERSION) || (root.COFFEE_VERSION && root.COFFEE_VERSION.version) || 'v101.0.0');
 
     function renderRow(op, isFail) {
       var title = esc(ACTION_LABELS[op.action] || op.action || 'Операция');
@@ -421,6 +421,27 @@
       return { from: picked[picked.length - 1], to: picked[0], count: picked.length };
     }
     return { from: shiftIsoDate(today, -limit), to: shiftIsoDate(today, -1), count: 0 };
+  }
+
+  function round1(v) {
+    var n = Number(v);
+    return Number.isFinite(n) ? (Math.round(n * 10) / 10) : 0;
+  }
+
+  function pct1(num, denom) {
+    var a = Number(num);
+    var b = Number(denom);
+    if (!Number.isFinite(a) || !Number.isFinite(b) || b <= 0) return 0;
+    return Math.round((a / b) * 1000) / 10;
+  }
+
+  function fmtPct1(val, showSign) {
+    var n = round1(val);
+    if (Object.is(n, -0)) n = 0;
+    var sign = '';
+    if (n < 0) sign = '−';
+    else if (showSign && n > 0) sign = '+';
+    return sign + Math.abs(n).toFixed(1).replace('.', ',') + '%';
   }
 
   function salesCogs(salesRows, ttkCostMap) {
@@ -593,6 +614,9 @@
     toMin: toMin,
     optList: optList,
     fmtRub: fmtRub,
+    round1: round1,
+    pct1: pct1,
+    fmtPct1: fmtPct1,
     pluralFiles: pluralFiles,
     normTaskKey: normTaskKey,
     showToast: showToast,

@@ -1,5 +1,5 @@
 (function () {
-  var ver = String((typeof window !== 'undefined' && window.COFFEE_APP_VERSION) || 'v100.8.0').replace(/^v/i, '');
+  var ver = String((typeof window !== 'undefined' && window.COFFEE_APP_VERSION) || 'v101.0.0').replace(/^v/i, '');
   var reloadKey = 'coffee_sw_reloaded_' + ver;
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost' || location.hostname === '127.0.0.1')) {
     var hadController = !!navigator.serviceWorker.controller;

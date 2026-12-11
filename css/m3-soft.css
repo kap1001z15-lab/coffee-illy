@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Coffee Illy ERP & Checklist — Material 3 Soft Cross-Platform Styles (v100.8.0)
+   Coffee Illy ERP & Checklist — Material 3 Soft Cross-Platform Styles (v101.0.0)
    Поддержка: Android, iOS (safe-area), macOS, Windows (клавиатура/мышь),
    Светлая / Тёмная / Авто тема, Accessibility (focus-visible, >=44px touch targets)
    ========================================================================== */
@@ -2105,7 +2105,7 @@ html.is-tg-webapp .shell {
 }
 
 /* ==========================================================================
-   v100.8.0 Universal Responsive & Anti-Overflow System (Phone / Tablet / PC / TG)
+   v101.0.0 Universal Responsive & Anti-Overflow System (Phone / Tablet / PC / TG)
    ========================================================================== */
 html, body {
   max-width: 100%;
@@ -2237,7 +2237,7 @@ html, body {
 
 
 /* ==========================================================================
-   Coffee Illy ERP — Unslop Editorial Design System (v100.8.0)
+   Coffee Illy ERP — Unslop Editorial Design System (v101.0.0)
    Чистая иерархия, 1px hairline-поверхности без «нейро-свечения»,
    высокий контраст (WCAG AA/AAA), tabular-nums, 44px touch-targets,
    единый тёплый терракотовый акцент для главного действия.
@@ -2396,7 +2396,7 @@ h1, h2, h3, .card-title, .kpi-val, .brand-title, .sec-title {
 /* Bento & Modal base rules remain coordinated with Liquid Glass sheet tokens above */
 
 /* ==========================================================================
-   v100.8.0 Unified Apple iOS 26 Liquid Glass Design System
+   v101.0.0 Unified Apple iOS 26 Liquid Glass Design System
    Единый стиль для Terminal и Dashboard (Phone / Tablet / PC / TG Mini App):
    - Translucent glass refraction & specular rims (Light & Dark)
    - iPhone capsule buttons, spring physics & segmented tracks
@@ -2735,7 +2735,7 @@ body {
   }
 }
 
-/* === v100.8.0 Side Navigation Drawer (1C / iiko style) === */
+/* === v101.0.0 Side Navigation Drawer (1C / iiko style) === */
 .nav-drawer-bg {
   position: fixed;
   inset: 0;
@@ -2830,7 +2830,7 @@ body {
   }
 }
 
-/* === v100.8.0 Checklist Task Swipe / Long-Press Delete === */
+/* === v101.0.0 Checklist Task Swipe / Long-Press Delete === */
 .swipe-row {
   touch-action: pan-y;
   transition: transform 0.18s ease, background-color 0.15s ease;
@@ -2856,7 +2856,7 @@ body {
 }
 
 /* ==========================================================================
-   v100.8.0 Cross-Device Adaptation (Phone / Tablet / Laptop / Desktop · iOS / Android)
+   v101.0.0 Cross-Device Adaptation (Phone / Tablet / Laptop / Desktop · iOS / Android)
    + Strict Phone-Only Telegram Mini App Mode (html.is-tg-webapp)
    ========================================================================== */
 
@@ -3178,7 +3178,7 @@ html.is-tg-webapp .toast {
 }
 
 /* ==========================================================================
-   v100.8.0 Dashboard Interface Configurator (Bento Grid · Drag-and-Drop · Collapse)
+   v101.0.0 Dashboard Interface Configurator (Bento Grid · Drag-and-Drop · Collapse)
    ========================================================================== */
 .dash-bento-canvas {
   display: grid;
@@ -3336,7 +3336,7 @@ html.is-tg-webapp .dash-w-size {
   display: none !important;
 }
 
-/* === v100.8.0 AI Advisor Liquid Glass UI === */
+/* === v101.0.0 AI Advisor Liquid Glass UI === */
 .adv-score-badge {
   display: inline-flex;
   align-items: center;
@@ -3467,4 +3467,65 @@ html.is-tg-webapp .dash-w-size {
 .adv-hr-lbl {
   font-size: 10px;
   color: var(--muted);
+}
+.adv-options-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(195px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+.adv-opt-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 9px 10px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+}
+.adv-opt-tag {
+  font-size: 10.5px;
+  font-weight: 800;
+  color: var(--accent);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.adv-metrics-row {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.adv-metric-pill {
+  display: inline-flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 5px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+.adv-metric-pill span {
+  font-size: 10.5px;
+  color: var(--muted);
+}
+.adv-followup-row {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.adv-abc-bar {
+  display: flex;
+  height: 8px;
+  border-radius: 999px;
+  overflow: hidden;
+  gap: 2px;
+  background: var(--surface-2);
+}
+.adv-staff-row:hover {
+  background: var(--accent-soft);
 }

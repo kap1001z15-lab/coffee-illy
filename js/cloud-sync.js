@@ -1,4 +1,4 @@
-/* Coffee Illy v100.8.0 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
+/* Coffee Illy v101.0.0 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
 (function () {
   const CFG = window.COFFEE_CONFIG || {};
   const API_URL = CFG.API_URL || '';
@@ -8,11 +8,47 @@
   const LEGACY_STORE_KEY = 'coffee_illy_v19';
 
 
-  // v100.8.0: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
+  // v101.0.0: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
   let _localMutationSeq = 0;
   let _pullInFlight = false;
   let _sessionGen = 0;
   let _activeMode = 'terminal';
+
+  const ACTIVE_SHOP_KEY = 'coffee_illy_active_shop_id';
+  function resolveInitialShopId() {
+    try {
+      if (typeof window !== 'undefined' && window.location && window.location.search) {
+        const sp = new URLSearchParams(window.location.search);
+        const sParam = String(sp.get('shop') || '').trim();
+        if (sParam && /^[a-zA-Z0-9_-]{2,48}$/.test(sParam)) {
+          try { localStorage.setItem(ACTIVE_SHOP_KEY, sParam); } catch (_) {}
+          return sParam;
+        }
+      }
+      const tg = typeof window !== 'undefined' ? (window.Telegram && window.Telegram.WebApp) : null;
+      const startParam = String((tg && tg.initDataUnsafe && tg.initDataUnsafe.start_param) || '').trim();
+      const sm = startParam.match(/^shop_([a-zA-Z0-9_-]{2,48})$/);
+      if (sm && sm[1]) {
+        const sid = 'shop_' + sm[1];
+        try { localStorage.setItem(ACTIVE_SHOP_KEY, sid); } catch (_) {}
+        return sid;
+      }
+      if (typeof localStorage !== 'undefined') {
+        const saved = String(localStorage.getItem(ACTIVE_SHOP_KEY) || '').trim();
+        if (saved && /^[a-zA-Z0-9_-]{2,48}$/.test(saved)) return saved;
+      }
+    } catch (_) {}
+    return 'illy_main';
+  }
+  let _activeShopId = resolveInitialShopId();
+  function getActiveShopId() { return _activeShopId || 'illy_main'; }
+  function setActiveShopId(sid) {
+    const next = String(sid || '').trim() || 'illy_main';
+    _activeShopId = next;
+    _lastServerRev = '';
+    try { if (typeof localStorage !== 'undefined') localStorage.setItem(ACTIVE_SHOP_KEY, next); } catch (_) {}
+    return next;
+  }
 
   function computeBackoffMs(attempt, baseMs, maxMs) {
     const base = Number(baseMs) || (window.COFFEE_CONFIG && window.COFFEE_CONFIG.OFFLINE_BASE_DELAY_MS) || 1500;
@@ -136,7 +172,7 @@
     });
   }
 
-  // Барьер гидратации IndexedDB (v100.8.0): flushOutbox ждёт завершения чтения IDB до старта отправки
+  // Барьер гидратации IndexedDB (v101.0.0): flushOutbox ждёт завершения чтения IDB до старта отправки
   const outboxReady = (async () => {
     const db = await openOutboxIdb();
     if (!db) return;
@@ -260,7 +296,8 @@
 
   async function gasGet(params) {
     if (!API_URL || (typeof navigator !== 'undefined' && navigator.onLine === false)) return null;
-    const qs = Object.keys(params || {}).map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(params[k])).join('&');
+    const pObj = Object.assign({ shopId: getActiveShopId() }, params || {});
+    const qs = Object.keys(pObj).map((k) => encodeURIComponent(k) + '=' + encodeURIComponent(pObj[k])).join('&');
     const url = API_URL + (API_URL.indexOf('?') >= 0 ? '&' : '?') + qs + '&t=' + Date.now();
     const tOut = (params && params.action === 'get_rev') ? 20000 : 28000;
     let r;
@@ -282,7 +319,7 @@
     save_task: 1, save_tasks_batch: 1, delete_task: 1, reorder_tasks: 1, reorder_task: 1,
     extend_deadline: 1, clear_deadline_extension: 1, review_checklist_photo: 1,
     save_daily_plans: 1, save_daily_overrides: 1, save_shift_roster: 1, save_ttk: 1, delete_ttk: 1,
-    save_all_settings: 1, save_setting: 1, save_shops: 1,
+    save_all_settings: 1, save_setting: 1, save_shops: 1, create_shop: 1, network_summary: 1,
     save_inventory: 1, restock_inventory: 1, writeoff_inventory: 1, delete_inventory: 1,
     submit_inventory_audit: 1, save_foodcost_meta: 1,
     delete_cash: 1, add_expense: 1, delete_expense: 1,
@@ -320,6 +357,7 @@
     const sess = getSession();
     const body = Object.assign({
       action: action,
+      shopId: (payload && payload.shopId) || getActiveShopId(),
       operationId: (payload && payload.operationId) || ('op_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7))
     }, payload || {});
     delete body._role;
@@ -329,7 +367,7 @@
     if (STAFF_ONLY_ACTIONS[action] && !body.staffSessionToken && sess.staffToken) {
       body.staffSessionToken = sess.staffToken;
     }
-    const isReadOnly = (action === 'admin' || action === 'dashboard' || action === 'report' || action === 'staff_bootstrap' || action === 'auth_login' || action === 'auth_logout' || action === 'version' || action.indexOf('get_') === 0);
+    const isReadOnly = (action === 'admin' || action === 'dashboard' || action === 'report' || action === 'network_summary' || action === 'staff_bootstrap' || action === 'auth_login' || action === 'auth_logout' || action === 'version' || action.indexOf('get_') === 0);
     if (!isReadOnly) {
       markLocalMutation();
       _activeMutations++;
@@ -579,7 +617,7 @@
     const isAdminAct = ADMIN_ONLY_ACTIONS[action] || (payload && payload._role === 'admin') || (_activeMode === 'owner' && action === 'batch_submit_cash');
     const ownerRole = isAdminAct ? 'admin' : 'staff';
     const ownerName = ownerRole === 'admin' ? (sessNow.adminName || 'Администратор') : String((payload && (payload.userName || payload.staffName || payload.barista)) || sessNow.staffName || '').trim();
-    const cleanPayload = Object.assign({ operationId: opId }, payload || {});
+    const cleanPayload = Object.assign({ operationId: opId, shopId: (payload && payload.shopId) || getActiveShopId() }, payload || {});
     let q = readOutbox();
     if (action === 'save_checklist_draft' && cleanPayload.block) {
       const bLow = String(cleanPayload.block).trim().toLowerCase();
@@ -1941,7 +1979,16 @@
   }
   async function saveShops(shops) {
     markLocalMutation();
-    return safeMutateWithOutbox('save_shops', { shops: Array.isArray(shops) ? shops : [] });
+    return safeMutateWithOutbox('save_shops', { shops: Array.isArray(shops) ? shops : [], shopId: 'illy_main' });
+  }
+  async function createShop(cfg) {
+    markLocalMutation();
+    const res = await gasPost('create_shop', Object.assign({ shopId: 'illy_main' }, cfg || {}));
+    if (res && res.ok) { _lastServerRev = ''; notifyOtherTabs(res.rev || ''); }
+    return res;
+  }
+  async function fetchNetworkSummary(days) {
+    return gasPost('network_summary', { shopId: 'illy_main', days: days == null ? 30 : Number(days) });
   }
   async function archiveOldLogs(olderThanDays) {
     markLocalMutation();
@@ -2305,7 +2352,11 @@
     reviewChecklistPhoto: reviewChecklistPhoto,
     saveFoodCostMeta: saveFoodCostMeta,
     submitInventoryAudit: submitInventoryAudit,
+    getActiveShopId: getActiveShopId,
+    setActiveShopId: setActiveShopId,
     saveShops: saveShops,
+    createShop: createShop,
+    fetchNetworkSummary: fetchNetworkSummary,
     archiveOldLogs: archiveOldLogs,
     createSpreadsheetBackup: createSpreadsheetBackup,
     testTelegramAlert: testTelegramAlert,

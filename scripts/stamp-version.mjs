@@ -66,14 +66,14 @@ for (const rel of [
   updateFile(rel, (s) =>
     s
       .replace(/v=\d+\.\d+\.\d+/g, `v=${VERSION}`)
-      .replace(/\bv(?:99|100)\.\d+\.\d+/g, `v${VERSION}`)
-      .replace(/APP_VERSION\s*=\s*'(?:99|100)\.\d+\.\d+'/g, `APP_VERSION = '${VERSION}'`)
+      .replace(/\bv(?:99|100|101)\.\d+\.\d+/g, `v${VERSION}`)
+      .replace(/APP_VERSION\s*=\s*'(?:99|100|101)\.\d+\.\d+'/g, `APP_VERSION = '${VERSION}'`)
   );
 }
 
 // 5. Docs
 for (const rel of ['gas/DEPLOY_GAS.md', 'DEPLOY_GAS.md', 'README.md', 'SECURITY.md', 'HUMAN_CHECKLIST.md', '.env.example']) {
-  updateFile(rel, (s) => s.replace(/\bv(?:99|100)\.\d+\.\d+/g, `v${VERSION}`));
+  updateFile(rel, (s) => s.replace(/\bv(?:99|100|101)\.\d+\.\d+/g, `v${VERSION}`));
 }
 
 console.log(`Version stamping complete: v${VERSION} (${BUILD_DATE})`);

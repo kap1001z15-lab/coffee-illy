@@ -133,7 +133,7 @@ test('GAS computeTxAnalytics_ aggregates hourly and check buckets cleanly', () =
   const gasCode = fs.readFileSync(path.join(ROOT, 'gas', 'Code.gs'), 'utf8');
   const start = gasCode.indexOf('function computeTxAnalytics_(ss) {');
   assert.ok(start > 0, 'computeTxAnalytics_ must exist in gas/Code.gs');
-  const end = gasCode.indexOf('\nfunction getAdmin_(ss) {', start);
+  const end = gasCode.indexOf('\nfunction getAdmin_(ss', start);
   const fnCode = gasCode.slice(start, end);
 
   const txRows = [

@@ -1,5 +1,6 @@
 const LIVE_SNAPSHOT = {"location":"ILLY","plan":2200,"minAvgCheck":35,"planChecks":75,"staff":[],"blocks":[],"tasks":[],"cash":[],"expenses":[],"checklists":[],"incidents":[],"plans":[{"day":"Пн","rev":2200,"avg":35,"checks":70,"roster":""},{"day":"Вт","rev":2200,"avg":35,"checks":70,"roster":""},{"day":"Ср","rev":2200,"avg":35,"checks":70,"roster":""},{"day":"Чт","rev":2200,"avg":35,"checks":70,"roster":""},{"day":"Пт","rev":2500,"avg":35,"checks":80,"roster":""},{"day":"Сб","rev":2800,"avg":35,"checks":85,"roster":""},{"day":"Вс","rev":2400,"avg":35,"checks":75,"roster":""}],"goodDeeds":[],"ttk":[],"audits":[],"salesLog":[],"inventory":[],"inventoryMoves":[],"expiryItems":[]};
-const STORE_KEY = 'coffee_illy_v90_live_state';
+const _shopIdForStore = (window.CoffeeCloudV93 && window.CoffeeCloudV93.getActiveShopId) ? window.CoffeeCloudV93.getActiveShopId() : 'illy_main';
+const STORE_KEY = (_shopIdForStore && _shopIdForStore !== 'illy_main') ? ('coffee_illy_v101_state_' + _shopIdForStore) : 'coffee_illy_v90_live_state';
 const THEME_KEY = 'coffee_illy_v90_theme';
 function formatLocalISO(dt) {
   if (window.CoffeeShared && window.CoffeeShared.formatLocalISO) return window.CoffeeShared.formatLocalISO(dt);

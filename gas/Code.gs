@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION = 'v100.8.0';
+var SERVER_VERSION = 'v101.0.0';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -99,6 +99,19 @@ function INITIAL_SETUP_WITH_RANDOM_PIN(spreadsheetId) {
   return res;
 }
 
+var ACTIVE_SHOP_ID_ = 'illy_main';
+var ACTIVE_SHOP_SS_ = null;
+var ACTIVE_SHOP_STATE_CACHE_ = null;
+
+function extractSpreadsheetId_(raw) {
+  var s = String(raw || '').trim();
+  if (!s) return '';
+  var m = s.match(/\/spreadsheets\/d\/([A-Za-z0-9_-]{20,})/);
+  if (m && m[1]) return m[1];
+  if (/^[A-Za-z0-9_-]{20,}$/.test(s)) return s;
+  return '';
+}
+
 function getTargetSpreadsheet_() {
   try {
     var active = SpreadsheetApp.getActiveSpreadsheet();
@@ -110,6 +123,38 @@ function getTargetSpreadsheet_() {
     throw new Error('SETUP_REQUIRED: Не задан SPREADSHEET_ID в ScriptProperties и скрипт не привязан к таблице.');
   }
   return SpreadsheetApp.openById(sid);
+}
+
+function resolveShopContext_(req) {
+  var masterSs = getTargetSpreadsheet_();
+  var reqShopId = String((req && (req.shopId || req.shop_id)) || '').trim();
+  ACTIVE_SHOP_STATE_CACHE_ = null;
+  if (!reqShopId || reqShopId === 'illy_main') {
+    ACTIVE_SHOP_ID_ = 'illy_main';
+    ACTIVE_SHOP_SS_ = masterSs;
+    return { shopId: 'illy_main', shop: { id: 'illy_main', name: 'ILLY', active: true }, ss: masterSs, masterSs: masterSs, isMaster: true };
+  }
+  var shops = getShopsList_(null, masterSs);
+  var found = null;
+  for (var i = 0; i < shops.length; i++) {
+    if (shops[i] && String(shops[i].id) === reqShopId) { found = shops[i]; break; }
+  }
+  if (!found) {
+    throw new Error('SHOP_NOT_FOUND: Точка сети не найдена (' + reqShopId + ')');
+  }
+  var masterId = (typeof masterSs.getId === 'function') ? String(masterSs.getId() || '') : '';
+  var targetSs = masterSs;
+  var sid = extractSpreadsheetId_(found.spreadsheetId || '');
+  if (sid && sid !== masterId) {
+    try {
+      targetSs = SpreadsheetApp.openById(sid);
+    } catch (openErr) {
+      throw new Error('SHOP_SHEET_UNAVAILABLE: Нет доступа к таблице точки «' + found.name + '» (' + sid + ')');
+    }
+  }
+  ACTIVE_SHOP_ID_ = String(found.id);
+  ACTIVE_SHOP_SS_ = targetSs;
+  return { shopId: ACTIVE_SHOP_ID_, shop: found, ss: targetSs, masterSs: masterSs, isMaster: false };
 }
 
 function getConfiguredWebappUrl_(ss) {
@@ -279,11 +324,17 @@ var SESSION_PERSIST_MS = 86400000; // 24 часа в PropertiesService (на в�
 /* === ЖИВАЯ СИНХРОНИЗАЦИЯ: счётчик версии данных ===
    Любая успешная запись (doPost) или ручная правка таблицы меняет DATA_REV. Клиенты каждые несколько секунд
    спрашивают дешёвый запрос get_rev и подтягивают данные только когда версия изменилась. */
-function bumpDataRev_() {
-  var prev = Number(getDataRev_() || 0) || 0;
+function revPropKey_(shopIdOpt) {
+  var sid = String(shopIdOpt || ACTIVE_SHOP_ID_ || 'illy_main').trim();
+  if (!sid || sid === 'illy_main') return 'DATA_REV';
+  return 'DATA_REV_' + sid.replace(/[^A-Za-z0-9_-]/g, '_');
+}
+function bumpDataRev_(shopIdOpt) {
+  var rKey = revPropKey_(shopIdOpt);
+  var prev = Number(getDataRev_(shopIdOpt) || 0) || 0;
   var rev = String(Math.max(Date.now(), prev + 1));
-  try { PropertiesService.getScriptProperties().setProperty('DATA_REV', rev); } catch (swErr) { swallow_('bumpDataRev_', swErr); }
-  try { CacheService.getScriptCache().put('DATA_REV', rev, 21600); } catch (_) { /* cache is best-effort */ }
+  try { PropertiesService.getScriptProperties().setProperty(rKey, rev); } catch (swErr) { swallow_('bumpDataRev_', swErr); }
+  try { CacheService.getScriptCache().put(rKey, rev, 21600); } catch (_) { /* cache is best-effort */ }
   return rev;
 }
 function swallow_(ctx, err) {
@@ -302,10 +353,97 @@ function swallow_(ctx, err) {
 function getAppTimeZone_() {
   return 'Europe/Chisinau';
 }
+var SHOP_SCOPED_PROP_KEYS_ = {
+  COFFEE_USER_DRAFTS_JSON: 1,
+  COFFEE_USER_ACTIVE_STATE_JSON: 1,
+  COFFEE_PERSONAL_TASKS_DONE_JSON: 1,
+  COFFEE_PHOTO_REVIEWS_JSON: 1,
+  COFFEE_INVENTORY_AUDITS_JSON: 1,
+  COFFEE_DAILY_OVERRIDES_JSON: 1,
+  COFFEE_EXPIRY_ITEMS_JSON: 1,
+  COFFEE_PAYROLL_RATES_JSON: 1,
+  COFFEE_CASH_META_JSON: 1,
+  COFFEE_FOOD_COST_META_JSON: 1,
+  COFFEE_STAFF_NOTIF_PREFS_JSON: 1,
+  COFFEE_DASHBOARD_LAYOUT_JSON: 1,
+  COFFEE_CUSTOM_NOMENCLATURE_JSON: 1,
+  COFFEE_NOMENCLATURE_RULES_JSON: 1,
+  COFFEE_BACKUP_META_JSON: 1
+};
+
+function readShopStateMap_(ss) {
+  if (ACTIVE_SHOP_STATE_CACHE_ && ACTIVE_SHOP_STATE_CACHE_.ss === ss) {
+    return ACTIVE_SHOP_STATE_CACHE_.map;
+  }
+  var map = {};
+  try {
+    var sh = ss && typeof ss.getSheetByName === 'function' ? ss.getSheetByName('_SYS_STATE') : null;
+    if (sh && sh.getLastRow() > 1) {
+      var rows = sh.getDataRange().getValues();
+      var partsByKey = {};
+      for (var i = 1; i < rows.length; i++) {
+        var k = String(rows[i][0] || '').trim();
+        var partIdx = Number(rows[i][1]) || 0;
+        var val = String(rows[i][2] || '');
+        if (!k) continue;
+        if (!partsByKey[k]) partsByKey[k] = [];
+        partsByKey[k][partIdx] = val;
+      }
+      Object.keys(partsByKey).forEach(function(k) {
+        map[k] = partsByKey[k].join('');
+      });
+    }
+  } catch (swErr) { swallow_('readShopStateMap_', swErr); }
+  ACTIVE_SHOP_STATE_CACHE_ = { ss: ss, map: map };
+  return map;
+}
+
+function writeShopStateKey_(ss, key, rawStr) {
+  if (!ss || typeof ss.getSheetByName !== 'function') return false;
+  var sh = ss.getSheetByName('_SYS_STATE');
+  if (!sh) {
+    if (typeof ss.insertSheet !== 'function') return false;
+    sh = ss.insertSheet('_SYS_STATE');
+    sh.getRange(1, 1, 1, 4).setValues([['Key', 'Part', 'Value', 'UpdatedAt']]);
+    try { if (typeof sh.hideSheet === 'function') sh.hideSheet(); } catch (swErr) { swallow_('writeShopStateKey_hide', swErr); }
+  }
+  var kStr = String(key);
+  var raw = String(rawStr || '');
+  var CHUNK_LEN = 42000;
+  var chunks = [];
+  for (var pos = 0; pos < raw.length || chunks.length === 0; pos += CHUNK_LEN) {
+    chunks.push(raw.slice(pos, pos + CHUNK_LEN));
+  }
+  var existing = sh.getLastRow() > 1 ? sh.getDataRange().getValues() : [['Key', 'Part', 'Value', 'UpdatedAt']];
+  var nextRows = [existing[0]];
+  for (var i = 1; i < existing.length; i++) {
+    if (String(existing[i][0] || '').trim() !== kStr) nextRows.push(existing[i]);
+  }
+  var ts = new Date().toISOString();
+  for (var ci = 0; ci < chunks.length; ci++) {
+    nextRows.push([kStr, ci, chunks[ci], ts]);
+  }
+  sh.clearContents();
+  sh.getRange(1, 1, nextRows.length, 4).setValues(nextRows);
+  if (ACTIVE_SHOP_STATE_CACHE_ && ACTIVE_SHOP_STATE_CACHE_.ss === ss) {
+    ACTIVE_SHOP_STATE_CACHE_.map[kStr] = raw;
+  }
+  return true;
+}
+
 function getJsonProp_(key, fallback) {
+  var kStr = String(key);
+  if (SHOP_SCOPED_PROP_KEYS_[kStr] && ACTIVE_SHOP_SS_) {
+    var sMap = readShopStateMap_(ACTIVE_SHOP_SS_);
+    if (Object.prototype.hasOwnProperty.call(sMap, kStr) && sMap[kStr]) {
+      try { return JSON.parse(sMap[kStr]); } catch (e0) { swallow_('getJsonProp_sheet_' + kStr, e0); }
+    }
+    if (ACTIVE_SHOP_ID_ !== 'illy_main') {
+      return fallback;
+    }
+  }
   try {
     var sp = PropertiesService.getScriptProperties();
-    var kStr = String(key);
     var raw = sp.getProperty(kStr);
     if (!raw) return fallback;
     var parsed = JSON.parse(raw);
@@ -321,7 +459,7 @@ function getJsonProp_(key, fallback) {
     }
     return parsed;
   } catch (e) {
-    swallow_('getJsonProp_' + String(key || ''), e);
+    swallow_('getJsonProp_' + kStr, e);
   }
   return fallback;
 }
@@ -335,11 +473,16 @@ function utf8ByteLength_(str) {
   try { return unescape(encodeURIComponent(s)).length; } catch (_) { return s.length * 2; }
 }
 function setJsonProp_(key, val) {
+  var kStr = String(key);
+  var raw = JSON.stringify(val);
+  if (SHOP_SCOPED_PROP_KEYS_[kStr] && ACTIVE_SHOP_SS_) {
+    if (ACTIVE_SHOP_ID_ !== 'illy_main' || (typeof ACTIVE_SHOP_SS_.getSheetByName === 'function' && ACTIVE_SHOP_SS_.getSheetByName('_SYS_STATE'))) {
+      if (writeShopStateKey_(ACTIVE_SHOP_SS_, kStr, raw)) return;
+    }
+  }
   var MAX_CHUNK_BYTES = 7800;
   var MAX_CHUNKS = 10;
   var sp = PropertiesService.getScriptProperties();
-  var kStr = String(key);
-  var raw = JSON.stringify(val);
   var prevMeta = null;
   try {
     var prevRaw = sp.getProperty(kStr);
@@ -468,16 +611,18 @@ function cacheGetJsonChunked_(key) {
 }
 
 function getDataRev_() {
+  var shopIdOpt = arguments.length ? arguments[0] : null;
+  var rKey = revPropKey_(shopIdOpt);
   // P1-1: Сначала читаем CacheService (экономия суточных квот PropertiesService), при промахе — Properties -> Cache
   try {
-    var c = CacheService.getScriptCache().get('DATA_REV');
+    var c = CacheService.getScriptCache().get(rKey);
     if (c) return c;
   } catch (_) { /* cache is best-effort */ } // cache is best-effort
   var r = '';
   try {
-    r = PropertiesService.getScriptProperties().getProperty('DATA_REV') || '';
+    r = PropertiesService.getScriptProperties().getProperty(rKey) || '';
     if (r) {
-      try { CacheService.getScriptCache().put('DATA_REV', r, 21600); } catch (_) { /* cache is best-effort */ } // cache is best-effort
+      try { CacheService.getScriptCache().put(rKey, r, 21600); } catch (_) { /* cache is best-effort */ } // cache is best-effort
       return r;
     }
   } catch (_) { /* cache is best-effort */ }
@@ -588,7 +733,7 @@ function getPublicStaffDto_(ss, nocache) {
   var rev = getDataRev_();
   var shStaff = ss ? ss.getSheetByName('Сотрудники') : null;
   var staffCount = shStaff ? shStaff.getLastRow() : 0;
-  var cacheKey = 'pub_staff_v100_' + rev + '_' + staffCount;
+  var cacheKey = 'pub_staff_v101_' + ACTIVE_SHOP_ID_ + '_' + rev + '_' + staffCount;
   if (!nocache && rev && rev !== '0') {
     var cached = cacheGetJsonChunked_(cacheKey);
     if (cached && Array.isArray(cached.staff)) {
@@ -620,6 +765,7 @@ function getPublicStaffDto_(ss, nocache) {
     ok: true,
     v: 55,
     rev: rev,
+    shopId: ACTIVE_SHOP_ID_,
     serverVersion: SERVER_VERSION,
     specVersion: SPEC_VERSION_V97,
     location: loc,
@@ -639,11 +785,14 @@ function doGet(e) {
   try {
     var p = (e && e.parameter) || {};
     var action = p.action || 'get_checklists';
+    var shopCtx = resolveShopContext_(p);
+    var ss = shopCtx.ss;
     if (action === 'get_rev') {
-      var curRev = getDataRev_();
+      var curRev = getDataRev_(shopCtx.shopId);
       return jsonOut_({
         ok: true,
         rev: curRev,
+        shopId: shopCtx.shopId,
         serverDate: isoDate_(),
         serverTs: Date.now(),
         serverVersion: SERVER_VERSION,
@@ -651,11 +800,10 @@ function doGet(e) {
         api: 2
       });
     }
-    if (action === 'version') return jsonOut_({ ok: true, serverVersion: SERVER_VERSION, specVersion: SPEC_VERSION_V97, baseVersion: 'v94.1', api: 2, actions: ['auth_login', 'auth_logout', 'setup_initial_credentials', 'staff_bootstrap', 'change_staff_pin', 'change_admin_pin', 'delta_sync', 'save_checklist_blocks', 'update_incident', 'delete_incident', 'sales_reconciliation_v54', 'save_checklist_draft', 'dashboard', 'report', 'admin'] });
+    if (action === 'version') return jsonOut_({ ok: true, serverVersion: SERVER_VERSION, specVersion: SPEC_VERSION_V97, baseVersion: 'v94.1', api: 2, actions: ['auth_login', 'auth_logout', 'setup_initial_credentials', 'staff_bootstrap', 'change_staff_pin', 'change_admin_pin', 'delta_sync', 'save_checklist_blocks', 'update_incident', 'delete_incident', 'sales_reconciliation_v54', 'save_checklist_draft', 'dashboard', 'report', 'admin', 'create_shop', 'network_summary'] });
     if (action === 'admin' || action === 'dashboard' || action === 'report') return jsonOut_({ ok: false, error: 'METHOD_NOT_ALLOWED: Используйте POST для защищённых запросов (' + action + ')' });
-    var ss = getTargetSpreadsheet_();
 
-    // 1. Быстрый публичный pre-login запрос (v100.0.0): читает только Настройки (LOCATION) + Сотрудники и кэшируется по DATA_REV
+    // 1. Быстрый публичный pre-login запрос (v101.0.0): читает только Настройки (LOCATION) + Сотрудники и кэшируется по DATA_REV + shopId
     if (action === 'get_checklists') {
       return jsonOut_(getPublicStaffDto_(ss, p.nocache === '1' || p.nocache === 'true'));
     }
@@ -665,6 +813,10 @@ function doGet(e) {
   } catch (err) {
     logError_(null, 'doGet', err);
     return jsonOut_({ ok: false, error: String((err && err.message) || err) });
+  } finally {
+    ACTIVE_SHOP_ID_ = 'illy_main';
+    ACTIVE_SHOP_SS_ = null;
+    ACTIVE_SHOP_STATE_CACHE_ = null;
   }
 }
 
@@ -698,10 +850,12 @@ function doPost(e) {
   var body = {};
   var action = '';
   var actorSess = null;
+  var shopCtx = null;
   try {
     body = JSON.parse((e && e.postData && e.postData.contents) || '{}');
     action = String(body.action || '').trim();
-    ss = getTargetSpreadsheet_();
+    shopCtx = resolveShopContext_(body);
+    ss = shopCtx.ss;
 
     // 1. Публичные действия входа/выхода (выполняются без удержания глобальной блокировки)
     if (action === 'auth_login') {
@@ -797,13 +951,16 @@ function doPost(e) {
       return jsonOut_(maskSensitiveSettingsInResponse_(getReport_(ss, body.from, body.to), ss));
     }
     if (action === 'admin') {
-      var admPayloadRo = getAdminCachedRo_(ss);
+      var admPayloadRo = getAdminCachedRo_(ss, body);
       if (actorSess && actorSess.role === 'manager') {
         admPayloadRo = stripFinancialsForManager_(admPayloadRo, actorSess);
       } else {
         admPayloadRo = Object.assign({}, admPayloadRo, { sessionRole: 'admin' });
       }
       return jsonOut_(admPayloadRo);
+    }
+    if (action === 'network_summary') {
+      return jsonOut_(getNetworkSummary_(shopCtx ? shopCtx.masterSs : ss, body));
     }
     if (action === 'grant_photo_reader_access') {
       return jsonOut_(grantPhotoFolderReaderAccess_(ss, body));
@@ -998,7 +1155,8 @@ function doPost(e) {
     if (action === 'review_checklist_photo') return idempotentJsonOut_(ss, body, reviewChecklistPhoto_(ss, body, pendingAlerts), actorSess);
     if (action === 'save_foodcost_meta') return idempotentJsonOut_(ss, body, saveFoodCostMeta_(ss, body), actorSess);
     if (action === 'submit_inventory_audit') return idempotentJsonOut_(ss, body, submitInventoryAudit_(ss, body, actorSess, pendingAlerts), actorSess);
-    if (action === 'save_shops') return idempotentJsonOut_(ss, body, saveShops_(ss, body), actorSess);
+    if (action === 'save_shops') return idempotentJsonOut_(ss, body, saveShops_(shopCtx ? shopCtx.masterSs : ss, body), actorSess);
+    if (action === 'create_shop') return idempotentJsonOut_(ss, body, createShopShard_(shopCtx ? shopCtx.masterSs : ss, body), actorSess);
     if (action === 'archive_old_logs') return idempotentJsonOut_(ss, body, archiveOldLogs_(ss, body), actorSess);
 
     return idempotentJsonOut_(ss, body, { ok: false, error: 'UNKNOWN_ACTION: Неизвестное действие API: ' + action }, actorSess);
@@ -1006,6 +1164,9 @@ function doPost(e) {
     logError_(ss, 'doPost:' + action, err, { action: action });
     return idempotentJsonOut_(ss, body, { ok: false, error: String((err && err.message) || err) }, actorSess);
   } finally {
+    ACTIVE_SHOP_ID_ = 'illy_main';
+    ACTIVE_SHOP_SS_ = null;
+    ACTIVE_SHOP_STATE_CACHE_ = null;
     if (hasLock) {
       try { SpreadsheetApp.flush(); } catch (swErr) { swallow_('doPost', swErr); }
       try { lock.releaseLock(); } catch (swErr) { swallow_('doPost', swErr); }
@@ -3644,9 +3805,10 @@ function getChecklists_(ss) {
   };
 }
 
-function getAdminCachedRo_(ss) {
+function getAdminCachedRo_(ss, bodyOpt) {
   var rev = getDataRev_();
-  var cacheKey = 'admin_dto_v100_' + rev;
+  var histDays = (bodyOpt && bodyOpt.historyDays != null) ? Math.max(0, Number(bodyOpt.historyDays) || 0) : 180;
+  var cacheKey = 'admin_dto_v101_' + ACTIVE_SHOP_ID_ + '_' + rev + '_' + histDays;
   if (rev && rev !== '0') {
     var cached = cacheGetJsonChunked_(cacheKey);
     if (cached && cached.ok) {
@@ -3655,7 +3817,7 @@ function getAdminCachedRo_(ss) {
       });
     }
   }
-  var dto = maskSensitiveSettingsInResponse_(getAdmin_(ss), ss);
+  var dto = maskSensitiveSettingsInResponse_(getAdmin_(ss, { historyDays: histDays }), ss);
   if (rev && rev !== '0') {
     cachePutJsonChunked_(cacheKey, dto, 600);
   }
@@ -3664,6 +3826,12 @@ function getAdminCachedRo_(ss) {
 
 function computeTxAnalytics_(ss) {
   try {
+    var rev = (typeof getDataRev_ === 'function') ? getDataRev_() : '0';
+    var txCacheKey = 'tx_analytics_v101_' + (typeof ACTIVE_SHOP_ID_ !== 'undefined' ? ACTIVE_SHOP_ID_ : 'illy_main') + '_' + rev;
+    if (rev && rev !== '0' && typeof cacheGetJsonChunked_ === 'function') {
+      var cachedTx = cacheGetJsonChunked_(txCacheKey);
+      if (cachedTx && cachedTx.totalChecks > 0) return cachedTx;
+    }
     var sh = ss.getSheetByName('Транзакции');
     if (!sh || sh.getLastRow() <= 1) return null;
     var rows = sh.getDataRange().getValues();
@@ -3698,20 +3866,28 @@ function computeTxAnalytics_(ss) {
     Object.keys(hourly).forEach(function(k) {
       hourly[k].s = Math.round(hourly[k].s * 100) / 100;
     });
-    return {
+    var txOut = {
       totalChecks: totalChecks,
       totalRev: Math.round(totalRev * 100) / 100,
       daysCount: Object.keys(daysMap).length,
       hourly: hourly,
       buckets: buckets
     };
+    if (rev && rev !== '0' && typeof cachePutJsonChunked_ === 'function') {
+      cachePutJsonChunked_(txCacheKey, txOut, 600);
+    }
+    return txOut;
   } catch (swErr) {
     swallow_('computeTxAnalytics_', swErr);
     return null;
   }
 }
 
-function getAdmin_(ss) {
+function getAdmin_(ss, opts) {
+  var historyDays = (opts && opts.historyDays != null) ? Math.max(0, Number(opts.historyDays) || 0) : 180;
+  var salesCutoffIso = historyDays > 0
+    ? Utilities.formatDate(new Date(Date.now() - historyDays * 86400000), getAppTimeZone_(), 'yyyy-MM-dd')
+    : '';
   var map = getSettingsMap_(ss);
   var shT = ss.getSheetByName('Задачи').getDataRange().getValues();
   var tasks = [];
@@ -3740,6 +3916,7 @@ function getAdmin_(ss) {
   var salesRows = shSales ? shSales.getDataRange().getValues() : [];
   var productsByDateMap = {};
   var salesLog = [];
+  var salesLogTotalRows = 0;
   for (var sIdx = 1; sIdx < salesRows.length; sIdx++) {
     var sr = salesRows[sIdx];
     if (!sr[0] || !sr[3]) continue;
@@ -3753,17 +3930,19 @@ function getAdmin_(ss) {
     var sSum = Number(sr[7]) || 0;
     var sHash = String(sr[8] || '');
     if (sQty <= 0) continue;
-    var kindRu = (sKind === 'coffee' || sKind.toLowerCase() === 'кофе') ? 'Кофе' : ((sKind === 'non_coffee' || sKind.toLowerCase() === 'не-кофе') ? 'Не-кофе' : (sKind || 'Прочее'));
-    salesLog.push({
-      date: sDate, shift: sShift, barista: sBarista, name: sName,
-      kind: kindRu, rawKind: sKind, price: sPrice, qty: sQty, sum: sSum, csvHash: sHash
-    });
+    salesLogTotalRows++;
     if (!productsByDateMap[sDate]) productsByDateMap[sDate] = {};
     var pm = productsByDateMap[sDate][sName] || (productsByDateMap[sDate][sName] = {
       name: sName, kind: sKind, price: sPrice, qty: 0, sum: 0, date: sDate, barista: sBarista
     });
     pm.qty += sQty;
     pm.sum += sSum;
+    if (salesCutoffIso && sDate < salesCutoffIso) continue;
+    var kindRu = (sKind === 'coffee' || sKind.toLowerCase() === 'кофе') ? 'Кофе' : ((sKind === 'non_coffee' || sKind.toLowerCase() === 'не-кофе') ? 'Не-кофе' : (sKind || 'Прочее'));
+    salesLog.push({
+      date: sDate, shift: sShift, barista: sBarista, name: sName,
+      kind: kindRu, rawKind: sKind, price: sPrice, qty: sQty, sum: sSum, csvHash: sHash
+    });
   }
   var productsByDate = {};
   Object.keys(productsByDateMap).forEach(function(dKey) {
@@ -4084,6 +4263,9 @@ function getAdmin_(ss) {
       }
       return outA;
     })(),
+    shopId: ACTIVE_SHOP_ID_,
+    salesLogWindowDays: historyDays,
+    salesLogTotalRows: salesLogTotalRows,
     shops: getShopsList_(map),
     staffPresence: getStaffPresenceToday_(ss),
     staffNotifPrefs: getStaffNotifPrefsMap_(),
@@ -8769,12 +8951,30 @@ function submitInventoryAudit_(ss, body, actorSess, pendingAlertsOpt) {
   return { ok: true, audit: auditRec, inventory: invList, inventoryMoves: invMoves, inventoryAudits: getInventoryAuditsList_() };
 }
 
-function getShopsList_(cfgMap) {
+function getShopsList_(cfgMap, masterSsOpt) {
   var list = getJsonProp_('COFFEE_SHOPS_JSON', null);
-  if (Array.isArray(list) && list.length) return list;
+  var masterId = '';
+  try {
+    var mSs = masterSsOpt || getTargetSpreadsheet_();
+    if (mSs && typeof mSs.getId === 'function') masterId = String(mSs.getId() || '');
+  } catch (swErr) { swallow_('getShopsList_masterId', swErr); }
+  if (Array.isArray(list) && list.length) {
+    return list.map(function (s, idx) {
+      var sid = String((s && s.id) || ('shop_' + (idx + 1))).trim();
+      var spId = extractSpreadsheetId_((s && s.spreadsheetId) || '') || (sid === 'illy_main' ? masterId : '');
+      return {
+        id: sid,
+        name: String((s && s.name) || ('ILLY ' + (idx + 1))).trim(),
+        address: String((s && s.address) || '').trim(),
+        spreadsheetId: spId,
+        tgChatId: String((s && s.tgChatId) || '').trim(),
+        active: !(s && s.active === false)
+      };
+    });
+  }
   var defName = String((cfgMap && (cfgMap.LOCATION || cfgMap['Кофейня'])) || 'ILLY').trim() || 'ILLY';
   if (defName === 'Кофейня №1') defName = 'ILLY';
-  return [{ id: 'illy_main', name: defName, address: '', active: true }];
+  return [{ id: 'illy_main', name: defName, address: '', spreadsheetId: masterId, tgChatId: '', active: true }];
 }
 
 function saveShops_(ss, body) {
@@ -8782,20 +8982,294 @@ function saveShops_(ss, body) {
   var raw = Array.isArray(body.shops) ? body.shops : [];
   if (!raw.length) return { ok: false, error: 'VALIDATION_FAILED: Нужна минимум 1 точка' };
   {
-    var clean = raw.slice(0, 10).map(function (s, idx) {
+    var clean = raw.slice(0, 50).map(function (s, idx) {
       return {
         id: String((s && s.id) || ('shop_' + (idx + 1))).trim(),
         name: String((s && s.name) || ('ILLY ' + (idx + 1))).trim().slice(0, 48),
         address: String((s && s.address) || '').trim().slice(0, 120),
+        spreadsheetId: extractSpreadsheetId_((s && (s.spreadsheetId || s.spreadsheetUrl)) || ''),
+        tgChatId: String((s && s.tgChatId) || '').trim().slice(0, 48),
         active: !(s && s.active === false)
       };
     }).filter(function (s) { return !!s.name; });
     if (!clean.length) return { ok: false, error: 'VALIDATION_FAILED: Укажите название точки' };
     setJsonProp_('COFFEE_SHOPS_JSON', clean);
-    bumpDataRev_();
+    bumpDataRev_('illy_main');
     appendAudit_(ss, 'Администратор', 'Обновлён список точек сети', clean.map(function (s) { return s.name; }).join(', '));
     return { ok: true, shops: clean };
   }
+}
+
+function cloneSheetValuesTo_(srcSs, dstSs, sheetName, transformRowFn) {
+  try {
+    var srcSh = srcSs.getSheetByName(sheetName);
+    if (!srcSh || srcSh.getLastRow() <= 1) return 0;
+    var dstSh = dstSs.getSheetByName(sheetName);
+    if (!dstSh && typeof dstSs.insertSheet === 'function') dstSh = dstSs.insertSheet(sheetName);
+    if (!dstSh) return 0;
+    var vals = srcSh.getDataRange().getValues();
+    if (vals.length <= 1) return 0;
+    var out = [vals[0]];
+    for (var i = 1; i < vals.length; i++) {
+      var r = vals[i].slice();
+      if (typeof transformRowFn === 'function') r = transformRowFn(r, i);
+      if (r) out.push(r);
+    }
+    if (out.length > 1) {
+      dstSh.clearContents();
+      dstSh.getRange(1, 1, out.length, out[0].length).setValues(out);
+    }
+    return out.length - 1;
+  } catch (swErr) {
+    swallow_('cloneSheetValuesTo_' + sheetName, swErr);
+    return 0;
+  }
+}
+
+function createShopShard_(masterSs, body) {
+  body = body || {};
+  var name = String(body.name || '').trim().slice(0, 48);
+  var address = String(body.address || '').trim().slice(0, 120);
+  var tgChatId = String(body.tgChatId || '').trim().slice(0, 48);
+  if (!name) return { ok: false, error: 'VALIDATION_FAILED: Укажите название точки' };
+
+  var shops = getShopsList_(null, masterSs).slice();
+  if (shops.length >= 50) return { ok: false, error: 'LIMIT_REACHED: Максимум 50 точек' };
+
+  var newId = 'shop_' + Date.now().toString(36);
+  var targetSs = null;
+  var targetSid = '';
+  var clonedStats = { tasks: 0, ttk: 0, plans: 0, inventory: 0 };
+
+  if (body.autoCreateSheet) {
+    targetSs = SpreadsheetApp.create('Coffee Illy · ' + name);
+    targetSid = typeof targetSs.getId === 'function' ? String(targetSs.getId() || '') : '';
+    ensureSheets_(targetSs);
+    saveSetting_(targetSs, { id: 'LOCATION', value: name });
+    if (body.cloneTemplate !== false) {
+      clonedStats.tasks = cloneSheetValuesTo_(masterSs, targetSs, 'Задачи');
+      clonedStats.ttk = cloneSheetValuesTo_(masterSs, targetSs, 'Техкарты');
+      clonedStats.plans = cloneSheetValuesTo_(masterSs, targetSs, 'Планы');
+      clonedStats.inventory = cloneSheetValuesTo_(masterSs, targetSs, 'Склад', function (r) {
+        if (r.length > 3) r[3] = 0; // Обнуляем остатки для новой точки
+        return r;
+      });
+    }
+    bumpDataRev_(newId);
+  } else if (body.spreadsheetUrl || body.spreadsheetId) {
+    targetSid = extractSpreadsheetId_(body.spreadsheetUrl || body.spreadsheetId);
+    if (!targetSid) return { ok: false, error: 'VALIDATION_FAILED: Некорректная ссылка или ID Google Таблицы' };
+    try {
+      targetSs = SpreadsheetApp.openById(targetSid);
+    } catch (eOpen) {
+      return { ok: false, error: 'ACCESS_DENIED: Нет доступа к указанной Google Таблице (' + targetSid + ')' };
+    }
+    ensureSheets_(targetSs);
+    bumpDataRev_(newId);
+  } else {
+    targetSid = (typeof masterSs.getId === 'function') ? String(masterSs.getId() || '') : '';
+  }
+
+  var newShop = {
+    id: newId,
+    name: name,
+    address: address,
+    spreadsheetId: targetSid,
+    tgChatId: tgChatId,
+    active: true
+  };
+  shops.push(newShop);
+  setJsonProp_('COFFEE_SHOPS_JSON', shops);
+  bumpDataRev_('illy_main');
+  appendAudit_(masterSs, 'Администратор', 'Создана точка сети: ' + name, targetSid ? ('Sheet: ' + targetSid) : 'Общая таблица');
+
+  return {
+    ok: true,
+    shop: newShop,
+    shops: shops,
+    cloned: clonedStats,
+    spreadsheetUrl: targetSid ? ('https://docs.google.com/spreadsheets/d/' + targetSid + '/edit') : ''
+  };
+}
+
+function summarizeSingleShopKpi_(shop, targetSs, cutoffIso, masterId) {
+  var cashSh = targetSs.getSheetByName('Касса');
+  var incSh = targetSs.getSheetByName('Поломки');
+  var invSh = targetSs.getSheetByName('Склад');
+  var chkSh = targetSs.getSheetByName('Чек-листы');
+  var staffSh = targetSs.getSheetByName('Сотрудники');
+  var map = getSettingsMap_(targetSs);
+  var pr = getDailyPlansAndRosterFromSheet_(targetSs, map) || { dailyPlans: {} };
+
+  var rev = 0;
+  var cashAmt = 0;
+  var cardAmt = 0;
+  var checks = 0;
+  var shiftsCount = 0;
+  var planRev = 0;
+  var lastCashDate = '';
+  var wdRuArr = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'];
+
+  if (cashSh && cashSh.getLastRow() > 1) {
+    var cRows = cashSh.getDataRange().getValues();
+    for (var i = 1; i < cRows.length; i++) {
+      var r = cRows[i];
+      if (!r[0]) continue;
+      var dt = fmtIso_(r[0]);
+      if (!dt || (cutoffIso && dt < cutoffIso)) continue;
+      var cVal = parseRubNum_(r[1]);
+      var kVal = parseRubNum_(r[2]);
+      var chkVal = parseRubNum_(r[3]);
+      rev += cVal + kVal;
+      cashAmt += cVal;
+      cardAmt += kVal;
+      checks += chkVal;
+      shiftsCount++;
+      if (!lastCashDate || dt > lastCashDate) lastCashDate = dt;
+      var dObj = new Date(dt + 'T12:00:00Z');
+      var wdKey = wdRuArr[dObj.getUTCDay()];
+      var dp = pr.dailyPlans && pr.dailyPlans[wdKey];
+      planRev += dp ? (Number(dp.revenue) || 0) : 2200;
+    }
+  }
+
+  var openIncidents = 0;
+  if (incSh && incSh.getLastRow() > 1) {
+    var iRows = incSh.getDataRange().getValues();
+    for (var ii = 1; ii < iRows.length; ii++) {
+      if (!iRows[ii][0]) continue;
+      if (!/реш|закр|resolved|closed/i.test(String(iRows[ii][6] || ''))) openIncidents++;
+    }
+  }
+
+  var lowStockCount = 0;
+  if (invSh && invSh.getLastRow() > 1) {
+    var vRows = invSh.getDataRange().getValues();
+    for (var vi = 1; vi < vRows.length; vi++) {
+      if (!vRows[vi][1]) continue;
+      if ((Number(vRows[vi][3]) || 0) <= (Number(vRows[vi][4]) || 0)) lowStockCount++;
+    }
+  }
+
+  var checklistsCount = 0;
+  var lateChecklists = 0;
+  if (chkSh && chkSh.getLastRow() > 1) {
+    var chRows = chkSh.getDataRange().getValues();
+    for (var ci = 1; ci < chRows.length; ci++) {
+      if (!chRows[ci][0]) continue;
+      var cDt = fmtIso_(chRows[ci][0]);
+      if (cutoffIso && cDt && cDt < cutoffIso) continue;
+      checklistsCount++;
+      if (/да|true|1|опозд/i.test(String(chRows[ci][6] || ''))) lateChecklists++;
+    }
+  }
+
+  var staffCount = 0;
+  if (staffSh && staffSh.getLastRow() > 1) {
+    var stRows = staffSh.getDataRange().getValues();
+    for (var si = 1; si < stRows.length; si++) {
+      if (stRows[si][1] && isStaffActiveVal_(stRows[si][4])) staffCount++;
+    }
+  }
+
+  var avgCheck = checks > 0 ? Math.round((rev / checks) * 10) / 10 : 0;
+  var planPct = planRev > 0 ? Math.round((rev / planRev) * 1000) / 10 : 0;
+  var spId = extractSpreadsheetId_(shop.spreadsheetId || '') || masterId;
+
+  return {
+    id: shop.id,
+    name: shop.name,
+    address: shop.address || '',
+    spreadsheetId: spId,
+    isSharded: !!(spId && spId !== masterId),
+    rev: Math.round(rev),
+    cash: Math.round(cashAmt),
+    card: Math.round(cardAmt),
+    checks: checks,
+    shiftsCount: shiftsCount,
+    avgCheck: avgCheck,
+    planRev: Math.round(planRev),
+    planPct: planPct,
+    openIncidents: openIncidents,
+    lowStockCount: lowStockCount,
+    checklistsCount: checklistsCount,
+    lateChecklists: lateChecklists,
+    staffCount: staffCount,
+    lastCashDate: lastCashDate,
+    status: 'ok'
+  };
+}
+
+function getNetworkSummary_(masterSs, body) {
+  body = body || {};
+  var days = body.days != null ? Math.max(0, Number(body.days) || 0) : 30;
+  var cutoffIso = days > 0
+    ? Utilities.formatDate(new Date(Date.now() - days * 86400000), getAppTimeZone_(), 'yyyy-MM-dd')
+    : '';
+  var masterId = (masterSs && typeof masterSs.getId === 'function') ? String(masterSs.getId() || '') : '';
+  var shops = getShopsList_(null, masterSs).filter(function (s) { return s && s.active !== false; });
+
+  var perShop = [];
+  var totRev = 0;
+  var totCash = 0;
+  var totCard = 0;
+  var totChecks = 0;
+  var totPlanRev = 0;
+  var totInc = 0;
+  var totLow = 0;
+
+  for (var i = 0; i < shops.length; i++) {
+    var sh = shops[i];
+    var shRev = getDataRev_(sh.id);
+    var cKey = 'net_kpi_v101_' + sh.id + '_' + shRev + '_' + days;
+    var item = (shRev && shRev !== '0') ? cacheGetJsonChunked_(cKey) : null;
+    if (!item || !item.id) {
+      var targetSs = masterSs;
+      var sid = extractSpreadsheetId_(sh.spreadsheetId || '');
+      if (sid && sid !== masterId) {
+        try {
+          targetSs = SpreadsheetApp.openById(sid);
+        } catch (openErr) {
+          item = { id: sh.id, name: sh.name, address: sh.address || '', spreadsheetId: sid, isSharded: true, status: 'error', error: 'Нет доступа к таблице', rev: 0, cash: 0, card: 0, checks: 0, shiftsCount: 0, avgCheck: 0, planRev: 0, planPct: 0, openIncidents: 0, lowStockCount: 0, checklistsCount: 0, lateChecklists: 0, staffCount: 0 };
+        }
+      }
+      if (!item) {
+        item = summarizeSingleShopKpi_(sh, targetSs, cutoffIso, masterId);
+        if (shRev && shRev !== '0') cachePutJsonChunked_(cKey, item, 600);
+      }
+    }
+    perShop.push(item);
+    totRev += Number(item.rev) || 0;
+    totCash += Number(item.cash) || 0;
+    totCard += Number(item.card) || 0;
+    totChecks += Number(item.checks) || 0;
+    totPlanRev += Number(item.planRev) || 0;
+    totInc += Number(item.openIncidents) || 0;
+    totLow += Number(item.lowStockCount) || 0;
+  }
+
+  perShop.sort(function (a, b) { return (b.rev || 0) - (a.rev || 0); });
+  var wAvg = totChecks > 0 ? Math.round((totRev / totChecks) * 10) / 10 : 0;
+  var netPlanPct = totPlanRev > 0 ? Math.round((totRev / totPlanRev) * 1000) / 10 : 0;
+
+  return {
+    ok: true,
+    days: days,
+    generatedAt: Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm'),
+    totals: {
+      activeShopsCount: shops.length,
+      totalRev: Math.round(totRev),
+      totalCash: Math.round(totCash),
+      totalCard: Math.round(totCard),
+      totalChecks: totChecks,
+      weightedAvgCheck: wAvg,
+      totalPlanRev: Math.round(totPlanRev),
+      networkPlanPct: netPlanPct,
+      totalOpenIncidents: totInc,
+      totalLowStock: totLow
+    },
+    shops: perShop
+  };
 }
 
 function archiveOldLogs_(ss, body) {
