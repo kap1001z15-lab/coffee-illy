@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION = 'v101.1.0';
+var SERVER_VERSION = 'v101.1.1';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -562,7 +562,7 @@ function cachePutJsonChunked_(key, val, ttlSec) {
     var chunks = [];
     var pos = 0;
     var len = raw.length;
-    while (pos < len && chunks.length < 10) {
+    while (pos < len && chunks.length < 18) {
       var step = Math.min(40000, len - pos);
       var slice = raw.slice(pos, pos + step);
       while (slice.length > 500 && utf8ByteLength_(slice) > MAX_CHUNK_BYTES) {
@@ -2523,6 +2523,35 @@ function sanitizePublicChecklists_(res, ss, sinceTs) {
   };
 }
 
+function sanitizeLegacyInlinePhoto_(val, maxLen) {
+  var s = String(val || '');
+  var lim = Math.max(1024, Number(maxLen) || 8192);
+  if (s.indexOf('data:image/') === 0 && s.length > lim) return '';
+  return s;
+}
+
+function sanitizeChecklistPhotosArray_(photosArr, maxLen) {
+  if (!Array.isArray(photosArr) || !photosArr.length) return [];
+  var lim = Math.max(1024, Number(maxLen) || 8192);
+  return photosArr.map(function(ph) {
+    if (typeof ph === 'string') {
+      if (ph.indexOf('data:image/') === 0 && ph.length > lim) {
+        return { step: 'Фото', url: '', legacyInlineOmitted: true };
+      }
+      return ph;
+    }
+    if (!ph || typeof ph !== 'object') return ph;
+    var u = String(ph.url || ph.dataUrl || ph.src || '');
+    if (u.indexOf('data:image/') === 0 && u.length > lim) {
+      var copy = Object.assign({}, ph, { url: '', legacyInlineOmitted: true });
+      if (copy.dataUrl) copy.dataUrl = '';
+      if (copy.src) copy.src = '';
+      return copy;
+    }
+    return ph;
+  });
+}
+
 function getIncidentsForBootstrap_(ss) {
   var shI = ss ? ss.getSheetByName('Поломки') : null;
   if (!shI || shI.getLastRow() <= 1) return [];
@@ -2549,7 +2578,7 @@ function getIncidentsForBootstrap_(ss) {
       status: statusStr,
       who: String(ri[7] || 'Бариста'),
       owner: String(ri[8] || 'Администратор'),
-      photo: String(ri[9] || ''),
+      photo: isClosed ? sanitizeLegacyInlinePhoto_(String(ri[9] || ''), 8192) : String(ri[9] || ''),
       incType: String(ri[10] || 'Поломка оборудования'),
       history: hist
     });
@@ -2560,7 +2589,7 @@ function getIncidentsForBootstrap_(ss) {
 function buildStaffBootstrapDto_(ss, sess, sinceTs, reqBody) {
   var rev = getDataRev_();
   var nocache = !!(reqBody && (reqBody.nocache === true || reqBody.nocache === '1'));
-  var cacheKey = 'boot_base_v100_' + rev;
+  var cacheKey = 'boot_base_v101_' + (typeof ACTIVE_SHOP_ID_ !== 'undefined' ? ACTIVE_SHOP_ID_ : 'illy_main') + '_' + rev;
   var full = (!nocache && rev && rev !== '0') ? cacheGetJsonChunked_(cacheKey) : null;
   if (!full || !Array.isArray(full.tasks)) {
     full = getChecklists_(ss);
@@ -2609,9 +2638,16 @@ function buildStaffBootstrapDto_(ss, sess, sinceTs, reqBody) {
   });
 
   var todayIso = isoDate_();
+  var sevenDaysAgoIso = isoDate_(new Date(Date.now() - 7 * 86400000));
   var filteredChecklists = Array.isArray(full.checklists) ? full.checklists.filter(function(c) {
     if (!c) return false;
     return isAdmin || String(c.date || '').slice(0, 10) === todayIso || String(c.who || '').trim() === staffName;
+  }).map(function(c) {
+    var cDt = String(c.date || '').slice(0, 10);
+    if (cDt && cDt < sevenDaysAgoIso && Array.isArray(c.photos) && c.photos.length) {
+      return Object.assign({}, c, { photos: sanitizeChecklistPhotosArray_(c.photos, 8192) });
+    }
+    return c;
   }) : [];
 
   var safeTtk = Array.isArray(full.ttk) ? full.ttk.map(function(t) {
@@ -3817,7 +3853,7 @@ function getAdminCachedRo_(ss, bodyOpt) {
       });
     }
   }
-  var dto = maskSensitiveSettingsInResponse_(getAdmin_(ss, { historyDays: histDays }), ss);
+  var dto = maskSensitiveSettingsInResponse_(getAdmin_(ss, { historyDays: histDays, compactAdmin: true }), ss);
   if (rev && rev !== '0') {
     cachePutJsonChunked_(cacheKey, dto, 600);
   }
@@ -4198,6 +4234,43 @@ function getAdmin_(ss, opts) {
   var cBlocks = getChecklistBlocksFromSheet_(ss, map);
   var pr = getDailyPlansAndRosterFromSheet_(ss, map);
   var rawCats = String(map.CATEGORIES || '').split(',').map(function(c){ return c.trim(); }).filter(Boolean);
+  var compactMode = !!(opts && opts.compactAdmin);
+  var normLoc = String(map.LOCATION || '').trim();
+  if (!normLoc || normLoc === 'Кофейня №1') normLoc = 'ILLY';
+  var outTasks = dedupeTasksV94_(tasks);
+  if (compactMode) {
+    outTasks = outTasks.filter(function(t) {
+      return t && String(t.id || '') !== '__SYS_CONFIG_V19__' && String(t.title || '') !== '__SYS_SYNC__';
+    });
+  }
+  var outCash = cash.reverse().map(function(c) {
+    if (!c) return c;
+    var hasPr = Array.isArray(c.products) && c.products.length > 0;
+    if (compactMode && salesLog.length > 0 && hasPr) {
+      return Object.assign({}, c, { hasProducts: true, products: [] });
+    }
+    return hasPr ? Object.assign({}, c, { hasProducts: true }) : c;
+  });
+  var cutoff14Iso = isoDate_(new Date(Date.now() - 14 * 86400000));
+  var outIncidents = incidents.reverse().map(function(inc) {
+    if (!compactMode || !inc) return inc;
+    var stLow = String(inc.status || '').toLowerCase();
+    var isCl = stLow.indexOf('реш') >= 0 || stLow.indexOf('закр') >= 0;
+    var isOld = inc.date && String(inc.date).slice(0, 10) < cutoff14Iso;
+    if ((isCl || isOld) && typeof inc.photo === 'string' && inc.photo.indexOf('data:image/') === 0 && inc.photo.length > 12288) {
+      return Object.assign({}, inc, { photo: '', inlinePhotoOmitted: true });
+    }
+    return inc;
+  });
+  var rawChecklists = getChecklistsLogFromSheet_(ss);
+  var outChecklists = compactMode ? rawChecklists.map(function(cl) {
+    if (!cl || !Array.isArray(cl.photos) || !cl.photos.length) return cl;
+    var cDt = String(cl.date || '').slice(0, 10);
+    if (cDt && cDt < cutoff14Iso) {
+      return Object.assign({}, cl, { photos: sanitizeChecklistPhotosArray_(cl.photos, 12288) });
+    }
+    return cl;
+  }) : rawChecklists;
 
   return {
     ok: true,
@@ -4205,7 +4278,7 @@ function getAdmin_(ss, opts) {
     serverVersion: SERVER_VERSION,
     rev: getDataRev_(),
     today: isoDate_(),
-    location: map.LOCATION,
+    location: normLoc,
     plan: Number(map.PLAN) || 2200,
     woNorm: Number(map.WO_NORM) || 15,
     minAvgCheck: Number(map.MIN_AVG_CHECK) || 35,
@@ -4224,19 +4297,19 @@ function getAdmin_(ss, opts) {
     deadlineExtensions: extMap,
     blocks: cBlocks.filter(function(b){ return !b.isCash && b.name !== 'Касса'; }).map(function(b){ return b.name; }),
     categories: rawCats.length ? rawCats : ['Закупка продуктов', 'Аренда', 'Зарплата', 'Коммунальные', 'Реклама', 'Ремонт и оборудование', 'Прочее'],
-    tasks: dedupeTasksV94_(tasks),
-    cash: cash.reverse(),
-    productsByDate: productsByDate,
+    tasks: outTasks,
+    cash: outCash,
+    productsByDate: compactMode ? {} : productsByDate,
     salesLog: salesLog,
     txAnalytics: computeTxAnalytics_(ss),
     expenses: expenses.reverse(),
-    incidents: incidents.reverse(),
+    incidents: outIncidents,
     announcements: getAnnouncements_(ss),
     staff: getStaffList_(ss),
     ttk: getTtkList_(ss),
     goodDeeds: getGoodDeedsFromSheet_(ss),
     serviceAudits: getServiceAuditsFromSheet_(ss),
-    checklists: getChecklistsLogFromSheet_(ss),
+    checklists: outChecklists,
     userDrafts: getJsonProp_('COFFEE_USER_DRAFTS_JSON', {}),
     userActiveState: getJsonProp_('COFFEE_USER_ACTIVE_STATE_JSON', {}),
     personalTasksDone: getJsonProp_('COFFEE_PERSONAL_TASKS_DONE_JSON', {}),

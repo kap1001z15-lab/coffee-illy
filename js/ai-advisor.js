@@ -1,4 +1,4 @@
-/* Coffee Illy ERP — Deep Multi-Option Analytical & NLU Advisor (v101.1.0) */
+/* Coffee Illy ERP — Deep Multi-Option Analytical & NLU Advisor (v101.1.1) */
 (function (rootScope) {
   'use strict';
 
@@ -1023,7 +1023,7 @@
 
   function answerQuestion(query, analysis, state) {
     const qNorm = String(query || '').toLowerCase().replace(/ё/g, 'е').trim();
-    const a = analysis || analyze(state || {});
+    const a = (analysis && analysis.summary) ? analysis : analyze(state || analysis || {});
     const ins = a.insights || [];
     const ent = extractEntities(qNorm, a);
 

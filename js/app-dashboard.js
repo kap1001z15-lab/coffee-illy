@@ -29,7 +29,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v101.1.0 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v101.1.1 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -130,7 +130,7 @@ function initTheme(btnId) {
     return /реш|закр|resolved|closed/i.test(String((inc && inc.status) || ''));
   }
 
-  // === v101.1.0 Per-Window Dashboard Interface Configurator ===
+  // === v101.1.1 Per-Window Dashboard Interface Configurator ===
   const LAYOUT_STORE_KEY = 'coffee_illy_v107_dash_layout';
   const ALL_NAV_TABS = ['overview', 'advisor', 'sales', 'finances', 'planning', 'warehouse', 'checklists', 'incidents', 'team', 'import', 'settings'];
   const DASH_WIDGET_DEFS = {
@@ -220,7 +220,16 @@ function initTheme(btnId) {
     if (!raw || typeof raw !== 'object') return def;
     const out = { tabs: {}, navOrder: [], navHidden: [], updatedAt: Number(raw.updatedAt) || 0 };
     const rawNavOrder = Array.isArray(raw.navOrder) ? raw.navOrder.filter(t => ALL_NAV_TABS.includes(t)) : [];
-    ALL_NAV_TABS.forEach(t => { if (!rawNavOrder.includes(t)) rawNavOrder.push(t); });
+    ALL_NAV_TABS.forEach(t => {
+      if (!rawNavOrder.includes(t)) {
+        if (t === 'advisor') {
+          const ovIdx = rawNavOrder.indexOf('overview');
+          rawNavOrder.splice(ovIdx >= 0 ? ovIdx + 1 : 0, 0, t);
+        } else {
+          rawNavOrder.push(t);
+        }
+      }
+    });
     out.navOrder = rawNavOrder;
     out.navHidden = Array.isArray(raw.navHidden) ? raw.navHidden.filter(t => ALL_NAV_TABS.includes(t) && t !== 'settings') : [];
     ALL_NAV_TABS.forEach(t => {
@@ -228,7 +237,16 @@ function initTheme(btnId) {
       const rTab = (raw.tabs && raw.tabs[t] && typeof raw.tabs[t] === 'object') ? raw.tabs[t] : {};
       const defs = (DASH_WIDGET_DEFS[t] || []).map(x => x.id);
       const order = Array.isArray(rTab.order) ? rTab.order.filter(id => defs.includes(id)) : [];
-      defs.forEach(id => { if (!order.includes(id)) order.push(id); });
+      defs.forEach(id => {
+        if (!order.includes(id)) {
+          if (t === 'overview' && id === 'advisor_pulse') {
+            const brIdx = order.indexOf('brief');
+            order.splice(brIdx >= 0 ? brIdx + 1 : 0, 0, id);
+          } else {
+            order.push(id);
+          }
+        }
+      });
       out.tabs[t] = {
         order,
         hidden: Array.isArray(rTab.hidden) ? rTab.hidden.filter(id => defs.includes(id)) : [],
@@ -2056,8 +2074,9 @@ function initTheme(btnId) {
         ${(() => {
           const posRev = fSales.reduce((a, s) => a + (Number(s.sum) || 0), 0);
           const posQty = fSales.reduce((a, s) => a + (Number(s.qty) || 0), 0);
-          const csvShiftCount = fCash.filter(c => (Array.isArray(c.csvHashes) && c.csvHashes.length > 0) || (Array.isArray(c.products) && c.products.length > 0)).length;
-          const manualCash = fCash.filter(c => !(Array.isArray(c.csvHashes) && c.csvHashes.length > 0) && !(Array.isArray(c.products) && c.products.length > 0));
+          const hasDayCsv = c => (Array.isArray(c.csvHashes) && c.csvHashes.length > 0) || c.hasProducts === true || (Array.isArray(c.products) && c.products.length > 0);
+          const csvShiftCount = fCash.filter(hasDayCsv).length;
+          const manualCash = fCash.filter(c => !hasDayCsv(c));
           const manualRev = manualCash.reduce((a, c) => a + (Number(c.revenue) || 0), 0);
           const diff = totalRev - posRev;
           const covPct = Math.min(100, pct1(posRev, totalRev));

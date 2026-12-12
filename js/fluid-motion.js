@@ -1,4 +1,4 @@
-/* Coffee Illy ERP — Apple Design Craft Fluid Motion & Spring Physics (v101.1.0) */
+/* Coffee Illy ERP — Apple Design Craft Fluid Motion & Spring Physics (v101.1.1) */
 (function (rootScope) {
   'use strict';
 
@@ -114,6 +114,8 @@
     const o = opts || {};
     let activeSpring = null;
     let dragging = false;
+    let dragActivated = false;
+    let inTopHandle = false;
     let pointerId = null;
     let startY = 0;
     let grabOffset = 0;
@@ -143,23 +145,40 @@
 
       const bodyEl = cardEl.querySelector('#modal-body');
       const rect = cardEl.getBoundingClientRect();
-      const inTopHandle = (e.clientY - rect.top) <= 56;
+      inTopHandle = (e.clientY - rect.top) <= 56;
       if (!inTopHandle && bodyEl && bodyEl.scrollTop > 2) return;
 
       if (activeSpring) { activeSpring.cancel(); activeSpring = null; }
       dragging = true;
+      dragActivated = inTopHandle;
       pointerId = e.pointerId;
       startY = e.clientY;
       grabOffset = curY;
       tracker = createVelocityTracker();
       tracker.add(e.clientY, e.timeStamp);
-      cardEl.style.transition = 'none';
-      try { cardEl.setPointerCapture(pointerId); } catch (_) {}
+      if (dragActivated) {
+        cardEl.style.transition = 'none';
+        try { cardEl.setPointerCapture(pointerId); } catch (_) {}
+      }
     });
 
     cardEl.addEventListener('pointermove', function (e) {
       if (!dragging || e.pointerId !== pointerId) return;
       const rawDy = (e.clientY - startY) + grabOffset;
+      if (!dragActivated) {
+        if (rawDy < -6) {
+          dragging = false;
+          return;
+        }
+        const bodyEl = cardEl.querySelector('#modal-body');
+        if (rawDy > 8 && (!bodyEl || bodyEl.scrollTop <= 2)) {
+          dragActivated = true;
+          cardEl.style.transition = 'none';
+          try { cardEl.setPointerCapture(pointerId); } catch (_) {}
+        } else {
+          return;
+        }
+      }
       const dy = rawDy >= 0 ? rawDy : -Math.pow(-rawDy, 0.72) * 0.45;
       tracker.add(e.clientY, e.timeStamp);
       applyOffset(dy);
@@ -168,6 +187,8 @@
     function finishDrag(e) {
       if (!dragging || (e && e.pointerId !== pointerId)) return;
       dragging = false;
+      if (!dragActivated) return;
+      dragActivated = false;
       try { cardEl.releasePointerCapture(pointerId); } catch (_) {}
       const vy = tracker ? tracker.getVelocity() : 0;
       const projected = curY + project(vy, 0.998);
@@ -215,10 +236,21 @@
     let activeSpring = null;
     let dragging = false;
     let edgeOpening = false;
+    let hasMoved = false;
     let pointerId = null;
     let startX = 0;
+    let startY = 0;
     let curX = 0;
     let tracker = null;
+
+    function isOffCanvasDrawer() {
+      if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+        try {
+          return window.getComputedStyle(drawerEl).position === 'fixed';
+        } catch (_) {}
+      }
+      return true;
+    }
 
     function getWidth() {
       return Math.max(240, drawerEl.offsetWidth || 280);
@@ -241,21 +273,24 @@
     }
 
     drawerEl.addEventListener('pointerdown', function (e) {
+      if (!isOffCanvasDrawer()) return;
       if (!drawerEl.classList.contains('open')) return;
       if (e.button && e.button !== 0) return;
       if (isInteractiveTarget(e.target) && !e.target.closest('.admin-nav')) return;
       if (activeSpring) { activeSpring.cancel(); activeSpring = null; }
       dragging = true;
       edgeOpening = false;
+      hasMoved = false;
       pointerId = e.pointerId;
       startX = e.clientX;
+      startY = e.clientY;
       tracker = createVelocityTracker();
       tracker.add(e.clientX, e.timeStamp);
-      drawerEl.style.transition = 'none';
     });
 
     if (typeof document !== 'undefined') {
       document.addEventListener('pointerdown', function (e) {
+        if (!isOffCanvasDrawer()) return;
         if (drawerEl.classList.contains('open')) return;
         if (e.clientX > 24 || (e.button && e.button !== 0)) return;
         const mb = document.getElementById('modal-bg');
@@ -263,27 +298,38 @@
         if (activeSpring) { activeSpring.cancel(); activeSpring = null; }
         dragging = true;
         edgeOpening = true;
+        hasMoved = false;
         pointerId = e.pointerId;
         startX = e.clientX;
+        startY = e.clientY;
         curX = -getWidth();
         tracker = createVelocityTracker();
         tracker.add(e.clientX, e.timeStamp);
-        bgEl.hidden = false;
-        drawerEl.style.transition = 'none';
       }, { passive: true });
 
       document.addEventListener('pointermove', function (e) {
         if (!dragging || e.pointerId !== pointerId) return;
         const dx = e.clientX - startX;
+        const dy = e.clientY - startY;
+        if (!hasMoved) {
+          if (Math.abs(dy) > Math.abs(dx) && Math.abs(dy) > 10) {
+            dragging = false;
+            edgeOpening = false;
+            return;
+          }
+          if (edgeOpening ? (dx < 8) : (Math.abs(dx) < 8)) return;
+          hasMoved = true;
+          drawerEl.style.transition = 'none';
+          if (edgeOpening) {
+            bgEl.hidden = false;
+          } else if (!drawerEl.hasPointerCapture || !drawerEl.hasPointerCapture(pointerId)) {
+            try { drawerEl.setPointerCapture(pointerId); } catch (_) {}
+          }
+        }
         if (edgeOpening) {
-          if (dx < 6) return;
           tracker.add(e.clientX, e.timeStamp);
           applyX(Math.min(0, -getWidth() + dx));
         } else {
-          if (Math.abs(dx) < 6 && curX === 0) return;
-          if (!drawerEl.hasPointerCapture || !drawerEl.hasPointerCapture(pointerId)) {
-            try { drawerEl.setPointerCapture(pointerId); } catch (_) {}
-          }
           tracker.add(e.clientX, e.timeStamp);
           applyX(dx);
         }
@@ -292,6 +338,11 @@
       function endDrawerDrag(e) {
         if (!dragging || (e && e.pointerId !== pointerId)) return;
         dragging = false;
+        if (!hasMoved) {
+          edgeOpening = false;
+          return;
+        }
+        hasMoved = false;
         try { drawerEl.releasePointerCapture(pointerId); } catch (_) {}
         const w = getWidth();
         const vx = tracker ? tracker.getVelocity() : 0;
@@ -377,6 +428,11 @@
     }
 
     const navRect = navEl.getBoundingClientRect();
+    if (navRect.height > navRect.width * 1.4) {
+      pill.style.display = 'none';
+      return;
+    }
+    pill.style.display = '';
     const btnRect = activeBtn.getBoundingClientRect();
     if (!navRect.width || !btnRect.width) return;
 

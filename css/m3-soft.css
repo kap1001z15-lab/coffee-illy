@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Coffee Illy ERP & Checklist — Material 3 Soft Cross-Platform Styles (v101.1.0)
+   Coffee Illy ERP & Checklist — Material 3 Soft Cross-Platform Styles (v101.1.1)
    Поддержка: Android, iOS (safe-area), macOS, Windows (клавиатура/мышь),
    Светлая / Тёмная / Авто тема, Accessibility (focus-visible, >=44px touch targets)
    ========================================================================== */
@@ -2105,7 +2105,7 @@ html.is-tg-webapp .shell {
 }
 
 /* ==========================================================================
-   v101.1.0 Universal Responsive & Anti-Overflow System (Phone / Tablet / PC / TG)
+   v101.1.1 Universal Responsive & Anti-Overflow System (Phone / Tablet / PC / TG)
    ========================================================================== */
 html, body {
   max-width: 100%;
@@ -2237,7 +2237,7 @@ html, body {
 
 
 /* ==========================================================================
-   Coffee Illy ERP — Unslop Editorial Design System (v101.1.0)
+   Coffee Illy ERP — Unslop Editorial Design System (v101.1.1)
    Чистая иерархия, 1px hairline-поверхности без «нейро-свечения»,
    высокий контраст (WCAG AA/AAA), tabular-nums, 44px touch-targets,
    единый тёплый терракотовый акцент для главного действия.
@@ -2396,7 +2396,7 @@ h1, h2, h3, .card-title, .kpi-val, .brand-title, .sec-title {
 /* Bento & Modal base rules remain coordinated with Liquid Glass sheet tokens above */
 
 /* ==========================================================================
-   v101.1.0 Unified Apple iOS 26 Liquid Glass Design System
+   v101.1.1 Unified Apple iOS 26 Liquid Glass Design System
    Единый стиль для Terminal и Dashboard (Phone / Tablet / PC / TG Mini App):
    - Translucent glass refraction & specular rims (Light & Dark)
    - iPhone capsule buttons, spring physics & segmented tracks
@@ -2735,7 +2735,7 @@ body {
   }
 }
 
-/* === v101.1.0 Side Navigation Drawer (1C / iiko style) === */
+/* === v101.1.1 Side Navigation Drawer (1C / iiko style) === */
 .nav-drawer-bg {
   position: fixed;
   inset: 0;
@@ -2830,7 +2830,7 @@ body {
   }
 }
 
-/* === v101.1.0 Checklist Task Swipe / Long-Press Delete === */
+/* === v101.1.1 Checklist Task Swipe / Long-Press Delete === */
 .swipe-row {
   touch-action: pan-y;
   transition: transform 0.18s ease, background-color 0.15s ease;
@@ -2856,7 +2856,7 @@ body {
 }
 
 /* ==========================================================================
-   v101.1.0 Cross-Device Adaptation (Phone / Tablet / Laptop / Desktop · iOS / Android)
+   v101.1.1 Cross-Device Adaptation (Phone / Tablet / Laptop / Desktop · iOS / Android)
    + Strict Phone-Only Telegram Mini App Mode (html.is-tg-webapp)
    ========================================================================== */
 
@@ -3003,6 +3003,9 @@ html.os-android body {
     max-width: 500px !important;
     margin: 20px auto !important;
     padding: 24px 20px 48px !important;
+  }
+  html:not(.is-tg-webapp) .bnav-fluid-pill {
+    display: none !important;
   }
 }
 
@@ -3178,7 +3181,7 @@ html.is-tg-webapp .toast {
 }
 
 /* ==========================================================================
-   v101.1.0 Dashboard Interface Configurator (Bento Grid · Drag-and-Drop · Collapse)
+   v101.1.1 Dashboard Interface Configurator (Bento Grid · Drag-and-Drop · Collapse)
    ========================================================================== */
 .dash-bento-canvas {
   display: grid;
@@ -3336,7 +3339,7 @@ html.is-tg-webapp .dash-w-size {
   display: none !important;
 }
 
-/* === v101.1.0 AI Advisor Liquid Glass UI === */
+/* === v101.1.1 AI Advisor Liquid Glass UI === */
 .adv-score-badge {
   display: inline-flex;
   align-items: center;
@@ -3525,7 +3528,7 @@ html.is-tg-webapp .dash-w-size {
   background: var(--accent-soft);
 }
 
-/* === v101.1.0 Apple Design Craft: Concentric Radii, Tabular Nums, Fluid Press, Undo Toast === */
+/* === v101.1.1 Apple Design Craft: Concentric Radii, Tabular Nums, Fluid Press, Undo Toast === */
 :root {
   --r-sheet: 24px;
   --r-card: 18px;
