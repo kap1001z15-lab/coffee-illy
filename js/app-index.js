@@ -63,7 +63,7 @@ function optList(arr, sel, fn) {
   return v.map(x => `<option value="${esc(x)}" ${String(x)===String(sel)?'selected':''}>${esc(fn ? fn(x) : x)}</option>`).join('');
 }
 let _tTimer = null;
-function showToast(msg) {
+function showToast(msg, opt) {
   if (window.CoffeeHaptic) {
     var _sm = String(msg || '');
     if (/Неверный|Ошибка|ошибка|⚠|Недоступ|истек/i.test(_sm)) window.CoffeeHaptic.error();
@@ -73,7 +73,7 @@ function showToast(msg) {
     var _pe = document.querySelector('.pin-dots, #ap-in');
     if (_pe) { _pe.classList.remove('pin-shake'); void _pe.offsetWidth; _pe.classList.add('pin-shake'); }
   }
-  if (window.CoffeeShared && window.CoffeeShared.showToast) { window.CoffeeShared.showToast(msg, '', 2800); return; }
+  if (window.CoffeeShared && window.CoffeeShared.showToast) { window.CoffeeShared.showToast(msg, opt || '', 2800); return; }
   const el = document.getElementById('toast');
   if (!el) return;
   el.textContent = msg; el.classList.add('show');
@@ -150,6 +150,13 @@ function initTheme(btnId) {
     return Promise.resolve(false);
   }
   document.getElementById('modal-close').onclick = closeModal;
+  if (window.CoffeeFluid) {
+    window.CoffeeFluid.initFluidPress();
+    window.CoffeeFluid.bindFluidSheet(document.getElementById('modal-bg'), document.querySelector('#modal-bg .modal-card'), {
+      canDismiss: () => true,
+      onDismiss: () => closeModal()
+    });
+  }
   document.addEventListener('keydown', (e) => {
     const mb = document.getElementById('modal-bg');
     const modalOpen = !!(mb && mb.classList.contains('open'));
@@ -575,6 +582,9 @@ function render() {
 
     nav.style.display = 'grid';
     document.querySelectorAll('#bnav button').forEach(b=>b.classList.toggle('active', b.dataset.t===tab));
+    if (window.CoffeeFluid && typeof window.CoffeeFluid.syncFluidTabbar === 'function') {
+      requestAnimationFrame(() => window.CoffeeFluid.syncFluidTabbar(nav));
+    }
     const _npOn = !(state.myNotifPrefs && state.myNotifPrefs.enabled === false);
     const doLogoutShift = async () => {
       if (!(await appConfirm('Завершить смену?', 'Выйти из аккаунта «' + (authed || 'Бариста') + '» и отметить завершение смены?', 'Выйти', false))) return;

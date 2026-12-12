@@ -17,6 +17,7 @@ const JS_FILES = [
   'version.js',
   'sw.js',
   'js/shared-ui.js',
+  'js/fluid-motion.js',
   'js/owner-redirect.js',
   'js/camera.js',
   'js/cloud-sync.js',

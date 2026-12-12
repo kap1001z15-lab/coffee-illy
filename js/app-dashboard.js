@@ -29,7 +29,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v101.0.0 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v101.1.0 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -88,7 +88,7 @@ function optList(arr, sel, fn) {
   return v.map(x => `<option value="${esc(x)}" ${String(x)===String(sel)?'selected':''}>${esc(fn ? fn(x) : x)}</option>`).join('');
 }
 let _tTimer = null;
-function showToast(msg) {
+function showToast(msg, opt) {
   if (window.CoffeeHaptic) {
     var _sm = String(msg || '');
     if (/Неверный|Ошибка|ошибка|⚠|Недоступ|истек/i.test(_sm)) window.CoffeeHaptic.error();
@@ -98,7 +98,7 @@ function showToast(msg) {
     var _pe = document.querySelector('.pin-dots, #ap-in');
     if (_pe) { _pe.classList.remove('pin-shake'); void _pe.offsetWidth; _pe.classList.add('pin-shake'); }
   }
-  if (window.CoffeeShared && window.CoffeeShared.showToast) { window.CoffeeShared.showToast(msg, '', 2800); return; }
+  if (window.CoffeeShared && window.CoffeeShared.showToast) { window.CoffeeShared.showToast(msg, opt || '', 2800); return; }
   const el = document.getElementById('toast');
   if (!el) return;
   el.textContent = msg; el.classList.add('show');
@@ -130,7 +130,7 @@ function initTheme(btnId) {
     return /реш|закр|resolved|closed/i.test(String((inc && inc.status) || ''));
   }
 
-  // === v101.0.0 Per-Window Dashboard Interface Configurator ===
+  // === v101.1.0 Per-Window Dashboard Interface Configurator ===
   const LAYOUT_STORE_KEY = 'coffee_illy_v107_dash_layout';
   const ALL_NAV_TABS = ['overview', 'advisor', 'sales', 'finances', 'planning', 'warehouse', 'checklists', 'incidents', 'team', 'import', 'settings'];
   const DASH_WIDGET_DEFS = {
@@ -441,6 +441,17 @@ function initTheme(btnId) {
         if (!tl.hidden.includes(wid)) tl.hidden.push(wid);
         saveDashLayout();
         renderWithScrollPreserve();
+        const defItem = (DASH_WIDGET_DEFS[tabId] || []).find(x => x.id === wid);
+        const wLabel = defItem ? defItem.title : wid;
+        showToast('Скрыт блок «' + wLabel + '»', {
+          actionLabel: 'Отменить',
+          onAction: () => {
+            tl.hidden = tl.hidden.filter(x => x !== wid);
+            saveDashLayout();
+            renderWithScrollPreserve();
+            showToast('↩ Блок восстановлен');
+          }
+        });
       });
       bindDragSort(rootEl, '.dash-widget:not(.dash-widget-hidden)', 'widgetId', (fromId, toId) => {
         const fIdx = tl.order.indexOf(fromId);
@@ -1712,10 +1723,10 @@ function initTheme(btnId) {
           return { name: nm, done: mine.length, late: myLate, prob: myProb };
         }).sort((a, b) => (b.done - a.done) || (a.late - b.late));
         const leader = byBarista.find(x => x.done > 0 && x.late === 0) || null;
-        return `<div class="card dash-widget" data-widget-id="brief" data-widget-title="⚡ Сводка и флаги" id="exec-7day-brief" style="margin-bottom:14px;border-left:4px solid ${flags.length ? 'var(--bad)' : 'var(--good)'};">
+        return `<div class="card dash-widget" data-widget-id="brief" data-widget-title="⚡ Сводка и флаги" id="exec-7day-brief" style="margin-bottom:14px;">
           <div class="card-head" style="margin-bottom:8px;">
             <div>
-              <h2 class="card-title" title="${esc(rng.label)}">⚡ ${esc(rng.short || rng.label)}</h2>
+              <h2 class="card-title" title="${esc(rng.label)}"><span class="apple-status-dot ${flags.length ? 'is-critical' : 'is-good'}"></span>⚡ ${esc(rng.short || rng.label)}</h2>
               <div class="card-sub">✅ ${chksP.length} · ⏰ <b style="color:${lateP?'var(--bad)':'var(--good)'}">${lateP}</b> · ⚠️ ${probP}${leader ? ` · 🏆 <b>${esc(leader.name)}</b> (${leader.done})` : ''}</div>
             </div>
             <span class="badge ${flags.length ? 'bad' : 'good'}">${flags.length ? `🚩 ${flags.length}` : '✅'}</span>
@@ -1824,7 +1835,7 @@ function initTheme(btnId) {
           ${top3.length ? `<div class="stack" style="gap:8px;">
             ${top3.map(it => `<div class="adv-card is-${esc(it.severity)}">
               <div class="adv-card-head">
-                <div class="adv-card-title">${it.severity==='critical'?'🔴':(it.severity==='warn'?'🟠':(it.severity==='growth'?'🟢':'ℹ️'))} ${esc(it.title)}</div>
+                <div class="adv-card-title"><span class="apple-status-dot is-${it.severity==='critical'?'critical':(it.severity==='warn'?'warn':(it.severity==='growth'?'good':'accent'))}"></span>${esc(it.title)}</div>
                 ${it.cta ? (it.cta.type === 'calibrate_plans'
                   ? `<button type="button" class="chip-btn accent" data-adv-action="calibrate_plans" style="padding:3px 9px;font-size:11.5px;">${esc(it.cta.label)}</button>`
                   : `<button type="button" class="chip-btn" data-adv-tab="${esc(it.cta.tab)}" style="padding:3px 9px;font-size:11.5px;">${esc(it.cta.label)}</button>`) : ''}
@@ -1976,10 +1987,10 @@ function initTheme(btnId) {
         }
         const ns = networkSummaryCache;
         const tot = (ns && ns.totals) || null;
-        return `<div class="card dash-widget" data-widget-id="network_hub" data-widget-title="🌐 Сводка по всей сети" style="margin-bottom:14px;border-left:4px solid var(--accent);">
+        return `<div class="card dash-widget" data-widget-id="network_hub" data-widget-title="🌐 Сводка по всей сети" style="margin-bottom:14px;">
           <div class="card-head" style="margin-bottom:8px;">
             <div>
-              <h2 class="card-title">🌐 Сводка по сети (${activeShops.length} точек)</h2>
+              <h2 class="card-title"><span class="apple-status-dot is-accent"></span>🌐 Сводка по сети (${activeShops.length} точек)</h2>
               <div class="card-sub">${ns ? `Период: ${ns.days ? ns.days + ' дн.' : 'Всё время'} · обновлено в ${esc(ns.generatedAt || '')}` : 'Загружаем сводку по таблицам точек...'}</div>
             </div>
             <div style="display:flex;gap:4px;flex-wrap:wrap;">
@@ -2322,7 +2333,7 @@ function initTheme(btnId) {
         if (!list.length) return '<div style="font-size:13px;color:var(--muted);padding:6px 0;">По выбранной категории критичных сигналов нет.</div>';
         return list.map(it => `<div class="adv-card is-${esc(it.severity)}">
           <div class="adv-card-head">
-            <div class="adv-card-title">${it.severity==='critical'?'🔴':(it.severity==='warn'?'🟠':(it.severity==='growth'?'🟢':'ℹ️'))} ${esc(it.title)}</div>
+            <div class="adv-card-title"><span class="apple-status-dot is-${it.severity==='critical'?'critical':(it.severity==='warn'?'warn':(it.severity==='growth'?'good':'accent'))}"></span>${esc(it.title)}</div>
             ${it.cta ? (it.cta.type === 'calibrate_plans'
               ? `<button type="button" class="chip-btn accent" data-adv-action="calibrate_plans" style="padding:4px 10px;font-size:12px;">${esc(it.cta.label)}</button>`
               : `<button type="button" class="chip-btn" data-adv-tab="${esc(it.cta.tab)}" style="padding:4px 10px;font-size:12px;">${esc(it.cta.label)}</button>`) : ''}
@@ -3271,11 +3282,34 @@ function initTheme(btnId) {
         };
       });
       root.querySelectorAll('[data-de]').forEach(b => b.onclick = () => guard('Удалить расход', async () => {
-        const expObj = (state.expenses || []).find(x => x.id === b.dataset.de);
-        const label = expObj ? (expObj.category + ' · ' + fmtRub(expObj.amount)) : b.dataset.de;
-        if (!(await appConfirm('Удалить расход?', 'Удалить запись «' + label + '»? Это действие нельзя отменить.', 'Удалить', true))) return;
-        state.expenses = state.expenses.filter(x=>x.id!==b.dataset.de);
-        saveSharedState(state, 'Администратор', 'Удалён расход ' + b.dataset.de); render();
+        const expId = b.dataset.de;
+        const expIdx = (state.expenses || []).findIndex(x => x.id === expId);
+        if (expIdx < 0) return;
+        const expObj = state.expenses[expIdx];
+        const label = expObj ? (expObj.category + ' · ' + fmtRub(expObj.amount)) : expId;
+        if (!(await appConfirm('Удалить расход?', 'Удалить запись «' + label + '»?', 'Удалить', true))) return;
+        state.expenses = state.expenses.filter(x => x.id !== expId);
+        let undone = false;
+        const commitDelete = () => {
+          if (undone) return;
+          saveSharedState(state, 'Администратор', 'Удалён расход ' + expId);
+        };
+        const tId = setTimeout(commitDelete, 5200);
+        const onUnload = () => { clearTimeout(tId); commitDelete(); };
+        if (typeof window !== 'undefined') window.addEventListener('beforeunload', onUnload, { once: true });
+        render();
+        showToast('Удалён расход «' + label + '»', {
+          actionLabel: 'Отменить',
+          ms: 5200,
+          onAction: () => {
+            undone = true;
+            clearTimeout(tId);
+            if (typeof window !== 'undefined') window.removeEventListener('beforeunload', onUnload);
+            state.expenses.splice(Math.min(expIdx, state.expenses.length), 0, expObj);
+            render();
+            showToast('↩ Расход восстановлен');
+          }
+        });
       }));
       applyTabLayout(root, 'finances');
       return;
@@ -3765,13 +3799,25 @@ function initTheme(btnId) {
       root.querySelectorAll('[data-rs]').forEach(b=>b.onclick=()=>guard('Закрыть поломку', async ()=>{
         const x = state.incidents.find(i=>i.id===b.dataset.rs);
         if (!x) return;
+        const prevStatus = x.status || 'Новая проблема';
         x.status = 'Решена';
         if (window.CoffeeCloudV93 && window.CoffeeCloudV93.resolveIncident) {
           await window.CoffeeCloudV93.resolveIncident(x.id, state.sessionName || 'Администратор');
         }
         saveSharedState(state,'Администратор','Решён инцидент '+x.id);
-        showToast('✓ Поломка отмечена как решённая');
         render();
+        showToast('✓ Поломка отмечена как решённая', {
+          actionLabel: 'Отменить',
+          onAction: async () => {
+            x.status = prevStatus;
+            if (window.CoffeeCloudV93 && window.CoffeeCloudV93.updateIncident) {
+              await window.CoffeeCloudV93.updateIncident({ id: x.id, status: prevStatus, actor: state.sessionName || 'Администратор' });
+            }
+            saveSharedState(state, 'Администратор', 'Возвращён инцидент ' + x.id);
+            render();
+            showToast('↩ Статус поломки возвращён');
+          }
+        });
       }));
       root.querySelectorAll('[data-del-inc]').forEach(b=>b.onclick=()=>guard('Удалить поломку', async ()=>{
         const id = b.dataset.delInc;
@@ -5091,6 +5137,17 @@ function initTheme(btnId) {
   if (_navDrawerBg) _navDrawerBg.onclick = () => closeNavDrawer();
   const _navDrawerClose = document.getElementById('nav-drawer-close');
   if (_navDrawerClose) _navDrawerClose.onclick = () => closeNavDrawer();
+  if (window.CoffeeFluid) {
+    window.CoffeeFluid.initFluidPress();
+    window.CoffeeFluid.bindFluidSheet(document.getElementById('modal-bg'), document.querySelector('#modal-bg .modal-card'), {
+      canDismiss: () => !modalLocked,
+      onDismiss: () => closeModal()
+    });
+    window.CoffeeFluid.bindFluidDrawer(document.getElementById('nav-drawer'), _navDrawerBg, {
+      onOpen: openNavDrawer,
+      onClose: closeNavDrawer
+    });
+  }
   const _dateFilterBtn = document.getElementById('date-filter-btn');
   if (_dateFilterBtn) _dateFilterBtn.onclick = () => { dateFilterOpen = !dateFilterOpen; render(); };
   const _layoutEditBtn = document.getElementById('btn-layout-edit');

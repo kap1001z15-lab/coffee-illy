@@ -1,4 +1,4 @@
-/* Coffee Illy ERP — Shared UI Helpers v101.0.0 */
+/* Coffee Illy ERP — Shared UI Helpers v101.1.0 */
 (function (root) {
   'use strict';
 
@@ -104,7 +104,7 @@
   }
 
   var _toastTimer = null;
-  function showToast(msg, type, ms) {
+  function showToast(msg, typeOrOpts, ms) {
     if (typeof document === 'undefined') return;
     var el = document.getElementById('toast') || document.querySelector('.toast');
     if (!el) {
@@ -113,14 +113,49 @@
       el.className = 'toast';
       document.body.appendChild(el);
     }
+    var opts = (typeOrOpts && typeof typeOrOpts === 'object') ? typeOrOpts : { type: typeOrOpts, ms: ms };
+    var tType = opts.type ? String(opts.type).replace(/[^a-z0-9_-]/gi, '') : '';
+    var hasAction = typeof opts.onAction === 'function';
+    var dur = Number(opts.ms) > 0 ? Number(opts.ms) : (hasAction ? 5200 : 3200);
+
     el.setAttribute('role', 'status');
     el.setAttribute('aria-live', 'polite');
-    el.className = 'toast show' + (type ? ' toast-' + String(type).replace(/[^a-z0-9_-]/gi, '') : '');
-    el.textContent = String(msg == null ? '' : msg);
+    el.className = 'toast show' + (tType ? ' toast-' + tType : '') + (hasAction ? ' has-action' : '');
+    el.innerHTML = '';
+
+    var span = document.createElement('span');
+    span.className = 'toast-msg';
+    span.textContent = String(msg == null ? '' : msg);
+    el.appendChild(span);
+
+    if (hasAction) {
+      var btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'toast-undo-btn';
+      btn.textContent = String(opts.actionLabel || 'Отменить');
+      btn.onclick = function () {
+        if (_toastTimer) { clearTimeout(_toastTimer); _toastTimer = null; }
+        haptic('light');
+        el.classList.remove('show', 'has-action');
+        try { opts.onAction(); } catch (_) {}
+      };
+      el.appendChild(btn);
+
+      var prog = document.createElement('span');
+      prog.className = 'toast-progress';
+      prog.style.animationDuration = dur + 'ms';
+      el.appendChild(prog);
+    }
+
     if (_toastTimer) clearTimeout(_toastTimer);
     _toastTimer = setTimeout(function () {
-      el.classList.remove('show');
-    }, Number(ms) > 0 ? Number(ms) : 3200);
+      el.classList.remove('show', 'has-action');
+    }, dur);
+  }
+
+  function showUndoToast(msg, onUndo, opts) {
+    var o = Object.assign({ actionLabel: 'Отменить', onAction: onUndo, ms: 5200 }, opts || {});
+    showToast(msg, o);
   }
 
   function initTheme(btnId, themeKey) {
@@ -298,7 +333,7 @@
       : { online: typeof navigator !== 'undefined' ? navigator.onLine !== false : true, pendingCount: 0, failedCount: 0, foreignPendingCount: 0, totalUnsynced: 0, lastRttMs: 0 };
     var pend = (cloud && typeof cloud.getPendingOps === 'function') ? cloud.getPendingOps() : [];
     var failed = (cloud && typeof cloud.getFailedOps === 'function') ? cloud.getFailedOps() : [];
-    var appVer = String((root.COFFEE_CONFIG && root.COFFEE_CONFIG.APP_VERSION) || (root.COFFEE_VERSION && root.COFFEE_VERSION.version) || 'v101.0.0');
+    var appVer = String((root.COFFEE_CONFIG && root.COFFEE_CONFIG.APP_VERSION) || (root.COFFEE_VERSION && root.COFFEE_VERSION.version) || 'v101.1.0');
 
     function renderRow(op, isFail) {
       var title = esc(ACTION_LABELS[op.action] || op.action || 'Операция');
@@ -620,6 +655,7 @@
     pluralFiles: pluralFiles,
     normTaskKey: normTaskKey,
     showToast: showToast,
+    showUndoToast: showUndoToast,
     initTheme: initTheme,
     appConfirm: appConfirm,
     openSyncStatusModal: openSyncStatusModal,
