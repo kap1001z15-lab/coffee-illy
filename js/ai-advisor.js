@@ -1,4 +1,4 @@
-/* Coffee Illy ERP — Deep Multi-Option Analytical & NLU Advisor (v101.1.1) */
+/* Coffee Illy ERP — Deep Multi-Option Analytical & NLU Advisor (v101.1.2) */
 (function (rootScope) {
   'use strict';
 

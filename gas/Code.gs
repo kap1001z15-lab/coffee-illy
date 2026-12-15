@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION = 'v101.1.1';
+var SERVER_VERSION = 'v101.1.2';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -3088,7 +3088,13 @@ function idempotentJsonOut_(ss, body, result, actorSess) {
       });
       var raw = JSON.stringify(safeResult);
       var cacheKey = 'op_' + actorRole + '_' + actorId + '_' + id;
-      try { CacheService.getScriptCache().put(cacheKey, JSON.stringify({ actorId: actorId, role: actorRole, action: actName, result: safeResult }), 21600); } catch (_) { /* cache is best-effort */ }
+      try {
+        var sc = CacheService.getScriptCache();
+        sc.put(cacheKey, JSON.stringify({ actorId: actorId, role: actorRole, action: actName, result: safeResult }), 21600);
+        if (actName === 'upload_photo' && (result.url || result.viewUrl)) {
+          sc.put('phurl_' + id, String(result.url || result.viewUrl), 21600);
+        }
+      } catch (_) { /* cache is best-effort */ }
       if (!isFastSyncAct) try {
         var sh = ss.getSheetByName('API_OPERATIONS');
         if (!sh) {
@@ -6292,9 +6298,48 @@ function prepareChecklistMediaOutsideLock_(ss, b) {
   });
 }
 
+function resolveUploadedPhotoUrlByOpId_(ss, opId) {
+  var id = String(opId || '').trim();
+  if (!/^[a-zA-Z0-9_-]{12,80}$/.test(id)) return '';
+  try {
+    var cached = CacheService.getScriptCache().get('phurl_' + id);
+    if (cached) return String(cached);
+  } catch (swErr) { swallow_('resolveUploadedPhotoUrlByOpId_.cacheGet', swErr); }
+  try {
+    if (!ss) return '';
+    var sh = ss.getSheetByName('API_OPERATIONS');
+    if (!sh) return '';
+    var last = sh.getLastRow();
+    if (last < 2) return '';
+    var firstRow = Math.max(2, last - 499);
+    var found = sh.getRange(firstRow, 1, last - firstRow + 1, 1).createTextFinder(id).matchEntireCell(true).findNext();
+    if (found) {
+      var rIdx = found.getRow();
+      var raw = String(sh.getRange(rIdx, 3).getValue() || '');
+      if (raw) {
+        var parsed = JSON.parse(raw);
+        var url = String((parsed && (parsed.url || parsed.viewUrl)) || '').trim();
+        if (url) {
+          try { CacheService.getScriptCache().put('phurl_' + id, url, 21600); } catch (swPutErr) { swallow_('resolveUploadedPhotoUrlByOpId_.cachePut', swPutErr); }
+          return url;
+        }
+      }
+    }
+  } catch (swSheetErr) { swallow_('resolveUploadedPhotoUrlByOpId_.sheet', swSheetErr); }
+  return '';
+}
+
 function submitChecklist_(ss, b) {
   var sh = ss.getSheetByName('Чек-листы');
-  var dt = isoDate_();
+  var srvDt = isoDate_();
+  var reqDt = fmtIso_(b && b.date);
+  var dt = srvDt;
+  if (reqDt) {
+    try {
+      var diffMs = Math.abs(new Date(reqDt + 'T12:00:00Z').getTime() - new Date(srvDt + 'T12:00:00Z').getTime());
+      if (diffMs <= 2 * 86400000) dt = reqDt;
+    } catch (swDtErr) { swallow_('submitChecklist_.dateParse', swDtErr); }
+  }
   var tm = Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm');
   var blkName = String((b && b.block) || 'Открытие').trim();
   var mapChk = getSettingsMap_(ss);
@@ -6316,6 +6361,14 @@ function submitChecklist_(ss, b) {
   items.forEach(function(it) {
     if (!it) return;
     var finalUrl = String(it.photo_url || it.photoUrl || '').trim();
+    if ((!finalUrl || /^data:/i.test(finalUrl)) && (it.photoOpId || it.photo_op_id)) {
+      var recoveredUrl = resolveUploadedPhotoUrlByOpId_(ss, it.photoOpId || it.photo_op_id);
+      if (recoveredUrl) {
+        finalUrl = recoveredUrl;
+        it.photo_url = recoveredUrl;
+        it.photoUrl = recoveredUrl;
+      }
+    }
     if (finalUrl && !/^data:/i.test(finalUrl)) {
       phs.push({ step: it.title || '', url: finalUrl, isIncident: !!it.isIncident, comment: it.comment || '' });
     }
@@ -6421,6 +6474,11 @@ function reportIncident_(ss, b) {
       id = newId_('INC');
     } while (existingIds[id]);
   }
+  var incPhoto = String(b.photo || b.photoUrl || b.photo_url || '').trim();
+  if (!incPhoto && (b.photoOpId || b.photo_op_id)) {
+    incPhoto = resolveUploadedPhotoUrlByOpId_(ss, b.photoOpId || b.photo_op_id);
+  }
+  if (incPhoto && !b.photoUrl) b.photoUrl = incPhoto;
   shI.appendRow(safeRow_([
     id,
     dt,
@@ -6431,7 +6489,7 @@ function reportIncident_(ss, b) {
     'Новая проблема',
     b.userName || 'Бариста',
     assignedOwner,
-    b.photo || '',
+    incPhoto,
     b.incType || 'Поломка оборудования',
     JSON.stringify(hist)
   ]));
@@ -8680,11 +8738,15 @@ function reviewChecklistPhoto_(ss, body, pendingAlertsOpt) {
 
 function saveCashMetaAndAlert_(ss, dt, baristaName, b, pendingAlertsOpt) {
   try {
-    var hasZMeta = !!(b.zPhotoUrl || b.secondBarista || b.cashFact !== undefined && b.cashFact !== '' && b.cashFact !== null || b.cashOpening !== undefined && b.cashOpening !== '' || b.cashEncashment !== undefined && b.cashEncashment !== '');
+    var hasZMeta = !!(b.zPhotoUrl || b.zPhotoOpId || b.z_photo_op_id || b.secondBarista || b.cashFact !== undefined && b.cashFact !== '' && b.cashFact !== null || b.cashOpening !== undefined && b.cashOpening !== '' || b.cashEncashment !== undefined && b.cashEncashment !== '');
     if (hasZMeta) {
       var cMetaMap = getCashMetaMap_();
       var prevM = cMetaMap[dt] || {};
-      var zUrl = String(b.zPhotoUrl || prevM.zPhotoUrl || '').trim();
+      var zUrlIn = String(b.zPhotoUrl || '').trim();
+      if (!zUrlIn && (b.zPhotoOpId || b.z_photo_op_id)) {
+        zUrlIn = resolveUploadedPhotoUrlByOpId_(ss, b.zPhotoOpId || b.z_photo_op_id);
+      }
+      var zUrl = String(zUrlIn || prevM.zPhotoUrl || '').trim();
       var cOpen = (b.cashOpening !== undefined && b.cashOpening !== '') ? (Number(b.cashOpening) || 0) : (Number(prevM.cashOpening) || 0);
       var cEnc = (b.cashEncashment !== undefined && b.cashEncashment !== '') ? (Number(b.cashEncashment) || 0) : (Number(prevM.cashEncashment) || 0);
       var hasFact = (b.cashFact !== undefined && b.cashFact !== '' && b.cashFact !== null);

@@ -1,4 +1,4 @@
-/* Coffee Illy v101.1.1 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
+/* Coffee Illy v101.1.2 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
 (function () {
   const CFG = window.COFFEE_CONFIG || {};
   const API_URL = CFG.API_URL || '';
@@ -8,7 +8,7 @@
   const LEGACY_STORE_KEY = 'coffee_illy_v19';
 
 
-  // v101.1.1: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
+  // v101.1.2: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
   let _localMutationSeq = 0;
   let _pullInFlight = false;
   let _sessionGen = 0;
@@ -120,6 +120,18 @@
     'submit_cash', 'batch_submit_cash', 'add_expense', 'delete_expense',
     'save_inventory', 'restock_inventory', 'writeoff_inventory', 'delete_inventory'
   ]);
+  const CRITICAL_ACTIONS = new Set([
+    'submit_cash', 'batch_submit_cash', 'add_expense', 'delete_expense',
+    'save_inventory', 'restock_inventory', 'writeoff_inventory', 'delete_inventory',
+    'submit_checklist', 'report_standalone_incident',
+    'save_daily_overrides', 'save_daily_plans', 'save_checklist_blocks',
+    'save_task', 'save_tasks_batch', 'save_staff', 'save_ttk',
+    'update_incident', 'resolve_incident', 'save_all_settings'
+  ]);
+  function createOpId(prefix) {
+    return (prefix || 'op') + '_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7);
+  }
+  const _inFlightPhotoOps = new Set();
   let _idbDb = null;
   let _outboxMem = null;
   let _failedOutboxMem = null;
@@ -172,7 +184,7 @@
     });
   }
 
-  // Барьер гидратации IndexedDB (v101.1.1): flushOutbox ждёт завершения чтения IDB до старта отправки
+  // Барьер гидратации IndexedDB (v101.1.2): flushOutbox ждёт завершения чтения IDB до старта отправки
   const outboxReady = (async () => {
     const db = await openOutboxIdb();
     if (!db) return;
@@ -224,7 +236,7 @@
   function writeOutbox(arr) {
     const list = Array.isArray(arr) ? arr.slice() : [];
     const safeList = list.length > 500
-      ? list.filter((it, idx) => FINANCIAL_ACTIONS.has(it && it.action) || idx >= list.length - 500)
+      ? list.filter((it, idx) => CRITICAL_ACTIONS.has(it && it.action) || idx >= list.length - 500)
       : list;
     _outboxMem = safeList;
     persistIdbKey(OUTBOX_KEY, safeList);
@@ -374,19 +386,28 @@
     }
     const postTimeout = (action === 'upload_photo' || action === 'batch_submit_cash') ? 45000 : 25000;
     try {
+      const bodyStr = JSON.stringify(body);
       const reqOpts = {
         method: 'POST',
         cache: 'no-store',
         headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify(body)
+        body: bodyStr
       };
+      if (!isReadOnly && bodyStr.length <= 58000) {
+        reqOpts.keepalive = true;
+      }
       let r;
       try {
         r = await fetchWithTimeout(API_URL, reqOpts, postTimeout);
       } catch (e1) {
-        if (!isReadOnly || (typeof navigator !== 'undefined' && navigator.onLine === false)) throw e1;
-        await new Promise((res) => setTimeout(res, 500));
-        r = await fetchWithTimeout(API_URL, reqOpts, postTimeout);
+        if (reqOpts.keepalive && e1 instanceof TypeError && /keepalive|body/i.test(String(e1.message || ''))) {
+          delete reqOpts.keepalive;
+          r = await fetchWithTimeout(API_URL, reqOpts, postTimeout);
+        } else {
+          if (!isReadOnly || (typeof navigator !== 'undefined' && navigator.onLine === false)) throw e1;
+          await new Promise((res) => setTimeout(res, 500));
+          r = await fetchWithTimeout(API_URL, reqOpts, postTimeout);
+        }
       }
       if (!r.ok) throw new Error('HTTP ' + r.status);
       let j = await r.json();
@@ -425,13 +446,27 @@
   let _needFollowupFlush = false;
   function _emitSyncStatusEvent() {
     try { if (typeof window !== 'undefined' && typeof window.dispatchEvent === 'function') window.dispatchEvent(new CustomEvent('coffee-sync-status')); } catch (_) {}
+    try {
+      const tg = typeof window !== 'undefined' && window.Telegram && window.Telegram.WebApp;
+      if (tg) {
+        const hasPending = readOutbox().length > 0 || _inFlightPhotoOps.size > 0;
+        if (hasPending && typeof tg.enableClosingConfirmation === 'function') tg.enableClosingConfirmation();
+        else if (!hasPending && typeof tg.disableClosingConfirmation === 'function') tg.disableClosingConfirmation();
+      }
+    } catch (_) {}
   }
   async function flushOutbox(forceRetry) {
     await outboxReady;
     if (!API_URL || (typeof navigator !== 'undefined' && navigator.onLine === false)) return { flushed: 0, pending: readOutbox().length };
     if (_flushPromise) {
-      if (forceRetry) _needFollowupFlush = true;
-      return _flushPromise;
+      const prev = _flushPromise;
+      if (forceRetry) {
+        _needFollowupFlush = true;
+        const prevRes = await prev;
+        if (readOutbox().length > 0) return flushOutbox(true);
+        return prevRes;
+      }
+      return prev;
     }
     if (!readOutbox().length) return { flushed: 0, pending: 0 };
     _needFollowupFlush = false;
@@ -459,8 +494,12 @@
         if (item.ownerRole === 'staff' && item.ownerName && curSess.staffName && item.ownerName !== curSess.staffName) {
           continue;
         }
-        if (item.action === 'upload_photo') photoBatch.push({ item, opId });
-        else seqBatch.push({ item, opId });
+        if (item.action === 'upload_photo') {
+          if (_inFlightPhotoOps.has(opId)) continue;
+          photoBatch.push({ item, opId });
+        } else {
+          seqBatch.push({ item, opId });
+        }
       }
 
       async function sendOne(item, opId) {
@@ -470,18 +509,21 @@
           let failedPhoto = false;
           item.payload.items.forEach((stepIt) => {
             if (!stepIt || stepIt.photo_url) return;
-            const byOp = stepIt.photoOpId && uploadedPhotoUrls[stepIt.photoOpId];
+            const pOpId = String(stepIt.photoOpId || stepIt.photo_op_id || '').trim();
+            const byOp = pOpId && uploadedPhotoUrls[pOpId];
             const uKey = blk + '|' + String(stepIt.id || '');
             const byKey = uploadedPhotoUrls[uKey];
             if (byOp || byKey) {
-              stepIt.photo_url = byOp || byKey;
-            } else if (stepIt.photoOpId) {
-              if (failedIds.has(stepIt.photoOpId)) failedPhoto = true;
-              else if (photoBatch.some((p) => p.opId === stepIt.photoOpId && !doneIds.has(p.opId))) waitingPhoto = true;
+              const resolved = byOp || byKey;
+              stepIt.photo_url = resolved;
+              stepIt.photoUrl = resolved;
+            } else if (pOpId) {
+              if (failedIds.has(pOpId)) failedPhoto = true;
+              else if (_inFlightPhotoOps.has(pOpId) || photoBatch.some((p) => p.opId === pOpId && !doneIds.has(p.opId))) waitingPhoto = true;
             }
           });
           if (waitingPhoto) {
-            retryPatches.set(opId, { attempts: Number(item.attempts) || 0, nextRetryAt: Date.now() + 2500, lastError: 'WAITING_PHOTO_UPLOAD' });
+            retryPatches.set(opId, { attempts: Number(item.attempts) || 0, nextRetryAt: Date.now() + 1500, lastError: 'WAITING_PHOTO_UPLOAD' });
             return;
           }
           if (failedPhoto && !item.payload.items.some((s) => s && s.photo_url)) {
@@ -489,15 +531,30 @@
             return;
           }
         }
-        if (item.action === 'report_standalone_incident' && item.payload && item.payload.photoOpId && !item.payload.photoUrl) {
-          const pUrl = uploadedPhotoUrls[item.payload.photoOpId];
-          if (pUrl) {
-            item.payload.photoUrl = pUrl;
-            item.payload.photo_url = pUrl;
-            item.payload.photo = pUrl;
-          } else if (photoBatch.some((p) => p.opId === item.payload.photoOpId && !doneIds.has(p.opId))) {
-            retryPatches.set(opId, { attempts: Number(item.attempts) || 0, nextRetryAt: Date.now() + 2500, lastError: 'WAITING_PHOTO_UPLOAD' });
-            return;
+        if (item.action === 'report_standalone_incident' && item.payload && !item.payload.photoUrl) {
+          const incOp = String(item.payload.photoOpId || item.payload.photo_op_id || '').trim();
+          if (incOp) {
+            const pUrl = uploadedPhotoUrls[incOp];
+            if (pUrl) {
+              item.payload.photoUrl = pUrl;
+              item.payload.photo_url = pUrl;
+              item.payload.photo = pUrl;
+            } else if (_inFlightPhotoOps.has(incOp) || photoBatch.some((p) => p.opId === incOp && !doneIds.has(p.opId))) {
+              retryPatches.set(opId, { attempts: Number(item.attempts) || 0, nextRetryAt: Date.now() + 1500, lastError: 'WAITING_PHOTO_UPLOAD' });
+              return;
+            }
+          }
+        }
+        if (item.action === 'submit_cash' && item.payload && !item.payload.zPhotoUrl) {
+          const zOp = String(item.payload.zPhotoOpId || item.payload.z_photo_op_id || '').trim();
+          if (zOp) {
+            const zUrl = uploadedPhotoUrls[zOp];
+            if (zUrl) {
+              item.payload.zPhotoUrl = zUrl;
+            } else if (_inFlightPhotoOps.has(zOp) || photoBatch.some((p) => p.opId === zOp && !doneIds.has(p.opId))) {
+              retryPatches.set(opId, { attempts: Number(item.attempts) || 0, nextRetryAt: Date.now() + 1500, lastError: 'WAITING_PHOTO_UPLOAD' });
+              return;
+            }
           }
         }
         try {
@@ -561,7 +618,7 @@
           flushed++;
         } catch (err) {
           const attempts = (Number(item.attempts) || 0) + 1;
-          const maxAtt = FINANCIAL_ACTIONS.has(item.action) ? 25 : 12;
+          const maxAtt = CRITICAL_ACTIONS.has(item.action) ? 25 : 12;
           if (attempts < maxAtt) {
             retryPatches.set(opId, { status: 'pending', attempts: attempts, nextRetryAt: Date.now() + computeBackoffMs(attempts), lastError: String((err && err.message) || err) });
           } else {
@@ -636,33 +693,55 @@
   }
 
   async function uploadPhotoToDrive(opts) {
+    const opId = (opts && opts.operationId) || createOpId('ph');
+    const sessNow = getSession();
     const payload = {
       dataUri: opts.dataUri,
-      userName: opts.userName || (getSession().staffName || 'Бариста'),
+      userName: opts.userName || (sessNow.staffName || 'Бариста'),
       block: opts.block || 'Смена',
       taskId: opts.taskId || '',
       kind: opts.kind || 'checklist',
-      operationId: 'ph_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7)
+      operationId: opId
     };
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       enqueueOp('upload_photo', payload);
-      return { ok: true, queued: true, operationId: payload.operationId, url: '' };
+      return { ok: true, queued: true, operationId: opId, url: '' };
     }
+    const ownerName = String(payload.userName || sessNow.staffName || '').trim();
+    const cleanPayload = Object.assign({ shopId: getActiveShopId() }, payload);
+    _inFlightPhotoOps.add(opId);
+    const qPre = readOutbox().filter((x) => !(x && x.payload && x.payload.operationId === opId));
+    qPre.push({ action: 'upload_photo', status: 'pending', ownerRole: 'staff', ownerName: ownerName, payload: cleanPayload, ts: Date.now(), attempts: 0, nextRetryAt: 0 });
+    writeOutbox(qPre);
+    _emitSyncStatusEvent();
     try {
       const t0 = Date.now();
       const res = await gasPost('upload_photo', payload);
       _lastRttMs = Math.max(1, Date.now() - t0);
       if (res && res.ok) {
-        return { ok: true, fileId: res.fileId || '', url: res.url || res.viewUrl || '', fileName: res.fileName || '' };
+        const finalUrl = res.url || res.viewUrl || '';
+        if (finalUrl) {
+          savePhotoUrlCache(opId, finalUrl);
+          savePhotoUrlCache(String(payload.block || '') + '|' + String(payload.taskId || ''), finalUrl);
+        }
+        writeOutbox(readOutbox().filter((x) => !(x && x.payload && x.payload.operationId === opId)));
+        _emitSyncStatusEvent();
+        if (readOutbox().length > 0) flushOutbox(true).catch(() => {});
+        return { ok: true, operationId: opId, fileId: res.fileId || '', url: finalUrl, fileName: res.fileName || '' };
       }
       if (res && /STAFF_AUTH_REQUIRED/i.test(String(res.error || ''))) {
+        writeOutbox(readOutbox().filter((x) => !(x && x.payload && x.payload.operationId === opId)));
+        _emitSyncStatusEvent();
         return { ok: false, error: res.error };
       }
-      enqueueOp('upload_photo', payload);
-      return { ok: true, queued: true, operationId: payload.operationId, url: '' };
+      _emitSyncStatusEvent();
+      return { ok: true, queued: true, operationId: opId, url: '' };
     } catch (err) {
-      enqueueOp('upload_photo', payload);
-      return { ok: true, queued: true, operationId: payload.operationId, url: '', error: String(err && err.message || err) };
+      _emitSyncStatusEvent();
+      return { ok: true, queued: true, operationId: opId, url: '', error: String(err && err.message || err) };
+    } finally {
+      _inFlightPhotoOps.delete(opId);
+      _emitSyncStatusEvent();
     }
   }
 
@@ -1283,7 +1362,19 @@
     if (desc.indexOf('Сдан чек-лист') === 0 && st.checklists && st.checklists.length) {
       const last = st.checklists[0];
       const items = Array.isArray(last.items) && last.items.length
-        ? last.items
+        ? last.items.map((it) => {
+            const opRef = (it && (it.photoOpId || it.photo_op_id)) || '';
+            return Object.assign({}, it, {
+              photoOpId: opRef,
+              photo_op_id: opRef,
+              photo_url: (it && (it.photo_url || it.photoUrl)) || '',
+              isIncident: !!(it && it.isIncident),
+              incidentReported: !!(it && it.incidentReported),
+              incidentId: (it && it.incidentId) || '',
+              comment: (it && it.comment) || '',
+              priority: (it && it.priority) || ''
+            });
+          })
         : (Array.isArray(last.photos) ? last.photos.map((u, idx) => ({ title: 'Фото ' + (idx + 1), photo_url: u, isIncident: false })) : []);
       enqueueOp('submit_checklist', {
         block: last.block,
@@ -1310,6 +1401,7 @@
         checks: Number(last.checks || 0),
         writeoff: Number(last.writeoff || 0),
         zPhotoUrl: last.zPhotoUrl || '',
+        zPhotoOpId: last.zPhotoOpId || '',
         cashOpening: last.cashOpening !== undefined ? Number(last.cashOpening) : '',
         cashEncashment: last.cashEncashment !== undefined ? Number(last.cashEncashment) : '',
         cashFact: (last.cashFact !== undefined && last.cashFact !== '' && last.cashFact !== null) ? Number(last.cashFact) : null,
@@ -1330,7 +1422,8 @@
         date: inc.date || localISO(),
         photoUrl: inc.photoUrl || '',
         photo_url: inc.photoUrl || '',
-        photo: inc.photoUrl || ''
+        photo: inc.photoUrl || '',
+        photoOpId: inc.photoOpId || ''
       });
     } else if (desc.indexOf('Решён инцидент') === 0) {
       enqueueOp('update_incident', { id: desc.replace('Решён инцидент ', '').trim(), status: 'Решена' });
@@ -1719,12 +1812,18 @@
       } catch (_) {}
     });
       window.addEventListener('pageshow', (ev) => { if (ev && ev.persisted) wake(); });
+      const flushOnLeave = () => { if (readOutbox().length > 0) flushOutbox(true).catch(() => {}); };
+      window.addEventListener('pagehide', flushOnLeave);
       if (typeof document !== 'undefined') {
-        document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') wake(); });
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') wake();
+          else if (document.visibilityState === 'hidden') flushOnLeave();
+        });
       }
       try {
         if (window.Telegram && window.Telegram.WebApp && typeof window.Telegram.WebApp.onEvent === 'function') {
           window.Telegram.WebApp.onEvent('activated', wake);
+          window.Telegram.WebApp.onEvent('deactivated', flushOnLeave);
         }
       } catch (_) {}
       if (_bc) {
@@ -2225,14 +2324,25 @@
     return gasPost('dispose_expiry_item', { id: id });
   }
   async function importPosBatch(days, mergeMode) {
-    const res = await gasPost('batch_submit_cash', {
+    const payload = {
       days: days || [],
       mergeMode: mergeMode || 'sum'
-    });
-    if (res && res.ok && _syncCallbacks && _syncCallbacks.pullNow) {
-      _syncCallbacks.pullNow(true);
+    };
+    try {
+      const res = await gasPost('batch_submit_cash', payload);
+      if (res && res.ok) {
+        if (_syncCallbacks && _syncCallbacks.pullNow) _syncCallbacks.pullNow(true);
+        return res;
+      }
+      if (!res || res.offline || isRetryableServerError(res.error)) {
+        enqueueOp('batch_submit_cash', payload);
+        return { ok: true, queued: true };
+      }
+      return res;
+    } catch (err) {
+      enqueueOp('batch_submit_cash', payload);
+      return { ok: true, queued: true, error: String((err && err.message) || err) };
     }
-    return res;
   }
 
   const API_OBJ = {
@@ -2245,6 +2355,7 @@
     authLogout,
     changeStaffPin: changeStaffPin,
     resolveTokenForAction: resolveTokenForAction,
+    createOpId: createOpId,
     enqueueOp: enqueueOp,
     flushOutbox: flushOutbox,
     uploadPhotoToDrive: uploadPhotoToDrive,

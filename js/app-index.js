@@ -99,6 +99,7 @@ function initTheme(btnId) {
   let stepPhotos = {};
   let instOpen = true;
   let confirmFinish = false;
+  let submittingChecklist = false;
   let finishedBlock = '';
   let baseCat = '';
   let ttkQ = '';
@@ -106,6 +107,76 @@ function initTheme(btnId) {
   let cashDraft = null;
   let _autoLoginInFlight = false;
   let _modalTriggerEl = null;
+
+  const CHK_DRAFT_KEY = 'coffee_illy_chk_draft_v1';
+  let _restoredDraftKey = '';
+  function saveChecklistLocalDraft() {
+    if (!authed || !activeBlock) return;
+    try {
+      const photosSlim = {};
+      const prefix = activeBlock + ':';
+      Object.keys(stepPhotos).forEach((k) => {
+        if (k.indexOf(prefix) !== 0) return;
+        const p = stepPhotos[k];
+        if (!p || typeof p !== 'object') return;
+        photosSlim[k] = {
+          url: p.url || '',
+          fileId: p.fileId || '',
+          photoOpId: p.photoOpId || '',
+          mediaType: p.mediaType || 'image',
+          isIncident: !!p.isIncident,
+          incidentId: p.incidentId || '',
+          incidentReported: !!p.incidentReported,
+          queued: !!p.queued
+        };
+      });
+      const payload = {
+        date: getTodayISO(),
+        staff: authed,
+        block: activeBlock,
+        stepIdx: stepIdx,
+        confirmFinish: !!confirmFinish,
+        photos: photosSlim,
+        updatedAt: Date.now()
+      };
+      const raw = JSON.stringify(payload);
+      try { localStorage.setItem(CHK_DRAFT_KEY, raw); } catch (_) {
+        try { sessionStorage.setItem(CHK_DRAFT_KEY, raw); } catch (__) {}
+      }
+    } catch (_) {}
+  }
+  function loadChecklistLocalDraft(blockName) {
+    if (!authed || !blockName) return null;
+    try {
+      let raw = '';
+      try { raw = localStorage.getItem(CHK_DRAFT_KEY) || ''; } catch (_) {}
+      if (!raw) try { raw = sessionStorage.getItem(CHK_DRAFT_KEY) || ''; } catch (_) {}
+      if (!raw) return null;
+      const d = JSON.parse(raw);
+      if (!d || d.date !== getTodayISO() || d.staff !== authed || d.block !== blockName) return null;
+      return d;
+    } catch (_) { return null; }
+  }
+  function clearChecklistLocalDraft() {
+    _restoredDraftKey = '';
+    try { localStorage.removeItem(CHK_DRAFT_KEY); } catch (_) {}
+    try { sessionStorage.removeItem(CHK_DRAFT_KEY); } catch (_) {}
+  }
+  function restoreChecklistDraftIfMatches(blockName) {
+    if (!authed || !blockName) return;
+    const rKey = getTodayISO() + '|' + authed + '|' + blockName;
+    if (_restoredDraftKey === rKey) return;
+    _restoredDraftKey = rKey;
+    const d = loadChecklistLocalDraft(blockName);
+    if (!d) return;
+    if (typeof d.stepIdx === 'number' && d.stepIdx >= 0) stepIdx = d.stepIdx;
+    confirmFinish = !!d.confirmFinish;
+    if (d.photos && typeof d.photos === 'object') {
+      Object.keys(d.photos).forEach((k) => {
+        if (!stepPhotos[k] && d.photos[k]) stepPhotos[k] = d.photos[k];
+      });
+    }
+  }
 
   function syncBusyEditingFlag() {
     const ae = document.activeElement;
@@ -329,8 +400,15 @@ function initTheme(btnId) {
   }
   function ensureBlk() {
     const nc = state.blocks.filter(b=>!b.isCash && b.active!==false);
-    if (activeBlock) { const c = nc.find(b=>b.name===activeBlock); if (c && getBlkSt(c).open) return c; }
-    const f = nc.find(b=>getBlkSt(b).open); activeBlock = f ? f.name : null; stepIdx = 0; return f || null;
+    if (activeBlock) {
+      const c = nc.find(b=>b.name===activeBlock);
+      if (c && getBlkSt(c).open) { restoreChecklistDraftIfMatches(c.name); return c; }
+    }
+    const f = nc.find(b=>getBlkSt(b).open);
+    activeBlock = f ? f.name : null;
+    stepIdx = 0;
+    if (f) restoreChecklistDraftIfMatches(f.name);
+    return f || null;
   }
 
   function applyDeepLinkIfNeeded() {
@@ -760,9 +838,11 @@ function render() {
           h += `<div class="step-card" style="text-align:center;padding:24px 18px;">
             <div class="step-counter"><span>${esc(curBlk.name)}</span><span>Финал</span></div>
             <div class="pbar good"><div style="width:100%"></div></div>
-            <h3 class="step-title" style="margin-top:6px;">Вы уверены, что хотите завершить чек-лист?</h3>
+            <h3 class="step-title" style="margin-top:6px;">Завершить чек-лист?</h3>
+            <div style="font-size:12.5px;color:var(--warn);font-weight:600;margin:4px 0 8px;">⚠️ Чек-лист ещё не отправлен — нажмите кнопку ниже</div>
             <div style="font-size:13px;color:var(--muted);">Пройдено пунктов: <b>${tasks.length}</b> · Фото/видео: <b>${mediaCount}</b></div>
-            <button class="btn-lg primary" id="b-confirm-yes">✓ Да, завершить</button>
+            ${activePhotoUploads > 0 ? '<div style="font-size:12px;color:var(--accent);margin-top:4px;">☁ Фото догружается в фоне — можно нажимать, отправится автоматически</div>' : ''}
+            <button class="btn-lg primary" id="b-confirm-yes">✓ Да, сдать чек-лист</button>
             <button class="btn-lg soft" id="b-confirm-back">← Вернуться к пункту</button>
           </div>`;
         } else {
@@ -817,11 +897,11 @@ function render() {
       body.innerHTML = welcomeHtml + h;
       const wc = document.getElementById('w-close'); if (wc) wc.onclick = () => { welcomeBanner = ''; render(); };
       document.getElementById('tg-st').onclick = () => { stagesOpen = !stagesOpen; render(); };
-      body.querySelectorAll('[data-pk]').forEach(b=>b.onclick=()=>{ activeBlock=b.dataset.pk; finishedBlock=''; confirmFinish=false; stepIdx=0; instOpen=true; stagesOpen=false; render(); });
+      body.querySelectorAll('[data-pk]').forEach(b=>b.onclick=()=>{ activeBlock=b.dataset.pk; finishedBlock=''; confirmFinish=false; stepIdx=0; instOpen=true; stagesOpen=false; restoreChecklistDraftIfMatches(activeBlock); render(); });
       const ft = document.getElementById('fin-timeline'); if (ft) ft.onclick = () => { stagesOpen = true; render(); };
       const fnx = document.getElementById('fin-next'); if (fnx) fnx.onclick = () => {
         const nextOpen = schedBlocks.find(b => getBlkSt(b).open);
-        if (nextOpen) { activeBlock = nextOpen.name; finishedBlock = ''; confirmFinish = false; stepIdx = 0; instOpen = true; render(); }
+        if (nextOpen) { activeBlock = nextOpen.name; finishedBlock = ''; confirmFinish = false; stepIdx = 0; instOpen = true; restoreChecklistDraftIfMatches(activeBlock); render(); }
       };
       const bi = document.getElementById('b-inst'); if (bi) bi.onclick = () => { instOpen = !instOpen; render(); };
       const bp = document.getElementById('b-ph'); if (bp && curBlk) {
@@ -835,7 +915,10 @@ function render() {
               preferFront: isSelfie,
               onCaptured: async (dataUri, meta) => {
                 const mType = (meta && meta.mediaType) || (String(dataUri||'').startsWith('data:video/') ? 'video' : 'image');
-                stepPhotos[key] = Object.assign({}, stepPhotos[key] || {}, { preview: dataUri, mediaType: mType, uploading: true, url: '', photoOpId: '' });
+                const preOpId = (window.CoffeeCloudV94 && window.CoffeeCloudV94.createOpId) ? window.CoffeeCloudV94.createOpId('ph') : ('ph_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
+                const blkSnapshot = curBlk.name;
+                stepPhotos[key] = Object.assign({}, stepPhotos[key] || {}, { preview: dataUri, mediaType: mType, uploading: true, url: '', photoOpId: preOpId });
+                saveChecklistLocalDraft();
                 showToast(mType === 'video' ? '☁ Сохранение видео…' : '☁ Сохранение фото…');
                 syncBusyEditingFlag();
                 render();
@@ -847,9 +930,10 @@ function render() {
                       const up = await window.CoffeeCloudV94.uploadMediaToDrive({
                         dataUri: dataUri,
                         userName: authed || 'Бариста',
-                        block: curBlk.name,
+                        block: blkSnapshot,
                         taskId: t.id,
-                        kind: mType === 'video' ? 'checklist_video' : 'checklist'
+                        kind: mType === 'video' ? 'checklist_video' : 'checklist',
+                        operationId: preOpId
                       });
                       stepPhotos[key] = Object.assign({}, stepPhotos[key] || {}, {
                         preview: dataUri,
@@ -857,12 +941,14 @@ function render() {
                         uploading: false,
                         url: (up && up.url) || '',
                         fileId: (up && up.fileId) || '',
-                        photoOpId: (up && up.operationId) || '',
+                        photoOpId: (up && up.operationId) || preOpId,
                         queued: !!(up && up.queued)
                       });
+                      saveChecklistLocalDraft();
                       showToast(mType === 'video' ? '✓ Видео сохранено' : '✓ Фото сохранено');
                     } catch (_) {
-                      stepPhotos[key] = Object.assign({}, stepPhotos[key] || {}, { preview: dataUri, mediaType: mType, uploading: false, url: '', queued: true });
+                      stepPhotos[key] = Object.assign({}, stepPhotos[key] || {}, { preview: dataUri, mediaType: mType, uploading: false, url: '', photoOpId: preOpId, queued: true });
+                      saveChecklistLocalDraft();
                       showToast('⚠️ Фото сохранено локально (проверьте интернет)');
                     } finally {
                       activePhotoUploads = Math.max(0, activePhotoUploads - 1);
@@ -873,9 +959,10 @@ function render() {
                   stepPhotoPromises[key] = upProm;
                   await upProm;
                 } else {
-                  stepPhotos[key] = Object.assign({}, stepPhotos[key] || {}, { preview: dataUri, mediaType: mType, uploading: false, url: '' });
+                  stepPhotos[key] = Object.assign({}, stepPhotos[key] || {}, { preview: dataUri, mediaType: mType, uploading: false, url: '', photoOpId: preOpId });
+                  saveChecklistLocalDraft();
                 }
-                render();
+                if (!confirmFinish && !submittingChecklist && !finishedBlock) render();
               }
             });
           }
@@ -887,36 +974,36 @@ function render() {
           stepIdx++; instOpen = true;
           state.liveProgress[authed] = { block:curBlk.name, done:stepIdx, total:tasks.length };
           if (window.CoffeeCloudV94 && window.CoffeeCloudV94.sendStepProgress) window.CoffeeCloudV94.sendStepProgress(authed, curBlk.name, stepIdx, tasks.length);
+          saveChecklistLocalDraft();
           saveSharedState(state, authed, ''); render();
         } else {
           confirmFinish = true;
+          saveChecklistLocalDraft();
           render();
         }
       };
       const bcy = document.getElementById('b-confirm-yes'); if (bcy && curBlk) bcy.onclick = async () => {
-        if (bcy.disabled) return;
+        if (bcy.disabled || submittingChecklist) return;
+        submittingChecklist = true;
         bcy.disabled = true;
         const prevTxt = bcy.textContent;
         bcy.textContent = '⏳ Отправка в таблицу...';
         try {
           const tasks = blockTasks(curBlk.name);
           const pendingUploads = tasks.map(tk => stepPhotoPromises[curBlk.name + ':' + tk.id]).filter(Boolean);
-          if (pendingUploads.length) {
-            await Promise.race([
-              Promise.allSettled(pendingUploads),
-              new Promise(res => setTimeout(res, 6000))
-            ]);
-          }
           const _blkItems = tasks.map(tk => {
             const k = curBlk.name + ':' + tk.id;
             const p = stepPhotos[k];
+            const opIdVal = (p && p.photoOpId) || '';
             return {
               id: tk.id,
               title: tk.title,
               photo_url: (p && p.url) || '',
-              photo_op_id: (p && p.photoOpId) || '',
+              photoOpId: opIdVal,
+              photo_op_id: opIdVal,
               isIncident: !!(p && p.isIncident),
-              incidentReported: !!(p && p.incidentReported)
+              incidentReported: !!(p && p.incidentReported),
+              incidentId: (p && p.incidentId) || ''
             };
           });
           const _blkPhotos = _blkItems.map(x=>x.photo_url).filter(Boolean);
@@ -930,24 +1017,36 @@ function render() {
           if (!state.shiftCompletedBlocksToday || typeof state.shiftCompletedBlocksToday !== 'object') state.shiftCompletedBlocksToday = {};
           state.shiftCompletedBlocksToday[curBlk.name] = { date:_todayStr, time:_nowHm, who:authed, status:_isLate?'Просрочено':'Выполнено', isLate:_isLate };
           state.liveProgress[authed] = { block:curBlk.name, done:tasks.length, total:tasks.length };
-          finishedBlock = curBlk.name;
-          confirmFinish = false;
-          stepIdx = 0;
+          clearChecklistLocalDraft();
           saveSharedState(state, authed, 'Сдан чек-лист «' + curBlk.name + '»');
+
+          if (pendingUploads.length) {
+            await Promise.race([
+              Promise.allSettled(pendingUploads),
+              new Promise(res => setTimeout(res, 6000))
+            ]);
+          }
           let syncedNow = false;
           if (window.CoffeeCloudV94 && window.CoffeeCloudV94.flushOutbox && navigator.onLine !== false) {
             try {
-              const fl = await window.CoffeeCloudV94.flushOutbox(true);
+              const fl = await Promise.race([
+                window.CoffeeCloudV94.flushOutbox(true),
+                new Promise(res => setTimeout(() => res({ pending: 1 }), 8000))
+              ]);
               syncedNow = !!(fl && fl.pending === 0);
             } catch (_) {}
           }
-          showToast(syncedNow ? ('✓ Чек-лист «' + finishedBlock + '» сохранён в Google Таблице') : ('⏳ Чек-лист «' + finishedBlock + '» сохранён локально — отправится при связи'));
+          finishedBlock = curBlk.name;
+          confirmFinish = false;
+          stepIdx = 0;
+          showToast(syncedNow ? ('✓ Чек-лист «' + finishedBlock + '» сохранён в Google Таблице') : ('⏳ Чек-лист «' + finishedBlock + '» сохранён локально — отправится автоматически'));
           render();
         } finally {
+          submittingChecklist = false;
           if (bcy && bcy.isConnected) { bcy.disabled = false; bcy.textContent = prevTxt; }
         }
       };
-      const bcb = document.getElementById('b-confirm-back'); if (bcb) bcb.onclick = () => { confirmFinish = false; render(); };
+      const bcb = document.getElementById('b-confirm-back'); if (bcb) bcb.onclick = () => { confirmFinish = false; saveChecklistLocalDraft(); render(); };
       const bis = document.getElementById('b-is'); if (bis && curBlk) bis.onclick = () => {
         const tasks = blockTasks(curBlk.name);
         const t = tasks[Math.min(stepIdx, tasks.length - 1)];
@@ -1017,6 +1116,7 @@ function render() {
             multi: false,
             onCaptured: (dataUri, meta) => {
               const mType = (meta && meta.mediaType) || 'image';
+              const preOpId = (window.CoffeeCloudV94 && window.CoffeeCloudV94.createOpId) ? window.CoffeeCloudV94.createOpId('ph') : ('ph_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
               const incId = 'INC-' + Math.floor(100 + Math.random() * 899);
               const priorityVal = (document.getElementById('ip') && document.getElementById('ip').value) || 'Критично';
               const textVal = (document.getElementById('it') && document.getElementById('it').value.trim()) || 'Проблема по чек-листу';
@@ -1029,7 +1129,7 @@ function render() {
                 url: '',
                 preview: dataUri,
                 dataUri: dataUri,
-                photoOpId: '',
+                photoOpId: preOpId,
                 isIncident: true,
                 incidentId: incId,
                 incidentReported: true
@@ -1045,7 +1145,8 @@ function render() {
                 status: 'Новая проблема',
                 who: actorName,
                 owner: 'Администратор',
-                photoUrl: ''
+                photoUrl: '',
+                photoOpId: preOpId
               });
               if (stepIdx < tasks.length - 1) {
                 stepIdx++;
@@ -1055,14 +1156,32 @@ function render() {
               } else {
                 confirmFinish = true;
               }
+              saveChecklistLocalDraft();
               saveSharedState(state, authed, '');
+              if (window.CoffeeCloudV94 && window.CoffeeCloudV94.enqueueOp) {
+                window.CoffeeCloudV94.enqueueOp('report_standalone_incident', {
+                  id: incId,
+                  block: blkName,
+                  step: taskTitle,
+                  zone: taskTitle,
+                  comment: textVal,
+                  text: textVal,
+                  priority: priorityVal,
+                  who: actorName,
+                  userName: actorName,
+                  date: getTodayISO(),
+                  photoUrl: '',
+                  photo_url: '',
+                  photo: '',
+                  photoOpId: preOpId
+                });
+              }
               closeModal();
               showToast('✓ Проблема зафиксирована — следующая задача');
               render();
 
               (async () => {
                 let uploadedUrl = '';
-                let uploadedOpId = '';
                 try {
                   if (window.CoffeeCloudV94 && window.CoffeeCloudV94.uploadMediaToDrive) {
                     activePhotoUploads++;
@@ -1073,43 +1192,22 @@ function render() {
                         userName: actorName,
                         block: blkName,
                         taskId: taskId,
-                        kind: mType === 'video' ? 'incident_video' : 'incident'
+                        kind: mType === 'video' ? 'incident_video' : 'incident',
+                        operationId: preOpId
                       });
                       uploadedUrl = (up && up.url) || '';
-                      uploadedOpId = (up && up.operationId) || '';
                     } finally {
                       activePhotoUploads = Math.max(0, activePhotoUploads - 1);
                       syncBusyEditingFlag();
                     }
                   }
                 } catch (_) {}
-                if (stepPhotos[stepKey]) {
-                  if (uploadedUrl) stepPhotos[stepKey].url = uploadedUrl;
-                  if (uploadedOpId) stepPhotos[stepKey].photoOpId = uploadedOpId;
+                if (stepPhotos[stepKey] && uploadedUrl) {
+                  stepPhotos[stepKey].url = uploadedUrl;
+                  saveChecklistLocalDraft();
                 }
                 const incObj = (state.incidents || []).find(x => x.id === incId);
-                if (incObj) {
-                  if (uploadedUrl) incObj.photoUrl = uploadedUrl;
-                  if (uploadedOpId) incObj.photoOpId = uploadedOpId;
-                }
-                if (window.CoffeeCloudV94 && window.CoffeeCloudV94.enqueueOp) {
-                  window.CoffeeCloudV94.enqueueOp('report_standalone_incident', {
-                    id: incId,
-                    block: blkName,
-                    step: taskTitle,
-                    zone: taskTitle,
-                    comment: textVal,
-                    text: textVal,
-                    priority: priorityVal,
-                    who: actorName,
-                    userName: actorName,
-                    date: getTodayISO(),
-                    photoUrl: uploadedUrl,
-                    photo_url: uploadedUrl,
-                    photo: uploadedUrl,
-                    photoOpId: uploadedOpId
-                  });
-                }
+                if (incObj && uploadedUrl) incObj.photoUrl = uploadedUrl;
                 saveSharedState(state, actorName, '');
               })();
             }
@@ -1130,18 +1228,24 @@ function render() {
         try {
           if (!d) return;
           const slim = Object.assign({}, d, { parsedBatch: null });
-          sessionStorage.setItem(CASH_DRAFT_KEY, JSON.stringify(slim));
+          const raw = JSON.stringify(slim);
+          try { localStorage.setItem(CASH_DRAFT_KEY, raw); } catch (_) {
+            try { sessionStorage.setItem(CASH_DRAFT_KEY, raw); } catch (__) {}
+          }
         } catch (_) {}
       };
       const loadCashDraftStorage = (dt) => {
         try {
-          const raw = sessionStorage.getItem(CASH_DRAFT_KEY);
+          let raw = '';
+          try { raw = localStorage.getItem(CASH_DRAFT_KEY) || ''; } catch (_) {}
+          if (!raw) try { raw = sessionStorage.getItem(CASH_DRAFT_KEY) || ''; } catch (_) {}
           if (!raw) return null;
           const parsed = JSON.parse(raw);
           return (parsed && parsed.date === dt) ? parsed : null;
         } catch (_) { return null; }
       };
       const clearCashDraftStorage = () => {
+        try { localStorage.removeItem(CASH_DRAFT_KEY); } catch (_) {}
         try { sessionStorage.removeItem(CASH_DRAFT_KEY); } catch (_) {}
       };
       const cashToday = getTodayISO();
@@ -1230,16 +1334,22 @@ function render() {
           preferFront: false,
           onCaptured: async (dataUri) => {
             const stEl = document.getElementById('c-zphoto-st');
+            const preOpId = (window.CoffeeCloudV94 && window.CoffeeCloudV94.createOpId) ? window.CoffeeCloudV94.createOpId('ph') : ('ph_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
+            if (cashDraft) {
+              cashDraft.zPhotoOpId = preOpId;
+              saveCashDraftStorage(cashDraft);
+            }
             if (stEl) stEl.textContent = '☁ Загрузка Z-отчёта...';
             if (window.CoffeeCloudV94 && window.CoffeeCloudV94.uploadMediaToDrive) {
               activePhotoUploads++;
               syncBusyEditingFlag();
               updateSyncPill();
               try {
-                const up = await window.CoffeeCloudV94.uploadMediaToDrive({ dataUri, userName: authed || 'Бариста', block: 'Касса', taskId: 'z_report', kind: 'z_report' });
+                const up = await window.CoffeeCloudV94.uploadMediaToDrive({ dataUri, userName: authed || 'Бариста', block: 'Касса', taskId: 'z_report', kind: 'z_report', operationId: preOpId });
                 if (cashDraft) {
                   cashDraft.zPhotoUrl = (up && up.url) || '';
-                  cashDraft.zPhotoOpId = (up && up.operationId) || '';
+                  cashDraft.zPhotoOpId = (up && up.operationId) || preOpId;
+                  saveCashDraftStorage(cashDraft);
                 }
                 if (stEl) stEl.textContent = (up && up.url) ? '✓ Фото Z-отчёта сохранено' : '✓ Снято (в очереди)';
                 showToast('✓ Фото Z-отчёта прикреплено');
@@ -1369,7 +1479,18 @@ function render() {
           else state.cash.unshift(Object.assign({ date: cashToday, cash:c, card:d, revenue:c+d, checks:k, writeoff:w, topItems:'', barista:authed }, metaObj));
           saveSharedState(state, authed, 'Закрыта касса (' + cashToday + '): ' + fmtRub(c+d));
           cashDraft = null;
-          showToast('✓ Касса сохранена' + (cDiff !== null && Math.abs(cDiff) >= 50 ? ' (⚠️ расхождение отправлено владельцу)' : ''));
+          clearCashDraftStorage();
+          let cashSynced = false;
+          if (window.CoffeeCloudV94 && window.CoffeeCloudV94.flushOutbox && navigator.onLine !== false) {
+            try {
+              const flC = await Promise.race([
+                window.CoffeeCloudV94.flushOutbox(true),
+                new Promise(res => setTimeout(() => res({ pending: 1 }), 5000))
+              ]);
+              cashSynced = !!(flC && flC.pending === 0);
+            } catch (_) {}
+          }
+          showToast((cashSynced ? '✓ Касса сохранена' : '⏳ Касса сохранена локально (отправится автоматически)') + (cDiff !== null && Math.abs(cDiff) >= 50 ? ' (⚠️ расхождение отправлено владельцу)' : ''));
           render();
         } finally {
           if (csBtn && csBtn.isConnected) { csBtn.disabled = false; csBtn.textContent = prevCsTxt; }
@@ -1480,23 +1601,24 @@ function render() {
         `);
         let incPhotoUrl = '';
         let incPhotoOpId = '';
-        let incPhotoPromise = null;
         document.getElementById('n-cam').onclick = () => {
           if (!window.CoffeeCameraV94) return;
           window.CoffeeCameraV94.open({
             title: 'Медиа к задаче',
             onCaptured: (dataUri, meta) => {
               const mType = (meta && meta.mediaType) || 'image';
+              const preOpId = (window.CoffeeCloudV94 && window.CoffeeCloudV94.createOpId) ? window.CoffeeCloudV94.createOpId('ph') : ('ph_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
+              incPhotoOpId = preOpId;
               const stEl = document.getElementById('n-cam-st');
               if (stEl) stEl.textContent = '☁ Загрузка…';
               if (window.CoffeeCloudV94) {
                 activePhotoUploads++;
                 syncBusyEditingFlag();
-                incPhotoPromise = (async () => {
+                (async () => {
                   try {
-                    const up = await window.CoffeeCloudV94.uploadMediaToDrive({ dataUri, userName: authed || 'Бариста', block: 'Задача', kind: mType === 'video' ? 'incident_video' : 'incident' });
+                    const up = await window.CoffeeCloudV94.uploadMediaToDrive({ dataUri, userName: authed || 'Бариста', block: 'Задача', kind: mType === 'video' ? 'incident_video' : 'incident', operationId: preOpId });
                     incPhotoUrl = (up && up.url) || '';
-                    incPhotoOpId = (up && up.operationId) || '';
+                    incPhotoOpId = (up && up.operationId) || preOpId;
                     if (stEl) stEl.textContent = incPhotoUrl ? (mType === 'video' ? '✓ Видео прикреплено' : '✓ Фото прикреплено') : '✓ Снято (в очереди)';
                   } catch (_) {
                     if (stEl) stEl.textContent = '⚠️ Ошибка загрузки — сохранено локально';
@@ -1516,12 +1638,18 @@ function render() {
           const prevNsTxt = nsBtn.textContent;
           nsBtn.textContent = '⏳ Сохранение...';
           try {
-            if (incPhotoPromise) {
-              await Promise.race([incPhotoPromise, new Promise(res => setTimeout(res, 5000))]);
-            }
             const z = document.getElementById('nz').value;
             state.incidents.unshift({ id:'INC-'+Math.floor(100+Math.random()*899), date:getTodayISO(), time:(window.CoffeeCloudV94?window.CoffeeCloudV94.localHHMM():'13:25'), step:z, text:document.getElementById('nt').value.trim()||'Задача', priority:document.getElementById('np').value, status:'Новая проблема', who:authed, owner:'Администратор', photoUrl: incPhotoUrl, photoOpId: incPhotoOpId });
-            saveSharedState(state, authed, 'Внеплановая поломка: ' + z); closeModal(); showToast('✓ Задача сохранена'); render();
+            saveSharedState(state, authed, 'Внеплановая поломка: ' + z);
+            if (window.CoffeeCloudV94 && window.CoffeeCloudV94.flushOutbox && navigator.onLine !== false) {
+              try {
+                await Promise.race([
+                  window.CoffeeCloudV94.flushOutbox(true),
+                  new Promise(res => setTimeout(res, 4000))
+                ]);
+              } catch (_) {}
+            }
+            closeModal(); showToast('✓ Задача сохранена'); render();
           } finally {
             if (nsBtn && nsBtn.isConnected) { nsBtn.disabled = false; nsBtn.textContent = prevNsTxt; }
           }

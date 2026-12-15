@@ -1,5 +1,5 @@
 /**
- * Coffee Illy — Cross-Platform Apple Liquid Glass Camera Module (v101.1.1)
+ * Coffee Illy — Cross-Platform Apple Liquid Glass Camera Module (v101.1.2)
  * Единый модуль камеры с однократным запросом разрешения при входе в терминал:
  * - prewarm({ keepAlive: true }) запрашивает доступ 1 раз при входе и держит поток
  *   в энергосберегающей паузе (track.enabled = false) без повторных запросов getUserMedia
@@ -696,7 +696,7 @@
   }
 
   var api = {
-    version: 'v101.1.1',
+    version: 'v101.1.2',
     MAX_VIDEO_SEC: MAX_VIDEO_SEC,
     prewarm: prewarm,
     open: open,
