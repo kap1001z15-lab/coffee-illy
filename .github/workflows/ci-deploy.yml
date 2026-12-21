@@ -90,7 +90,7 @@ jobs:
           echo "dist/ artifact guard passed."
 
       - name: Setup Pages
-        uses: actions/configure-pages@v5
+        uses: actions/configure-pages@v6
 
       - name: Upload clean dist artifact
         uses: actions/upload-pages-artifact@v3
