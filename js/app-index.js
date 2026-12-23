@@ -271,7 +271,25 @@ function initTheme(btnId) {
   function isIncidentResolved(inc) {
     return /реш|закр|resolved|closed/i.test(String((inc && inc.status) || ''));
   }
-  function normBlkName(s) { return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
+  function normBlkName(s) {
+    if (window.CoffeeStandards002 && window.CoffeeStandards002.normBlockName002) {
+      return window.CoffeeStandards002.normBlockName002(s);
+    }
+    return String(s || '').trim().toLowerCase().replace(/[\s\-–—]+/g, ' ');
+  }
+  function getStdFlags002() {
+    if (window.CoffeeStandards002 && window.CoffeeStandards002.getStandardFlags) {
+      return window.CoffeeStandards002.getStandardFlags(state.standardFlags002);
+    }
+    return { DISCIPLINE_TARGET_PCT: 90, GRINDER_COUNTERS_MODE: 'house_only', WC_LINECHECK_MEDIA: 'photo', GOOD_DEEDS_SATURDAY_ENABLED: true };
+  }
+  function getEffWin002(b) {
+    const wd = ['Вс', 'Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб'][new Date().getDay()];
+    if (window.CoffeeStandards002 && window.CoffeeStandards002.getEffectiveBlockWindow) {
+      return window.CoffeeStandards002.getEffectiveBlockWindow(b, wd);
+    }
+    return { openTime: (b && b.openTime) || '07:00', deadline: (b && b.deadline) || '23:59' };
+  }
   function namesMatchStaff(a, b) {
     const sa = String(a || '').trim().toLowerCase().replace(/[«»"'()]/g, '');
     const sb = String(b || '').trim().toLowerCase().replace(/[«»"'()]/g, '');
@@ -394,9 +412,10 @@ function initTheme(btnId) {
     }
     if (state.extensions[b.name] && state.extensions[b.name].forceOpen) return { code:'open', label:'Открыт админом', cls:'good', open:true };
     const now = toMin(window.CoffeeCloudV94 ? window.CoffeeCloudV94.localHHMM() : (state.simTime || '13:25'));
-    if (now < toMin(b.openTime)) return { code:'soon', label:'С ' + b.openTime, cls:'', open:false };
-    if (now > toMin(b.deadline)) return { code:'closed', label:'Закрыт', cls:'bad', open:false };
-    return { code:'open', label:'До ' + b.deadline, cls:'accent', open:true };
+    const effWin = getEffWin002(b);
+    if (now < toMin(effWin.openTime)) return { code:'soon', label:'С ' + effWin.openTime, cls:'', open:false };
+    if (now > toMin(effWin.deadline)) return { code:'closed', label:'Закрыт', cls:'bad', open:false };
+    return { code:'open', label:'До ' + effWin.deadline, cls:'accent', open:true };
   }
   function ensureBlk() {
     const nc = state.blocks.filter(b=>!b.isCash && b.active!==false);
@@ -814,7 +833,8 @@ function render() {
         h += `<div class="stack">` + (schedBlocks.length ? schedBlocks.map(b => {
           const st = getBlkSt(b);
           const effA = getEffectiveAssignee(b);
-          return `<div class="card-soft" style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><div><b>${esc(b.name)}</b> <span style="font-size:12px;color:var(--muted);">(${blockTasks(b.name).length})</span> ${effA?'<span class="badge accent">👤 Личный</span>':''}<div style="font-size:11.5px;color:var(--muted);">${b.openTime}–${b.deadline} · ${st.label}</div></div>${st.open?`<button class="chip-btn accent" data-pk="${esc(b.name)}">Открыть</button>`:`<span class="badge ${st.cls}">${st.code==='done'?'✓':'🔒'}</span>`}</div>`;
+          const ew = getEffWin002(b);
+          return `<div class="card-soft" style="display:flex;justify-content:space-between;align-items:center;gap:8px;"><div><b>${esc(b.name)}</b> <span style="font-size:12px;color:var(--muted);">(${blockTasks(b.name).length})</span> ${effA?'<span class="badge accent">👤 Личный</span>':''}<div style="font-size:11.5px;color:var(--muted);">${ew.openTime}–${ew.deadline} · ${st.label}</div></div>${st.open?`<button class="chip-btn accent" data-pk="${esc(b.name)}">Открыть</button>`:`<span class="badge ${st.cls}">${st.code==='done'?'✓':'🔒'}</span>`}</div>`;
         }).join('') : `<div class="card-soft" style="text-align:center;font-size:13px;color:var(--muted);">${isAuthedOnShiftToday()?'На сегодня нет назначенных чек-листов':'Сегодня вы не в смене по графику'}</div>`) + `</div>`;
       }
 
@@ -867,7 +887,14 @@ function render() {
               }
             }
             // Screenshots 1 & 2: Description shown by default + centered ▾/▴ toggle button on screen
-            h += `<div class="step-card">
+            const isOpeningWarn = normBlkName(curBlk.name) === 'открытие';
+            const stdFlagsNow = getStdFlags002();
+            const isWcVideoHint = (stdFlagsNow.WC_LINECHECK_MEDIA === 'video_3s') && (task.mediaKind === 'wc_linecheck' || task.mediaKind === 'wc_sunday' || /санузел/i.test(String(task.title || '')));
+            const mediaHintTxt = isWcVideoHint
+              ? (task.mediaKind === 'wc_sunday' || /воскресн/i.test(curBlk.name) ? '🎬 По стандарту СУ-01: запишите видео 5–7 сек' : '🎬 По стандарту СУ-01: запишите видео 2–3 сек')
+              : 'Только живая камера · без галереи';
+            h += (isOpeningWarn ? `<div class="card-soft" style="border:1.5px solid var(--warn);background:var(--warn-soft);font-size:12.5px;font-weight:700;color:var(--ink);">⚠️ Свет и оборудование включаем по очереди, не всё сразу — иначе выбьет автоматы.</div>` : '') +
+              `<div class="step-card">
               <div class="step-counter"><span>${esc(curBlk.name)}</span><span>Шаг ${idx+1} из ${tasks.length}</span></div>
               <div class="pbar"><div style="width:${Math.round(((idx+1)/tasks.length)*100)}%"></div></div>
               <h3 class="step-title">${esc(task.title)}</h3>
@@ -885,7 +912,7 @@ function render() {
                       '<b style="font-size:13px">'+(mediaObj.uploading?'Загрузка на Диск…':'✓ Снято (в очереди)')+'</b>' +
                       '<button class="chip-btn" id="b-ph" style="font-size:12px"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg> Переснять</button>' +
                     '</div>'
-              ):'<button class="chip-btn accent" id="b-ph" style="padding:10px 18px;"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg> Фото / Видео (до 15с)</button><div style="font-size:11.5px;color:var(--muted);">Только живая камера · без галереи</div>'}</div>`:''}
+              ):'<button class="chip-btn accent" id="b-ph" style="padding:10px 18px;"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z"/><circle cx="12" cy="13" r="3"/></svg> '+(isWcVideoHint?'Видео / Фото':'Фото / Видео (до 15с)')+'</button><div style="font-size:11.5px;color:var(--muted);">'+mediaHintTxt+'</div>'}</div>`:''}
               <div class="step-actions-row">
                 <button class="btn-lg primary" id="b-nx" ${needPh && !hasPh?'disabled':''}>${idx===tasks.length-1?'<svg class="ui-ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg> Завершить':'<svg class="ui-ico" viewBox="0 0 24 24"><path d="M20 6 9 17l-5-5"/></svg> Далее'}</button>
                 <button class="btn-lg danger" id="b-is"><svg class="ui-ico" viewBox="0 0 24 24"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4M12 17h.01"/></svg> Проблема</button>
@@ -1249,32 +1276,74 @@ function render() {
         try { sessionStorage.removeItem(CASH_DRAFT_KEY); } catch (_) {}
       };
       const cashToday = getTodayISO();
+      const stdFlagsCash = getStdFlags002();
+      const grinderBoth = stdFlagsCash.GRINDER_COUNTERS_MODE === 'both';
       const savedCashToday = (state.cash || []).find(x => String(x && x.date || '').slice(0, 10) === cashToday);
+      const prevCashRow = (state.cash || []).find(x => x && String(x.date || '').slice(0, 10) < cashToday && x.counterEnd != null && x.counterEnd !== '');
+      const prevHouseCounter = prevCashRow ? Number(prevCashRow.counterEnd) : (state.initCounter != null ? Number(state.initCounter) : null);
       if (!cashDraft || cashDraft.date !== cashToday) {
+        const svBrk = (savedCashToday && savedCashToday.writeoffShotsBreakdown) || {};
         cashDraft = loadCashDraftStorage(cashToday) || {
           date: cashToday,
           c: savedCashToday && savedCashToday.cash != null ? String(savedCashToday.cash) : '',
           d: savedCashToday && savedCashToday.card != null ? String(savedCashToday.card) : '',
           k: savedCashToday && savedCashToday.checks != null ? String(savedCashToday.checks) : '',
           w: savedCashToday && savedCashToday.writeoff != null ? String(savedCashToday.writeoff) : '0',
+          shStaff: svBrk.staff != null ? String(svBrk.staff) : '0',
+          shPromo: svBrk.promo != null ? String(svBrk.promo) : '0',
+          shCheck: svBrk.check != null ? String(svBrk.check) : '0',
+          shOther: svBrk.other != null ? String(svBrk.other) : '0',
+          gHouse: savedCashToday && savedCashToday.grinderHouseCounter != null ? String(savedCashToday.grinderHouseCounter) : (savedCashToday && savedCashToday.counterEnd != null ? String(savedCashToday.counterEnd) : ''),
+          g2: savedCashToday && savedCashToday.grinderSecondCounter != null ? String(savedCashToday.grinderSecondCounter) : '',
           cOpen: savedCashToday && savedCashToday.cashOpening != null ? String(savedCashToday.cashOpening) : '',
           cEnc: savedCashToday && savedCashToday.cashEncashment != null ? String(savedCashToday.cashEncashment) : '',
           cFact: savedCashToday && savedCashToday.cashFact != null ? String(savedCashToday.cashFact) : '',
           secBarista: (savedCashToday && savedCashToday.secondBarista) || '',
           parsedBatch: null,
           zPhotoUrl: (savedCashToday && savedCashToday.zPhotoUrl) || '',
-          zPhotoOpId: ''
+          zPhotoOpId: '',
+          grinderPhotoUrl: (savedCashToday && savedCashToday.grinderPhotoUrl) || '',
+          grinderPhotoOpId: '',
+          grinder2PhotoUrl: (savedCashToday && savedCashToday.grinder2PhotoUrl) || '',
+          grinder2PhotoOpId: ''
         };
       }
       body.innerHTML = `<div class="step-card">
-        <div class="step-counter"><span>Закрытие кассы</span><span>${esc(cashToday)}</span></div>
+        <div class="step-counter"><span>Закрытие кассы (22:00–23:59)</span><span>${esc(cashToday)}</span></div>
         <h3 class="step-title">Отчёт (${esc(authed)})</h3>
         <div class="grid-2"><div class="field"><label>Наличные (₽)</label><input id="cc" type="number" inputmode="decimal" enterkeyhint="done" min="0" placeholder="0" value="${esc(cashDraft.c)}"></div><div class="field"><label>Безнал (₽)</label><input id="cd" type="number" inputmode="decimal" enterkeyhint="done" min="0" placeholder="0" value="${esc(cashDraft.d)}"></div></div>
         <div class="grid-2"><div class="field"><label>Чеков</label><input id="ck" type="number" inputmode="numeric" enterkeyhint="done" min="0" placeholder="0" value="${esc(cashDraft.k)}"></div><div class="field"><label>Списания (₽)</label><input id="cw" type="number" inputmode="decimal" enterkeyhint="done" min="0" placeholder="0" value="${esc(cashDraft.w)}"></div></div>
+        <div class="card-soft" style="margin:6px 0 8px;padding:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;flex-wrap:wrap;">
+            <b style="font-size:12.5px;">☕ Списано шотов (4 категории)</b>
+            <span id="c-shots-sum" class="badge">Всего: 0</span>
+          </div>
+          <div class="grid-2" style="gap:6px;">
+            <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Персонал</label><input id="c-sh-staff" type="number" inputmode="numeric" min="0" placeholder="0" value="${esc(cashDraft.shStaff || '0')}"></div>
+            <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Акция</label><input id="c-sh-promo" type="number" inputmode="numeric" min="0" placeholder="0" value="${esc(cashDraft.shPromo || '0')}"></div>
+            <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Проверка</label><input id="c-sh-check" type="number" inputmode="numeric" min="0" placeholder="0" value="${esc(cashDraft.shCheck || '0')}"></div>
+            <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Прочее</label><input id="c-sh-other" type="number" inputmode="numeric" min="0" placeholder="0" value="${esc(cashDraft.shOther || '0')}"></div>
+          </div>
+        </div>
+        <div class="card-soft" style="margin:6px 0 8px;padding:10px;">
+          <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;flex-wrap:wrap;">
+            <b style="font-size:12.5px;">⚙️ Счётчик гриндера «Хаус» 📸</b>
+            <span id="c-grinder-delta" class="badge">${prevHouseCounter != null ? ('Пред: ' + prevHouseCounter) : '000–999'}</span>
+          </div>
+          <div class="${grinderBoth ? 'grid-2' : ''}" style="gap:6px;margin-bottom:8px;">
+            <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Счётчик «Хаус» (0–999) *</label><input id="c-grinder-house" type="number" inputmode="numeric" min="0" max="999999" placeholder="Например: 012" value="${esc(cashDraft.gHouse || '')}"></div>
+            ${grinderBoth ? `<div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Счётчик 2-й гриндер</label><input id="c-grinder-2" type="number" inputmode="numeric" min="0" max="999999" placeholder="0" value="${esc(cashDraft.g2 || '')}"></div>` : ''}
+          </div>
+          <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
+            <button type="button" class="chip-btn accent" id="c-gphoto-btn">📷 Фото счётчика «Хаус» *</button>
+            <span id="c-gphoto-st" style="font-size:11.5px;color:var(--muted);">${cashDraft.grinderPhotoUrl ? '✓ Фото счётчика сохранено' : (cashDraft.grinderPhotoOpId ? '✓ Снято (в очереди)' : 'Обязательно')}</span>
+          </div>
+          ${grinderBoth ? `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;margin-top:6px;"><button type="button" class="chip-btn" id="c-gphoto2-btn">📷 Фото 2-го гриндера</button><span id="c-gphoto2-st" style="font-size:11.5px;color:var(--muted);">${cashDraft.grinder2PhotoUrl ? '✓ Сохранено' : (cashDraft.grinder2PhotoOpId ? '✓ В очереди' : 'Опционально')}</span></div>` : ''}
+        </div>
         <div class="field" style="margin-bottom:8px;"><label style="font-size:12px;">👥 Второй бариста на смене (для сдвоенной смены в табеле)</label><select id="c-barista2"><option value="">— Работал(а) один(одна) —</option>${(state.staff || []).filter(s => s.active !== false && String(s.name || '').trim() && String(s.name || '').trim().toLowerCase() !== String(authed || '').trim().toLowerCase() && String(s.role || '').toLowerCase() !== 'администратор').map(s => `<option value="${esc(s.name)}" ${cashDraft.secBarista === s.name ? 'selected' : ''}>${esc(s.name)}</option>`).join('')}</select></div>
         <div class="card-soft" style="margin:8px 0 10px;padding:10px;">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:6px;gap:6px;flex-wrap:wrap;">
-            <b style="font-size:12.5px;">🧾 Сверка наличных и фото Z-отчёта</b>
+            <b style="font-size:12.5px;">🧾 Сверка наличных и фото кассового отчёта *</b>
             <span id="c-diff-badge" class="badge">Введите факт в ящике</span>
           </div>
           <div class="grid-3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:6px;margin-bottom:8px;">
@@ -1283,8 +1352,8 @@ function render() {
             <div class="field" style="margin-bottom:0;"><label style="font-size:11px;">Факт в ящике</label><input id="c-fact" type="number" inputmode="decimal" min="0" placeholder="₽" value="${esc(cashDraft.cFact)}"></div>
           </div>
           <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap;">
-            <button type="button" class="chip-btn accent" id="c-zphoto-btn">📷 Фото Z-отчёта</button>
-            <span id="c-zphoto-st" style="font-size:11.5px;color:var(--muted);">${cashDraft.zPhotoUrl ? '✓ Фото Z-отчёта сохранено' : (cashDraft.zPhotoOpId ? '✓ Снято (в очереди)' : 'Фото не прикреплено')}</span>
+            <button type="button" class="chip-btn accent" id="c-zphoto-btn">📷 Фото кассового отчёта *</button>
+            <span id="c-zphoto-st" style="font-size:11.5px;color:var(--muted);">${cashDraft.zPhotoUrl ? '✓ Фото отчёта сохранено' : (cashDraft.zPhotoOpId ? '✓ Снято (в очереди)' : 'Обязательно')}</span>
           </div>
         </div>
         <div class="center-action-wrap">
@@ -1300,6 +1369,12 @@ function render() {
         cashDraft.d = g('cd');
         cashDraft.k = g('ck');
         cashDraft.w = g('cw');
+        cashDraft.shStaff = g('c-sh-staff');
+        cashDraft.shPromo = g('c-sh-promo');
+        cashDraft.shCheck = g('c-sh-check');
+        cashDraft.shOther = g('c-sh-other');
+        cashDraft.gHouse = g('c-grinder-house');
+        cashDraft.g2 = g('c-grinder-2');
         cashDraft.cOpen = g('c-open');
         cashDraft.cEnc = g('c-enc');
         cashDraft.cFact = g('c-fact');
@@ -1308,6 +1383,19 @@ function render() {
       };
       const updateCashDiffUi = () => {
         syncCashDraftFromInputs();
+        const shSumEl = document.getElementById('c-shots-sum');
+        if (shSumEl) {
+          const shSum = (Number(cashDraft.shStaff)||0) + (Number(cashDraft.shPromo)||0) + (Number(cashDraft.shCheck)||0) + (Number(cashDraft.shOther)||0);
+          shSumEl.textContent = 'Всего: ' + shSum;
+        }
+        const gdEl = document.getElementById('c-grinder-delta');
+        if (gdEl) {
+          const gVal = (document.getElementById('c-grinder-house') || {}).value;
+          const dlt = (gVal !== undefined && String(gVal).trim() !== '' && prevHouseCounter != null && window.CoffeeStandards002)
+            ? window.CoffeeStandards002.calcCyclicCounterDelta(prevHouseCounter, Number(gVal))
+            : null;
+          gdEl.textContent = dlt !== null ? ('Δ +' + dlt + ' порц. (от ' + prevHouseCounter + ')') : (prevHouseCounter != null ? ('Пред: ' + prevHouseCounter) : '000–999');
+        }
         const bEl = document.getElementById('c-diff-badge');
         if (!bEl) return;
         const cashVal = Number((document.getElementById('cc') || {}).value) || 0;
@@ -1324,7 +1412,50 @@ function render() {
         else { bEl.className = 'badge bad'; bEl.textContent = '⚠️ Расхождение: ' + (diff > 0 ? '+' : '') + diff + ' ₽'; }
       };
       updateCashDiffUi();
-      ['cc','cd','ck','cw','c-open','c-enc','c-fact'].forEach(id => { const el = document.getElementById(id); if (el) el.oninput = updateCashDiffUi; });
+      ['cc','cd','ck','cw','c-open','c-enc','c-fact','c-sh-staff','c-sh-promo','c-sh-check','c-sh-other','c-grinder-house','c-grinder-2'].forEach(id => { const el = document.getElementById(id); if (el) el.oninput = updateCashDiffUi; });
+      const bindCashPhotoBtn = (btnId, stId, title, taskId, kind, urlKey, opKey) => {
+        const btn = document.getElementById(btnId);
+        if (!btn) return;
+        btn.onclick = () => {
+          if (!window.CoffeeCameraV94) { showToast('Камера недоступна'); return; }
+          window.CoffeeCameraV94.open({
+            title: title,
+            preferFront: false,
+            onCaptured: async (dataUri) => {
+              const stEl = document.getElementById(stId);
+              const preOpId = (window.CoffeeCloudV94 && window.CoffeeCloudV94.createOpId) ? window.CoffeeCloudV94.createOpId('ph') : ('ph_' + Date.now() + '_' + Math.random().toString(36).slice(2, 7));
+              if (cashDraft) {
+                cashDraft[opKey] = preOpId;
+                saveCashDraftStorage(cashDraft);
+              }
+              if (stEl) stEl.textContent = '☁ Загрузка…';
+              if (window.CoffeeCloudV94 && window.CoffeeCloudV94.uploadMediaToDrive) {
+                activePhotoUploads++;
+                syncBusyEditingFlag();
+                updateSyncPill();
+                try {
+                  const up = await window.CoffeeCloudV94.uploadMediaToDrive({ dataUri, userName: authed || 'Бариста', block: 'Касса', taskId: taskId, kind: kind, operationId: preOpId });
+                  if (cashDraft) {
+                    cashDraft[urlKey] = (up && up.url) || '';
+                    cashDraft[opKey] = (up && up.operationId) || preOpId;
+                    saveCashDraftStorage(cashDraft);
+                  }
+                  if (stEl) stEl.textContent = (up && up.url) ? '✓ Фото сохранено' : '✓ Снято (в очереди)';
+                  showToast('✓ ' + title + ' прикреплено');
+                } catch (_) {
+                  if (stEl) stEl.textContent = '⚠️ Сохранено локально';
+                } finally {
+                  activePhotoUploads = Math.max(0, activePhotoUploads - 1);
+                  syncBusyEditingFlag();
+                  updateSyncPill();
+                }
+              }
+            }
+          });
+        };
+      };
+      bindCashPhotoBtn('c-gphoto-btn', 'c-gphoto-st', 'Фото счётчика «Хаус»', 'grinder_house', 'grinder_house', 'grinderPhotoUrl', 'grinderPhotoOpId');
+      bindCashPhotoBtn('c-gphoto2-btn', 'c-gphoto2-st', 'Фото 2-го гриндера', 'grinder_2', 'grinder_2', 'grinder2PhotoUrl', 'grinder2PhotoOpId');
       const b2El = document.getElementById('c-barista2'); if (b2El) b2El.onchange = syncCashDraftFromInputs;
       const zpBtn = document.getElementById('c-zphoto-btn');
       if (zpBtn) zpBtn.onclick = () => {
@@ -1458,6 +1589,32 @@ function render() {
             }
           }
           const c=Number(document.getElementById('cc').value)||0, d=Number(document.getElementById('cd').value)||0, k=Number(document.getElementById('ck').value)||0, w=Number(document.getElementById('cw').value)||0;
+          const shStaff = Math.max(0, Math.round(Number((document.getElementById('c-sh-staff') || {}).value) || 0));
+          const shPromo = Math.max(0, Math.round(Number((document.getElementById('c-sh-promo') || {}).value) || 0));
+          const shCheck = Math.max(0, Math.round(Number((document.getElementById('c-sh-check') || {}).value) || 0));
+          const shOther = Math.max(0, Math.round(Number((document.getElementById('c-sh-other') || {}).value) || 0));
+          const woBreakdown = { staff: shStaff, promo: shPromo, check: shCheck, other: shOther };
+          const woShotsTotal = shStaff + shPromo + shCheck + shOther;
+          const gHouseRaw = String((document.getElementById('c-grinder-house') || {}).value || '').trim();
+          const g2Raw = String((document.getElementById('c-grinder-2') || {}).value || '').trim();
+          if (gHouseRaw === '') {
+            showToast('⚠️ Укажите счётчик гриндера «Хаус»');
+            return;
+          }
+          const zPhUrl = (cashDraft && cashDraft.zPhotoUrl) || (state.cash.find(x => x.date === cashToday) && state.cash.find(x => x.date === cashToday).zPhotoUrl) || '';
+          const zPhOp = (cashDraft && cashDraft.zPhotoOpId) || '';
+          if (!zPhUrl && !zPhOp) {
+            showToast('⚠️ Сделайте фото кассового отчёта');
+            return;
+          }
+          const gPhUrl = (cashDraft && cashDraft.grinderPhotoUrl) || (state.cash.find(x => x.date === cashToday) && state.cash.find(x => x.date === cashToday).grinderPhotoUrl) || '';
+          const gPhOp = (cashDraft && cashDraft.grinderPhotoOpId) || '';
+          if (!gPhUrl && !gPhOp) {
+            showToast('⚠️ Сделайте фото счётчика гриндера «Хаус»');
+            return;
+          }
+          const gHouseVal = Number(gHouseRaw);
+          const g2Val = g2Raw !== '' ? Number(g2Raw) : null;
           const cOpen = Number((document.getElementById('c-open') || {}).value) || 0;
           const cEnc = Number((document.getElementById('c-enc') || {}).value) || 0;
           const factRaw = (document.getElementById('c-fact') || {}).value;
@@ -1467,8 +1624,18 @@ function render() {
           const ex = state.cash.find(x => x.date === cashToday);
           const secBarista = String((document.getElementById('c-barista2') || {}).value || '').trim();
           const metaObj = {
-            zPhotoUrl: (cashDraft && cashDraft.zPhotoUrl) || (ex && ex.zPhotoUrl) || '',
-            zPhotoOpId: (cashDraft && cashDraft.zPhotoOpId) || '',
+            zPhotoUrl: zPhUrl,
+            zPhotoOpId: zPhOp,
+            grinderPhotoUrl: gPhUrl,
+            grinderPhotoOpId: gPhOp,
+            grinder2PhotoUrl: (cashDraft && cashDraft.grinder2PhotoUrl) || (ex && ex.grinder2PhotoUrl) || '',
+            grinder2PhotoOpId: (cashDraft && cashDraft.grinder2PhotoOpId) || '',
+            grinderHouseCounter: gHouseVal,
+            grinderSecondCounter: g2Val,
+            counterStart: prevHouseCounter != null ? prevHouseCounter : undefined,
+            counterEnd: gHouseVal,
+            writeoffShots: woShotsTotal,
+            writeoffShotsBreakdown: woBreakdown,
             cashOpening: cOpen,
             cashEncashment: cEnc,
             cashFact: cFact,
@@ -1503,10 +1670,14 @@ function render() {
       // Screenshot 8: 4 Categories instead of flat list + Search bar moved to BOTTOM
       const q = ttkQ.trim().toLowerCase();
       const shiftItems = state.blocks.filter(b => !b.isCash && b.active !== false && b.name !== 'Карта добрых дел');
-      const deedsBlk = (state.blocks || []).find(b => b && b.name === 'Карта добрых дел');
+      const deedsBlk = state.blocks.find(b => b.name === 'Карта добрых дел');
       const deedsItems = (deedsBlk && deedsBlk.active === false) ? [] : blockTasks('Карта добрых дел');
+      const goodDeedsList = (deedsBlk && deedsBlk.active === false) ? [] : ((Array.isArray(state.goodDeeds) && state.goodDeeds.length)
+        ? state.goodDeeds
+        : ((window.CoffeeStandards002 && window.CoffeeStandards002.GOOD_DEEDS_002) || []));
       const ttkItems = state.ttk || [];
-      const otherItems = (state.announcements || []).map(a => ({ title: a.title || 'Стандарт', text: a.text || a.body || '' }));
+      const serviceScripts = (window.CoffeeStandards002 && window.CoffeeStandards002.SERVICE_SCRIPTS_002) || [];
+      const otherItems = serviceScripts.concat((state.announcements || []).map(a => ({ title: a.title || 'Стандарт', say: a.text || a.body || '', avoid: '' })));
 
       const renderTtkContentHtml = () => {
         const q = ttkQ.trim().toLowerCase();
@@ -1515,7 +1686,7 @@ function render() {
           ttkItems.filter(k => (k.name + ' ' + k.recipe + ' ' + k.cat).toLowerCase().includes(q)).forEach(k => {
             hits.push(`<div class="card-soft"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;"><b>${esc(k.name)}</b><span class="badge accent">${esc(k.price)} ₽</span></div><div style="font-size:11.5px;color:var(--muted);margin:2px 0 4px;">Рецептура · ${esc(k.vol)}</div><div style="font-size:12.5px;">${esc(k.recipe)}</div></div>`);
           });
-          deedsItems.filter(d => (d.title + ' ' + d.instruction).toLowerCase().includes(q)).forEach(d => {
+          goodDeedsList.filter(d => (d.title + ' ' + d.instruction).toLowerCase().includes(q)).forEach(d => {
             hits.push(`<div class="card-soft"><b>${esc(d.title)}</b><div style="font-size:11.5px;color:var(--muted);margin:2px 0 4px;">Карта добрых дел</div><div style="font-size:12.5px;">${esc(d.instruction)}</div></div>`);
           });
           shiftItems.filter(b => b.name.toLowerCase().includes(q)).forEach(b => {
@@ -1526,7 +1697,7 @@ function render() {
         if (!baseCat) {
           return `<div class="cat-grid" style="padding-bottom:64px;">
             <button type="button" class="cat-card" data-cat="shift"><span class="cat-ico-wrap"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2"/><rect width="6" height="4" x="9" y="3" rx="1"/><path d="m9 14 2 2 4-4"/></svg></span><span class="cat-name">Сделать на смене</span><span class="cat-cnt">${shiftItems.length} этапов</span></button>
-            <button type="button" class="cat-card" data-cat="deeds"><span class="cat-ico-wrap"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span><span class="cat-name">Карта добрых дел</span><span class="cat-cnt">${deedsItems.length} пунктов</span></button>
+            <button type="button" class="cat-card" data-cat="deeds"><span class="cat-ico-wrap"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/></svg></span><span class="cat-name">Карта добрых дел</span><span class="cat-cnt">${goodDeedsList.length} пунктов</span></button>
             <button type="button" class="cat-card" data-cat="ttk"><span class="cat-ico-wrap"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M17 8h1a4 4 0 1 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><path d="M6 2v2M10 2v2M14 2v2"/></svg></span><span class="cat-name">Рецептура</span><span class="cat-cnt">${ttkItems.length} позиций</span></button>
             <button type="button" class="cat-card" data-cat="other"><span class="cat-ico-wrap"><svg class="ui-ico" viewBox="0 0 24 24"><path d="M4 20h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.93a2 2 0 0 1-1.66-.9l-.82-1.2A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13c0 1.1.9 2 2 2Z"/></svg></span><span class="cat-name">Прочее</span><span class="cat-cnt">${otherItems.length || 'Стандарты'}</span></button>
           </div>`;
@@ -1539,14 +1710,28 @@ function render() {
             return `<div class="card-soft" style="display:flex;justify-content:space-between;align-items:center;"><div><b>${esc(b.name)}</b><div style="font-size:11.5px;color:var(--muted);">${esc(b.openTime)}–${esc(b.deadline)} · ${esc(st.label)}</div></div>${st.open?`<button class="chip-btn accent" data-go-blk="${esc(b.name)}">Открыть</button>`:`<span class="badge ${st.cls}">${st.code==='done'?'✓':'🔒'}</span>`}</div>`;
           }).join('');
         } else if (baseCat === 'deeds') {
-          listHtml = deedsItems.length
-            ? deedsItems.map(d => `<div class="card-soft"><b>${esc(d.title)}</b><div style="font-size:12.5px;color:var(--muted);margin-top:4px;">${esc(d.instruction||'')}</div></div>`).join('')
-            : '<div class="card-soft" style="color:var(--muted);text-align:center;">Пункты появятся из Google Таблицы</div>';
+          const todayIsoDeed = getTodayISO();
+          const wdDeed = ['Вс','Пн','Вт','Ср','Чт','Пт','Сб'][new Date().getDay()];
+          const stdFlagsDeed = getStdFlags002();
+          const deedsLog = state.goodDeedsLog || {};
+          const todayDeeds = goodDeedsList.filter(d => {
+            if (window.CoffeeStandards002 && window.CoffeeStandards002.isDeedScheduledForWeekday) {
+              return window.CoffeeStandards002.isDeedScheduledForWeekday(d, wdDeed, stdFlagsDeed.GOOD_DEEDS_SATURDAY_ENABLED);
+            }
+            return true;
+          });
+          listHtml = todayDeeds.length
+            ? todayDeeds.map(d => {
+                const ent = deedsLog[todayIsoDeed + ':' + d.id];
+                const stBadge = ent ? (ent.status === 'done' ? '<span class="badge good">✓ Выполнено</span>' : '<span class="badge warn">⏭ Перенесено (не засчитано)</span>') : '<span class="badge">Запланировано</span>';
+                return `<div class="card-soft"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;"><b>${esc(d.title)}</b>${stBadge}</div><div style="font-size:11.5px;color:var(--muted);margin-top:2px;">${esc(d.frequency||'')} · ${esc(d.window||'')}</div><div style="font-size:12.5px;color:var(--muted);margin-top:4px;">${esc(d.instruction||'')}</div><div style="display:flex;gap:6px;margin-top:8px;"><button type="button" class="chip-btn good" data-gd-done="${esc(d.id)}">✓ Выполнено</button><button type="button" class="chip-btn" data-gd-def="${esc(d.id)}">⏭ Перенести</button></div></div>`;
+              }).join('')
+            : '<div class="card-soft" style="color:var(--muted);text-align:center;">На сегодня добрых дел не запланировано</div>';
         } else if (baseCat === 'ttk') {
           listHtml = ttkItems.map(k => `<div class="card-soft"><div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;"><b>${esc(k.name)}</b><span class="badge accent">${esc(k.price)} ₽</span></div><div style="font-size:11.5px;color:var(--muted);margin:2px 0 5px;">${esc(k.vol)} · ${esc(k.cat)}</div><div style="font-size:12.5px;">${esc(k.recipe)}</div></div>`).join('');
         } else {
           listHtml = otherItems.length
-            ? otherItems.map(o => `<div class="card-soft"><b>${esc(o.title)}</b><div style="font-size:12.5px;color:var(--muted);margin-top:4px;">${esc(o.text)}</div></div>`).join('')
+            ? otherItems.map(o => `<div class="card-soft"><b>${esc(o.title)}</b><div style="font-size:12.5px;margin-top:4px;">${esc(o.say || o.text || '')}</div>${o.avoid ? `<div style="font-size:11.5px;color:var(--bad);margin-top:4px;">🚫 Не говорим: ${esc(o.avoid)}</div>` : ''}</div>`).join('')
             : '<div class="card-soft"><b>Стандарты Coffee Illy</b><div style="font-size:12.5px;color:var(--muted);margin-top:4px;">Чистота стойки, свежий помол, улыбка каждому гостю.</div></div>';
         }
         return `<div style="display:flex;align-items:center;gap:8px;"><button type="button" class="chip-btn" id="cat-back">← Категории</button><b style="font-size:15px;">${esc(catTitles[baseCat]||'')}</b></div><div class="stack" style="padding-bottom:64px;">${listHtml}</div>`;
@@ -1556,6 +1741,19 @@ function render() {
         body.querySelectorAll('[data-cat]').forEach(b => b.onclick = () => { baseCat = b.dataset.cat; render(); });
         const cb = document.getElementById('cat-back'); if (cb) cb.onclick = () => { baseCat = ''; render(); };
         body.querySelectorAll('[data-go-blk]').forEach(b => b.onclick = () => { tab = 'checklists'; activeBlock = b.dataset.goBlk; finishedBlock = ''; confirmFinish = false; stepIdx = 0; instOpen = true; render(); });
+        const handleGdAction = (deedId, stVal) => {
+          const dtGd = getTodayISO();
+          if (!state.goodDeedsLog || typeof state.goodDeedsLog !== 'object') state.goodDeedsLog = {};
+          state.goodDeedsLog[dtGd + ':' + deedId] = { deedId, date: dtGd, status: stVal, who: authed || 'Бариста', at: (window.CoffeeCloudV94 ? window.CoffeeCloudV94.localHHMM() : '') };
+          if (window.CoffeeCloudV94 && window.CoffeeCloudV94.logGoodDeedStatus) {
+            window.CoffeeCloudV94.logGoodDeedStatus({ deedId, date: dtGd, status: stVal, userName: authed || 'Бариста' });
+          }
+          saveSharedState(state, authed, '');
+          showToast(stVal === 'done' ? '✓ Доброе дело отмечено' : '⏭ Доброе дело перенесено');
+          render();
+        };
+        body.querySelectorAll('[data-gd-done]').forEach(b => b.onclick = () => handleGdAction(b.dataset.gdDone, 'done'));
+        body.querySelectorAll('[data-gd-def]').forEach(b => b.onclick = () => handleGdAction(b.dataset.gdDef, 'deferred'));
       };
 
       body.innerHTML = `<div id="ttk-content">${renderTtkContentHtml()}</div><div class="bottom-search-wrap"><div class="bottom-search-inner"><span class="bottom-search-ico"><svg class="ui-ico" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg></span><input id="tq" value="${esc(ttkQ)}" placeholder="Найти блюдо, рецепт или этап..." enterkeyhint="search"><button type="button" class="bottom-search-clear" id="tq-clr" aria-label="Очистить поиск" style="display:${ttkQ ? 'inline-flex' : 'none'};">✕</button></div></div>`;

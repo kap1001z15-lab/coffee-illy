@@ -26,6 +26,7 @@ const JS_FILES = [
   'js/custom-select.js',
   'js/sw-register.js',
   'js/ai-advisor.js',
+  'js/standards-002.js',
   'js/app-dashboard.js',
   'js/app-index.js',
   'gas/Code.gs',

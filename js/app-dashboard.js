@@ -29,7 +29,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v101.1.2 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v101.2.0 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -130,7 +130,7 @@ function initTheme(btnId) {
     return /реш|закр|resolved|closed/i.test(String((inc && inc.status) || ''));
   }
 
-  // === v101.1.2 Per-Window Dashboard Interface Configurator ===
+  // === v101.2.0 Per-Window Dashboard Interface Configurator ===
   const LAYOUT_STORE_KEY = 'coffee_illy_v107_dash_layout';
   const ALL_NAV_TABS = ['overview', 'advisor', 'sales', 'finances', 'planning', 'warehouse', 'checklists', 'incidents', 'team', 'import', 'settings'];
   const DASH_WIDGET_DEFS = {
@@ -2577,7 +2577,75 @@ function initTheme(btnId) {
         if (da !== db) return da < db ? 1 : -1;
         return String(b.time||'').padStart(5,'0').localeCompare(String(a.time||'').padStart(5,'0'));
       });
+      const std002 = window.CoffeeStandards002 || null;
+      const flags002 = std002 ? std002.getStandardFlags(state.standardFlags002) : { DISCIPLINE_TARGET_PCT: 90, GRINDER_COUNTERS_MODE: 'house_only', WC_LINECHECK_MEDIA: 'photo', GOOD_DEEDS_SATURDAY_ENABLED: true };
+      const todayIsoD = getTodayISO();
+      const nowHmD = (window.CoffeeCloudV94 && window.CoffeeCloudV94.localHHMM) ? window.CoffeeCloudV94.localHHMM() : '12:00';
+      const otchScope = window._otch02Scope || 'day';
+      let otchHtml = '';
+      if (std002 && std002.computeDisciplinePeriod) {
+        const buildDatesBack = (nDays) => {
+          const outD = [];
+          const baseMs = new Date(todayIsoD + 'T12:00:00Z').getTime();
+          for (let i = nDays - 1; i >= 0; i--) {
+            const dObj = new Date(baseMs - i * 86400000);
+            outD.push(dObj.getUTCFullYear() + '-' + String(dObj.getUTCMonth() + 1).padStart(2, '0') + '-' + String(dObj.getUTCDate()).padStart(2, '0'));
+          }
+          return outD;
+        };
+        const dayDates = [todayIsoD];
+        const weekDates = buildDatesBack(7);
+        const dayNumM = Math.max(1, parseInt(todayIsoD.slice(8, 10), 10) || 1);
+        const monthDates = buildDatesBack(dayNumM);
+        const scopeDates = otchScope === 'month' ? monthDates : (otchScope === 'week' ? weekDates : dayDates);
+        const pRes = std002.computeDisciplinePeriod(scopeDates, state.checklists, state.cash, state.goodDeeds, state.goodDeedsLog, { flags: flags002, blocks: state.blocks, todayIso: todayIsoD, nowHm: nowHmD });
+        const stBadge = (st) => st === 'on_time' ? '<span class="badge good">✓ Вовремя</span>' : (st === 'late' ? '<span class="badge warn">⏰ Опоздание (0%)</span>' : (st === 'pending' ? '<span class="badge">⏳ Ожидается</span>' : '<span class="badge bad">✕ Не выполнено</span>'));
+        let scopeBody = '';
+        if (otchScope === 'day' && pRes.days[0]) {
+          const d0 = pRes.days[0];
+          scopeBody = `
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+              <span class="badge ${d0.disc.meetsTarget?'good':'warn'}">🎯 Дисциплина: <b>${d0.disc.disciplinePct}%</b> (${d0.disc.onTimeCount}/${d0.disc.plannedCount} · цель ${flags002.DISCIPLINE_TARGET_PCT}%)</span>
+              <span class="badge accent">✨ Добрые дела: <b>${d0.deeds.pct}%</b> (${d0.deeds.done}/${d0.deeds.planned}${d0.deeds.deferred ? ', перенос: ' + d0.deeds.deferred : ''})</span>
+            </div>
+            <div class="stack" style="gap:6px;">
+              ${d0.disc.items.map(it => `<div class="row-item" style="padding:7px 10px;"><div><b>${esc(it.name)}</b> <span style="font-size:11.5px;color:var(--muted);">до ${esc(it.deadline)}${it.who ? ' · ' + esc(it.who) : ''}</span></div>${stBadge(it.status)}</div>`).join('')}
+            </div>`;
+        } else if (otchScope === 'week') {
+          scopeBody = `
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+              <span class="badge ${pRes.meetsTarget?'good':'warn'}">📅 За 7 дн.: <b>${pRes.avgPct}%</b> (${pRes.totalOnTime}/${pRes.totalPlanned} · цель ${flags002.DISCIPLINE_TARGET_PCT}%)</span>
+              <span class="badge accent">✨ Добрые дела: <b>${pRes.goodDeeds.pct}%</b> (${pRes.goodDeeds.done}/${pRes.goodDeeds.planned}${pRes.goodDeeds.deferred ? ', перенос: ' + pRes.goodDeeds.deferred : ''})</span>
+            </div>
+            <div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${pRes.days.map(x => `<span class="badge ${x.disc.meetsTarget?'good':'warn'}">${esc(x.disc.weekday)} ${esc(x.disc.date.slice(5))}: <b>${x.disc.disciplinePct}%</b></span>`).join('')}</div>
+            ${pRes.baristas.length ? `<div style="font-size:12px;color:var(--muted);">По бариста: ${pRes.baristas.map(b => `<b>${esc(b.name)}</b> ${b.pct}%`).join(' · ')}</div>` : ''}`;
+        } else {
+          scopeBody = `
+            <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px;">
+              <span class="badge ${pRes.meetsTarget?'good':'warn'}">📆 Месяц (${esc(todayIsoD.slice(0,7))}): <b>${pRes.avgPct}%</b> (цель ${flags002.DISCIPLINE_TARGET_PCT}%)</span>
+              <span class="badge accent">✨ Добрые дела: <b>${pRes.goodDeeds.pct}%</b></span>
+            </div>
+            ${pRes.weeks.length ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:8px;">${pRes.weeks.map(w => `<span class="badge">${esc(w.label)}: <b>${w.pct}%</b></span>`).join('')}</div>` : ''}
+            ${pRes.baristas.length ? `<div style="font-size:12px;color:var(--muted);">Средний % по бариста: ${pRes.baristas.map(b => `<b>${esc(b.name)}</b> ${b.pct}%`).join(' · ')}</div>` : ''}`;
+        }
+        otchHtml = `
+          <div class="card dash-widget" data-widget-id="otch02" data-widget-title="🎯 Дисциплина ОТЧ-02" style="margin-bottom:16px;">
+            <div class="card-head">
+              <div><h2 class="card-title">Дисциплина проверок (ОТЧ-02)</h2><div class="card-sub">Вовремя ÷ по плану × 100% · опоздание = 0%</div></div>
+              <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+                <div class="date-pills">
+                  <button type="button" class="date-pill ${otchScope==='day'?'active':''}" data-otch-tab="day">День</button>
+                  <button type="button" class="date-pill ${otchScope==='week'?'active':''}" data-otch-tab="week">Неделя</button>
+                  <button type="button" class="date-pill ${otchScope==='month'?'active':''}" data-otch-tab="month">Месяц</button>
+                </div>
+                <button type="button" class="chip-btn accent" id="btn-otch-tg">📨 Сводка в TG</button>
+              </div>
+            </div>
+            ${scopeBody}
+          </div>`;
+      }
       root.innerHTML = `
+        ${otchHtml}
         <div class="card dash-widget" data-widget-id="blocks" data-widget-title="✅ Блоки чек-листов" style="margin-bottom:16px;">
           <div class="card-head"><div><h2 class="card-title" title="Перетащите блок за ⠿, чтобы изменить порядок чек-листов в терминале">Чек-листы (${state.blocks.length})</h2></div><button class="chip-btn accent" id="b-add">+ Новый блок</button></div>
           <div class="stack" id="blk-drag-list">
@@ -2722,6 +2790,16 @@ function initTheme(btnId) {
           showToast('Сетевая ошибка: ' + ((err && err.message) || 'повторите'));
         } finally { btn.disabled = false; }
       }));
+      root.querySelectorAll('[data-otch-tab]').forEach(btn => btn.onclick = () => { window._otch02Scope = btn.dataset.otchTab; render(); });
+      const otchTgBtn = document.getElementById('btn-otch-tg');
+      if (otchTgBtn) otchTgBtn.onclick = () => guard('Отправить сводку ОТЧ-02', async () => {
+        if (!window.CoffeeCloudV94 || !window.CoffeeCloudV94.sendDisciplineSummary) return;
+        otchTgBtn.disabled = true;
+        try {
+          const r = await window.CoffeeCloudV94.sendDisciplineSummary(window._otch02Scope || 'day', getTodayISO());
+          showToast(r && r.ok ? '✓ Сводка ОТЧ-02 отправлена в Telegram' : 'Ошибка отправки');
+        } finally { otchTgBtn.disabled = false; }
+      });
       root.querySelectorAll('[data-eb]').forEach(b => b.onclick = () => guard('Настроить окно', () => openBlockSettingsModal(b.dataset.eb)));
       root.querySelectorAll('[data-vt]').forEach(b => b.onclick = () => { if (Date.now() - (window._lastDragEndAt || 0) < 260) return; openTasksModal(b.dataset.vt); });
       document.getElementById('b-add').onclick = () => guard('Новый блок', () => {
@@ -3258,7 +3336,10 @@ function initTheme(btnId) {
                 <td><b>${avgC} ₽</b> <span class="badge ${avgC>=dp.avg?'good':'bad'}">≥ ${dp.avg} ₽</span></td>
                 <td style="color:var(--muted)">
                   ${fmtRub(c.cash)} / ${fmtRub(c.card)}
-                  ${c.zPhotoUrl ? `<button type="button" class="badge accent" data-mv="${esc(c.zPhotoUrl)}" data-mvt="Z-отчёт · ${esc(c.date)} · ${esc(c.barista)}" style="border:0;cursor:pointer;margin-left:4px;" title="Открыть фото Z-отчёта">🧾 Z</button>` : ''}
+                  ${c.zPhotoUrl ? `<button type="button" class="badge accent" data-mv="${esc(c.zPhotoUrl)}" data-mvt="Z-отчёт · ${esc(c.date)} · ${esc(c.barista)}" style="border:0;cursor:pointer;margin-left:4px;" title="Открыть фото кассового отчёта">🧾 Z</button>` : ''}
+                  ${c.grinderPhotoUrl ? `<button type="button" class="badge accent" data-mv="${esc(c.grinderPhotoUrl)}" data-mvt="Счётчик «Хаус» · ${esc(c.date)} · ${esc(c.barista)}" style="border:0;cursor:pointer;margin-left:4px;" title="Открыть фото счётчика «Хаус»">⚙️ Хаус</button>` : ''}
+                  ${(c.grinderHouseCounter != null || c.counterEnd != null) ? `<span class="badge" style="margin-left:4px;" title="Счётчик гриндера «Хаус»">${esc(c.grinderHouseCounter != null ? c.grinderHouseCounter : c.counterEnd)}</span>` : ''}
+                  ${c.writeoffShotsBreakdown ? `<span class="badge warn" style="margin-left:4px;" title="Персонал / Акция / Проверка / Прочее">☕ -${(Number(c.writeoffShotsBreakdown.staff)||0)+(Number(c.writeoffShotsBreakdown.promo)||0)+(Number(c.writeoffShotsBreakdown.check)||0)+(Number(c.writeoffShotsBreakdown.other)||0)} ш.</span>` : ''}
                   ${(c.cashFact != null && c.cashFact !== '' && c.cashDiff != null) ? `<span class="badge ${Math.abs(Number(c.cashDiff))>=50?(Number(c.cashDiff)<0?'bad':'warn'):'good'}" style="margin-left:4px;" title="Размен: ${fmtRub(c.cashOpening||0)} · Инкассация: ${fmtRub(c.cashEncashment||0)} · Факт: ${fmtRub(c.cashFact||0)}">${Number(c.cashDiff)===0?'✓ 0 ₽':((Number(c.cashDiff)>0?'+':'')+fmtRub(c.cashDiff))}</span>` : ''}
                 </td>
                 <td>${esc(c.barista)}${c.secondBarista ? ` <span class="badge accent" title="Сдвоенная смена">+ ${esc(c.secondBarista)}</span>` : ''}</td>
@@ -3486,6 +3567,16 @@ function initTheme(btnId) {
           patch[blkName] = val;
           applyLiveOverrides(undefined, patch, val === '__SHIFT__' ? ('✓ «' + blkName + '» назначен на смену') : ('✓ «' + blkName + '» → ' + val));
         });
+      });
+      root.querySelectorAll('[data-otch-tab]').forEach(btn => btn.onclick = () => { window._otch02Scope = btn.dataset.otchTab; render(); });
+      const otchTgBtn = document.getElementById('btn-otch-tg');
+      if (otchTgBtn) otchTgBtn.onclick = () => guard('Отправить сводку ОТЧ-02', async () => {
+        if (!window.CoffeeCloudV94 || !window.CoffeeCloudV94.sendDisciplineSummary) return;
+        otchTgBtn.disabled = true;
+        try {
+          const r = await window.CoffeeCloudV94.sendDisciplineSummary(window._otch02Scope || 'day', getTodayISO());
+          showToast(r && r.ok ? '✓ Сводка ОТЧ-02 отправлена в Telegram' : 'Ошибка отправки');
+        } finally { otchTgBtn.disabled = false; }
       });
       root.querySelectorAll('[data-eb]').forEach(b => b.onclick = () => guard('Настроить окно', () => openBlockSettingsModal(b.dataset.eb)));
       async function persistAllPlansToServer(toastOk) {
@@ -4066,6 +4157,15 @@ function initTheme(btnId) {
             <div class="field"><label>Стартовый счётчик (вручную)</label><input id="sn" type="number" min="0" value="${state.initCounter}"></div>
             <div class="field"><label>Фото обязательно везде</label><select id="sph"><option value="0" ${!state.photoAll?'selected':''}>Нет</option><option value="1" ${state.photoAll?'selected':''}>Да</option></select></div>
           </div>
+          <div class="card-soft" style="margin:8px 0 12px;padding:10px;">
+            <div style="font-weight:700;font-size:13px;margin-bottom:8px;">⚙️ Флаги стандарта «Кофейня 002» (переключаются без правки кода)</div>
+            <div class="grid-2" style="gap:8px;">
+              <div class="field" style="margin-bottom:0;"><label style="font-size:11.5px;">DISCIPLINE_TARGET_PCT (цель ОТЧ-02, %)</label><input id="sf-disc" type="number" min="50" max="100" value="${Number((state.standardFlags002 && state.standardFlags002.DISCIPLINE_TARGET_PCT) || 90)}"></div>
+              <div class="field" style="margin-bottom:0;"><label style="font-size:11.5px;">GRINDER_COUNTERS_MODE</label><select id="sf-grind"><option value="house_only" ${(!state.standardFlags002 || state.standardFlags002.GRINDER_COUNTERS_MODE!=='both')?'selected':''}>Только «Хаус» (house_only)</option><option value="both" ${(state.standardFlags002 && state.standardFlags002.GRINDER_COUNTERS_MODE==='both')?'selected':''}>Оба гриндера (both)</option></select></div>
+              <div class="field" style="margin-bottom:0;"><label style="font-size:11.5px;">WC_LINECHECK_MEDIA (санузел СУ-01)</label><select id="sf-wc"><option value="photo" ${(!state.standardFlags002 || state.standardFlags002.WC_LINECHECK_MEDIA!=='video_3s')?'selected':''}>Фото (photo)</option><option value="video_3s" ${(state.standardFlags002 && state.standardFlags002.WC_LINECHECK_MEDIA==='video_3s')?'selected':''}>Видео 2–3с / 5–7с вс (video_3s)</option></select></div>
+              <div class="field" style="margin-bottom:0;"><label style="font-size:11.5px;">GOOD_DEEDS_SATURDAY_ENABLED</label><select id="sf-sat"><option value="true" ${(!state.standardFlags002 || state.standardFlags002.GOOD_DEEDS_SATURDAY_ENABLED!==false)?'selected':''}>Включены в субботу (true)</option><option value="false" ${(state.standardFlags002 && state.standardFlags002.GOOD_DEEDS_SATURDAY_ENABLED===false)?'selected':''}>Отключены в субботу (false)</option></select></div>
+            </div>
+          </div>
           <div style="display:flex;gap:8px;flex-wrap:wrap;">
             <button class="btn-lg primary" id="s-save" style="flex:1;">Сохранить</button>
             <button class="chip-btn good" id="s-grant-photos">🔓 Открыть доступ читателя к фото Drive</button>
@@ -4248,8 +4348,14 @@ function initTheme(btnId) {
         state.woNorm = Number(document.getElementById('sw').value);
         state.initCounter = Math.max(0, Number(document.getElementById('sn').value)||0);
         state.photoAll = document.getElementById('sph').value === '1';
+        state.standardFlags002 = {
+          DISCIPLINE_TARGET_PCT: Math.min(100, Math.max(50, Math.round(Number((document.getElementById('sf-disc') || {}).value) || 90))),
+          GRINDER_COUNTERS_MODE: ((document.getElementById('sf-grind') || {}).value === 'both') ? 'both' : 'house_only',
+          WC_LINECHECK_MEDIA: ((document.getElementById('sf-wc') || {}).value === 'video_3s') ? 'video_3s' : 'photo',
+          GOOD_DEEDS_SATURDAY_ENABLED: ((document.getElementById('sf-sat') || {}).value !== 'false')
+        };
         saveSharedState(state, 'Администратор', 'Обновлены настройки точки («' + state.location + '»)');
-        showToast('✓ Настройки точки сохранены'); render();
+        showToast('✓ Настройки точки и флаги 002 сохранены'); render();
       });
       const grpBtn = document.getElementById('s-grant-photos');
       if (grpBtn) grpBtn.onclick = () => guard('Доступ к фото Drive', async () => {

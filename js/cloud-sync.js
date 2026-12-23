@@ -1,4 +1,4 @@
-/* Coffee Illy v101.1.2 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
+/* Coffee Illy v101.2.0 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
 (function () {
   const CFG = window.COFFEE_CONFIG || {};
   const API_URL = CFG.API_URL || '';
@@ -8,7 +8,7 @@
   const LEGACY_STORE_KEY = 'coffee_illy_v19';
 
 
-  // v101.1.2: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
+  // v101.2.0: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
   let _localMutationSeq = 0;
   let _pullInFlight = false;
   let _sessionGen = 0;
@@ -184,7 +184,7 @@
     });
   }
 
-  // Барьер гидратации IndexedDB (v101.1.2): flushOutbox ждёт завершения чтения IDB до старта отправки
+  // Барьер гидратации IndexedDB (v101.2.0): flushOutbox ждёт завершения чтения IDB до старта отправки
   const outboxReady = (async () => {
     const db = await openOutboxIdb();
     if (!db) return;
@@ -340,14 +340,15 @@
     save_telegram_settings: 1, setup_autonomous_triggers: 1,
     run_checklist_notifications_now: 1, send_daily_digest: 1,
     save_announcement: 1, add_announcement: 1, delete_announcement: 1,
-    archive_old_logs: 1, create_spreadsheet_backup: 1, issue_staff_reset_code: 1
+    archive_old_logs: 1, create_spreadsheet_backup: 1, issue_staff_reset_code: 1,
+    send_discipline_summary: 1
   };
   const STAFF_ONLY_ACTIONS = {
     staff_bootstrap: 1, delta_sync: 1, submit_checklist: 1, save_checklist_draft: 1,
     save_staff_notif_prefs: 1, submit_cash: 1, batch_submit_cash: 1, upload_photo: 1,
     report_standalone_incident: 1, bind_telegram_user: 1, change_staff_pin: 1,
     staff_checkin: 1, staff_checkout: 1, ack_announcement: 1,
-    add_expiry_item: 1, dispose_expiry_item: 1
+    add_expiry_item: 1, dispose_expiry_item: 1, log_good_deed_status: 1
   };
 
   function resolveTokenForAction(action, payload, sess) {
@@ -545,16 +546,27 @@
             }
           }
         }
-        if (item.action === 'submit_cash' && item.payload && !item.payload.zPhotoUrl) {
-          const zOp = String(item.payload.zPhotoOpId || item.payload.z_photo_op_id || '').trim();
-          if (zOp) {
-            const zUrl = uploadedPhotoUrls[zOp];
-            if (zUrl) {
-              item.payload.zPhotoUrl = zUrl;
-            } else if (_inFlightPhotoOps.has(zOp) || photoBatch.some((p) => p.opId === zOp && !doneIds.has(p.opId))) {
-              retryPatches.set(opId, { attempts: Number(item.attempts) || 0, nextRetryAt: Date.now() + 1500, lastError: 'WAITING_PHOTO_UPLOAD' });
-              return;
-            }
+        if (item.action === 'submit_cash' && item.payload) {
+          let waitCashPhoto = false;
+          const resolveCashOp = (urlKey, opKey) => {
+            if (item.payload[urlKey]) return;
+            const opRef = String(item.payload[opKey] || '').trim();
+            if (!opRef) return;
+            const u = uploadedPhotoUrls[opRef];
+            if (u) item.payload[urlKey] = u;
+            else if (_inFlightPhotoOps.has(opRef) || photoBatch.some((p) => p.opId === opRef && !doneIds.has(p.opId))) waitCashPhoto = true;
+          };
+          resolveCashOp('zPhotoUrl', 'zPhotoOpId');
+          if (!item.payload.zPhotoUrl && item.payload.z_photo_op_id) {
+            const u2 = uploadedPhotoUrls[String(item.payload.z_photo_op_id).trim()];
+            if (u2) item.payload.zPhotoUrl = u2;
+            else if (_inFlightPhotoOps.has(String(item.payload.z_photo_op_id).trim()) || photoBatch.some((p) => p.opId === String(item.payload.z_photo_op_id).trim() && !doneIds.has(p.opId))) waitCashPhoto = true;
+          }
+          resolveCashOp('grinderPhotoUrl', 'grinderPhotoOpId');
+          resolveCashOp('grinder2PhotoUrl', 'grinder2PhotoOpId');
+          if (waitCashPhoto) {
+            retryPatches.set(opId, { attempts: Number(item.attempts) || 0, nextRetryAt: Date.now() + 1500, lastError: 'WAITING_PHOTO_UPLOAD' });
+            return;
           }
         }
         try {
@@ -1166,6 +1178,18 @@
       state.completedByBlockAndWho = Object.assign({}, data.completedByBlockAndWho);
       changed = true;
     }
+    if (data.standardFlags002 && typeof data.standardFlags002 === 'object') {
+      state.standardFlags002 = Object.assign({}, data.standardFlags002);
+      changed = true;
+    }
+    if (data.goodDeedsLog && typeof data.goodDeedsLog === 'object') {
+      state.goodDeedsLog = Object.assign({}, data.goodDeedsLog);
+      changed = true;
+    }
+    if (data.disciplineOtch02 && typeof data.disciplineOtch02 === 'object') {
+      state.disciplineOtch02 = Object.assign({}, data.disciplineOtch02);
+      changed = true;
+    }
     if (data.sessionRole) {
       state.sessionRole = String(data.sessionRole);
       if (data.sessionName) state.sessionName = String(data.sessionName);
@@ -1400,8 +1424,18 @@
         card: Number(last.card || 0),
         checks: Number(last.checks || 0),
         writeoff: Number(last.writeoff || 0),
+        writeoffShots: last.writeoffShots != null ? Number(last.writeoffShots) : undefined,
+        writeoffShotsBreakdown: last.writeoffShotsBreakdown || undefined,
+        counterStart: last.counterStart != null ? Number(last.counterStart) : undefined,
+        counterEnd: last.counterEnd != null ? Number(last.counterEnd) : undefined,
+        grinderHouseCounter: last.grinderHouseCounter != null ? Number(last.grinderHouseCounter) : undefined,
+        grinderSecondCounter: last.grinderSecondCounter != null ? Number(last.grinderSecondCounter) : undefined,
         zPhotoUrl: last.zPhotoUrl || '',
         zPhotoOpId: last.zPhotoOpId || '',
+        grinderPhotoUrl: last.grinderPhotoUrl || '',
+        grinderPhotoOpId: last.grinderPhotoOpId || '',
+        grinder2PhotoUrl: last.grinder2PhotoUrl || '',
+        grinder2PhotoOpId: last.grinder2PhotoOpId || '',
         cashOpening: last.cashOpening !== undefined ? Number(last.cashOpening) : '',
         cashEncashment: last.cashEncashment !== undefined ? Number(last.cashEncashment) : '',
         cashFact: (last.cashFact !== undefined && last.cashFact !== '' && last.cashFact !== null) ? Number(last.cashFact) : null,
@@ -1433,12 +1467,19 @@
     } else if (desc.indexOf('Удалён расход') === 0) {
       enqueueOp('delete_expense', { id: desc.replace('Удалён расход ', '').trim() });
     } else if (desc.indexOf('Обновлены настройки точки') === 0) {
-      enqueueOp('save_all_settings', { items: [
+      const sItems = [
         { id: 'LOCATION', value: String(st.location || 'ILLY') },
         { id: 'WO_NORM', value: String(st.woNorm || 15) },
         { id: 'INIT_COUNTER', value: String(st.initCounter || 600) },
         { id: 'PHOTO_ALL', value: st.photoAll ? 'да' : 'нет' }
-      ] });
+      ];
+      if (st.standardFlags002 && typeof st.standardFlags002 === 'object') {
+        sItems.push({ id: 'DISCIPLINE_TARGET_PCT', value: String(st.standardFlags002.DISCIPLINE_TARGET_PCT || 90) });
+        sItems.push({ id: 'GRINDER_COUNTERS_MODE', value: String(st.standardFlags002.GRINDER_COUNTERS_MODE || 'house_only') });
+        sItems.push({ id: 'WC_LINECHECK_MEDIA', value: String(st.standardFlags002.WC_LINECHECK_MEDIA || 'photo') });
+        sItems.push({ id: 'GOOD_DEEDS_SATURDAY_ENABLED', value: st.standardFlags002.GOOD_DEEDS_SATURDAY_ENABLED === false ? 'false' : 'true' });
+      }
+      enqueueOp('save_all_settings', { items: sItems });
     } else if (desc.indexOf('Окно «') === 0 || desc.indexOf('Создан блок') === 0) {
       enqueueOp('save_checklist_blocks', { blocks: st.blocks || [] });
     } else if (desc.indexOf('Открыт блок') === 0) {
@@ -2499,6 +2540,12 @@
     addExpiryItem: addExpiryItem,
     disposeExpiryItem: disposeExpiryItem,
     importPosBatch: importPosBatch,
+    logGoodDeedStatus: function (payload) {
+      return enqueueOp('log_good_deed_status', payload || {});
+    },
+    sendDisciplineSummary: function (scope, date) {
+      return gasPost('send_discipline_summary', { scope: scope || 'day', date: date || localISO() });
+    },
     sendStepProgress: (function () {
       let _tm = null;
       return function (userName, block, done, total) {

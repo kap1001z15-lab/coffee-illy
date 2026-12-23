@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION = 'v101.1.2';
+var SERVER_VERSION = 'v101.2.0';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -839,7 +839,8 @@ var STAFF_OR_ADMIN_ACTIONS_ = {
   handover_shift: true,
   staff_checkin: true,
   staff_checkout: true,
-  save_staff_notif_prefs: true
+  save_staff_notif_prefs: true,
+  log_good_deed_status: true
 };
 
 function doPost(e) {
@@ -1046,6 +1047,10 @@ function doPost(e) {
           text: msgLines.join('\n')
         });
       });
+      if (resChk && resChk.weeklyDigestAlert) {
+        pendingAlerts.push(resChk.weeklyDigestAlert);
+        delete resChk.weeklyDigestAlert;
+      }
       return idempotentJsonOut_(ss, body, resChk, actorSess);
     }
     if (action === 'submit_cash') {
@@ -1073,6 +1078,9 @@ function doPost(e) {
     if (action === 'staff_checkout') {
       var coName = String((actorSess && actorSess.staffName) || body.staffName || body.userName || '').trim();
       return idempotentJsonOut_(ss, body, markStaffOffShift_(ss, coName), actorSess);
+    }
+    if (action === 'log_good_deed_status') {
+      return idempotentJsonOut_(ss, body, logGoodDeedStatus_(ss, body, actorSess), actorSess);
     }
     if (action === 'report_standalone_incident') {
       var resInc = reportIncident_(ss, body);
@@ -1158,6 +1166,7 @@ function doPost(e) {
     if (action === 'save_shops') return idempotentJsonOut_(ss, body, saveShops_(shopCtx ? shopCtx.masterSs : ss, body), actorSess);
     if (action === 'create_shop') return idempotentJsonOut_(ss, body, createShopShard_(shopCtx ? shopCtx.masterSs : ss, body), actorSess);
     if (action === 'archive_old_logs') return idempotentJsonOut_(ss, body, archiveOldLogs_(ss, body), actorSess);
+    if (action === 'send_discipline_summary') return idempotentJsonOut_(ss, body, sendDisciplineSummary_(ss, body.scope || 'day', body), actorSess);
 
     return idempotentJsonOut_(ss, body, { ok: false, error: 'UNKNOWN_ACTION: Неизвестное действие API: ' + action }, actorSess);
   } catch (err) {
@@ -1284,6 +1293,18 @@ function validateCashPayload_(ss, b) {
   validateFiniteNumber_(b.writeoff != null ? b.writeoff : (b.writeOffs != null ? b.writeOffs : 0), 0, 50000, 'Списания (руб.)');
   if (b.writeoffShots != null && b.writeoffShots !== '') {
     validateFiniteNumber_(b.writeoffShots, 0, 5000, 'Списания кофе (порций)');
+  }
+  if (b.writeoffShotsBreakdown && typeof b.writeoffShotsBreakdown === 'object') {
+    ['staff', 'promo', 'check', 'other'].forEach(function(bk) {
+      var bv = b.writeoffShotsBreakdown[bk];
+      if (bv != null && bv !== '') validateFiniteNumber_(bv, 0, 2000, 'Списание шотов (' + bk + ')');
+    });
+  }
+  if (b.grinderHouseCounter != null && b.grinderHouseCounter !== '') {
+    validateFiniteNumber_(b.grinderHouseCounter, 0, 999999, 'Счётчик гриндера «Хаус»');
+  }
+  if (b.grinderSecondCounter != null && b.grinderSecondCounter !== '') {
+    validateFiniteNumber_(b.grinderSecondCounter, 0, 999999, 'Счётчик 2-го гриндера');
   }
   if (b && b._ownerBatchAuthorized) requireAdminOrStaffSession_(ss, b); else requireVerifiedStaffSession_(ss, b);
   return true;
@@ -2745,6 +2766,8 @@ function buildStaffBootstrapDto_(ss, sess, sinceTs, reqBody) {
     staff: safeStaff,
     ttk: safeTtk,
     goodDeeds: full.goodDeeds || [],
+    goodDeedsLog: getJsonProp_('COFFEE_GOOD_DEEDS_LOG_JSON', {}),
+    standardFlags002: getStandardFlags002_(getSettingsMap_(ss)),
     tasks: safeTasks,
     checklists: filteredChecklists,
     userDrafts: filteredDrafts,
@@ -4314,6 +4337,9 @@ function getAdmin_(ss, opts) {
     staff: getStaffList_(ss),
     ttk: getTtkList_(ss),
     goodDeeds: getGoodDeedsFromSheet_(ss),
+    goodDeedsLog: getJsonProp_('COFFEE_GOOD_DEEDS_LOG_JSON', {}),
+    standardFlags002: getStandardFlags002_(map),
+    disciplineOtch02: computeDisciplineOtch02Server_(ss, { date: isoDate_(), map: map }),
     serviceAudits: getServiceAuditsFromSheet_(ss),
     checklists: outChecklists,
     userDrafts: getJsonProp_('COFFEE_USER_DRAFTS_JSON', {}),
@@ -5673,9 +5699,30 @@ function submitCash_(ss, b, pendingAlertsOpt) {
   var mode = b.mergeMode || (b.action === 'admin_cash' ? 'replace' : 'sum');
   var baristaName = String(b.barista || b.userName || '').trim() || 'Бариста';
   var woRub = Number(b.writeoff != null ? b.writeoff : b.writeOffs) || 0;
-  var woShots = Number(b.writeoffShots != null ? b.writeoffShots : b.writeOffShots) || 0;
+  var woBreakdown = (b.writeoffShotsBreakdown && typeof b.writeoffShotsBreakdown === 'object') ? {
+    staff: Math.max(0, Math.round(Number(b.writeoffShotsBreakdown.staff) || 0)),
+    promo: Math.max(0, Math.round(Number(b.writeoffShotsBreakdown.promo) || 0)),
+    check: Math.max(0, Math.round(Number(b.writeoffShotsBreakdown.check) || 0)),
+    other: Math.max(0, Math.round(Number(b.writeoffShotsBreakdown.other) || 0))
+  } : null;
+  var woShotsRaw = b.writeoffShots != null ? b.writeoffShots : b.writeOffShots;
+  var woShots = (woShotsRaw != null && woShotsRaw !== '') ? (Number(woShotsRaw) || 0) : (woBreakdown ? (woBreakdown.staff + woBreakdown.promo + woBreakdown.check + woBreakdown.other) : 0);
   var cStart = (b.counterStart != null && b.counterStart !== '') ? Number(b.counterStart) : ((b.prevCounter != null && b.prevCounter !== '') ? Number(b.prevCounter) : null);
-  var cEnd = (b.counterEnd != null && b.counterEnd !== '') ? Number(b.counterEnd) : ((b.endCounter != null && b.endCounter !== '') ? Number(b.endCounter) : null);
+  var cEnd = (b.counterEnd != null && b.counterEnd !== '') ? Number(b.counterEnd) : ((b.endCounter != null && b.endCounter !== '') ? Number(b.endCounter) : ((b.grinderHouseCounter != null && b.grinderHouseCounter !== '') ? Number(b.grinderHouseCounter) : null));
+  if (cStart === null && cEnd !== null && sh && sh.getLastRow() > 1) {
+    var prevRowsCnt = sh.getDataRange().getValues();
+    var bestPrevDt = '';
+    for (var pi = prevRowsCnt.length - 1; pi >= 1; pi--) {
+      var pDt = fmtIso_(prevRowsCnt[pi][0]);
+      var pEnd = prevRowsCnt[pi][8];
+      if (pDt && pDt < dt && pEnd !== '' && pEnd !== null && pEnd !== undefined && !isNaN(Number(pEnd))) {
+        if (!bestPrevDt || pDt > bestPrevDt) {
+          bestPrevDt = pDt;
+          cStart = Number(pEnd);
+        }
+      }
+    }
+  }
 
   var incomingHashes = Array.isArray(b.csvHashes) ? b.csvHashes.filter(Boolean) : (b.csvHash ? [String(b.csvHash)] : []);
   var salesRows = shSales.getDataRange().getValues();
@@ -5902,6 +5949,17 @@ function submitCash_(ss, b, pendingAlertsOpt) {
   if (!duplicateCsvSkipped && Array.isArray(b.products) && b.products.length) { try { var _dk = incomingHashes.length ? (dt + '|' + incomingHashes.slice().sort().join(',')) : (b.operationId || ''); autoDeductInventoryFromSalesV97_(ss, b.products, _dk, dt, pendingAlertsOpt); } catch (invErr) { logError_(ss, 'autoDeductInventory', invErr); } }
   bumpDataRev_();
   saveCashMetaAndAlert_(ss, dt, baristaName, b, pendingAlertsOpt);
+  if (Array.isArray(pendingAlertsOpt) && b.action !== 'admin_cash' && !Array.isArray(b.days)) {
+    try {
+      var dayDigProps = PropertiesService.getScriptProperties();
+      var dayDigKey = 'CRON_DAY_DISCIPLINE_DIGEST_' + dt;
+      if (!dayDigProps.getProperty(dayDigKey)) {
+        dayDigProps.setProperty(dayDigKey, '1');
+        var daySummary = buildDisciplineSummaryText_(ss, 'day', { date: dt });
+        if (daySummary) pendingAlertsOpt.push({ type: 'discipline_day', targetPage: 'dashboard.html', skipDedup: true, force: true, text: daySummary });
+      }
+    } catch (swDayErr) { swallow_('submitCash_.dayDiscipline', swDayErr); }
+  }
   return { ok: true, duplicateCsvSkipped: duplicateCsvSkipped, txAdded: txAdded, txSkipped: txSkipped };
 }
 function batchSubmitCash_(ss, b, pendingAlertsOpt) {
@@ -6452,7 +6510,19 @@ function submitChecklist_(ss, b) {
   } catch (swErr) { swallow_('submitChecklist_', swErr); }
   bumpDataRev_();
   appendAudit_(ss, b.userName || 'Бариста', 'Сдан чек-лист «' + (b.block || 'Открытие') + '»', 'Проблем: ' + probs.length + (b.isLate ? ' (ПРОСРОЧЕНО)' : ' (в срок)'));
-  return { ok: true, rev: getDataRev_(), createdIncidents: createdIncidents };
+  var weeklyDigestAlert = null;
+  try {
+    if (normBlockKey_(b.block || '') === 'большая воскресная уборка') {
+      var wProps = PropertiesService.getScriptProperties();
+      var wKey = 'CRON_WEEK_DISCIPLINE_DIGEST_' + dt;
+      if (!wProps.getProperty(wKey)) {
+        wProps.setProperty(wKey, '1');
+        var wText = buildDisciplineSummaryText_(ss, 'week', { date: dt });
+        if (wText) weeklyDigestAlert = { type: 'discipline_week', targetPage: 'dashboard.html', skipDedup: true, force: true, text: wText };
+      }
+    }
+  } catch (swWkErr) { swallow_('submitChecklist_.weekDiscipline', swWkErr); }
+  return { ok: true, rev: getDataRev_(), createdIncidents: createdIncidents, weeklyDigestAlert: weeklyDigestAlert };
 }
 
 function reportIncident_(ss, b) {
@@ -6952,13 +7022,310 @@ function sendDailyDigestNow_(ss, b) {
     lines.push('☕ Кофе по номенклатуре: ' + coffeeQty + ' шт.' + (unacc > 0 ? (' · ⚠️ Расхождение счётчика: +' + unacc) : ' · ✓ Счётчик сошёлся'));
   }
   lines.push('📋 Сдано чек-листов за день: ' + chksToday.length);
+  try {
+    var otchDay = computeDisciplineOtch02Server_(ss, { date: day, map: map });
+    if (otchDay && otchDay.day) {
+      lines.push('🎯 Дисциплина (ОТЧ-02): ' + otchDay.day.disciplinePct + '% (' + otchDay.day.onTimeCount + '/' + otchDay.day.plannedCount + ' вовремя · цель ' + otchDay.day.targetPct + '%)');
+      lines.push('✨ Добрые дела: ' + otchDay.dayDeeds.pct + '% (' + otchDay.dayDeeds.done + '/' + otchDay.dayDeeds.planned + (otchDay.dayDeeds.deferred ? (', перенос: ' + otchDay.dayDeeds.deferred) : '') + ')');
+    }
+  } catch (swDigErr) { swallow_('sendDailyDigestNow_.otch02', swDigErr); }
   var text = lines.join('\n');
   var tgRes = sendTelegramServerAlert_(ss, { type: 'digest', text: text });
   return { ok: true, summary: text, telegram: tgRes };
 }
 
 function normBlockKey_(name) {
-  return String(name || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  return String(name || '').trim().toLowerCase().replace(/[\s\-–—]+/g, ' ');
+}
+
+function getStandardFlags002_(map) {
+  var m = map || {};
+  var target = Number(m.DISCIPLINE_TARGET_PCT);
+  if (!isFinite(target) || target < 50 || target > 100) target = 90;
+  var grinderMode = String(m.GRINDER_COUNTERS_MODE || 'house_only').trim().toLowerCase();
+  if (grinderMode !== 'both') grinderMode = 'house_only';
+  var wcMedia = String(m.WC_LINECHECK_MEDIA || 'photo').trim().toLowerCase();
+  if (wcMedia !== 'video_3s') wcMedia = 'photo';
+  var satRaw = m.GOOD_DEEDS_SATURDAY_ENABLED;
+  var satEnabled = true;
+  if (satRaw !== undefined && satRaw !== null && satRaw !== '') {
+    var sr = String(satRaw).trim().toLowerCase();
+    satEnabled = !(sr === 'false' || sr === '0' || sr === 'нет' || sr === 'no');
+  }
+  return {
+    DISCIPLINE_TARGET_PCT: Math.round(target),
+    GRINDER_COUNTERS_MODE: grinderMode,
+    WC_LINECHECK_MEDIA: wcMedia,
+    GOOD_DEEDS_SATURDAY_ENABLED: satEnabled
+  };
+}
+
+function getEffectiveBlockWindowForDate_(b, weekday) {
+  if (!b) return { openTime: '07:00', deadline: '23:59' };
+  var openTime = String(b.openTime || '07:00');
+  var deadline = String(b.deadline || '23:59');
+  if (weekday === 'Вс') {
+    var nb = normBlockKey_(b.name);
+    if (b.sundayOpenTime) openTime = String(b.sundayOpenTime);
+    else if (nb === 'открытие') openTime = '08:00';
+    else if (nb === 'лайн чек 1') openTime = '10:00';
+    if (b.sundayDeadline) deadline = String(b.sundayDeadline);
+    else if (nb === 'открытие') deadline = '09:15';
+    else if (nb === 'лайн чек 1') deadline = '11:00';
+  }
+  return { openTime: openTime, deadline: deadline };
+}
+
+function isCashSubmittedToday_(ss, today) {
+  var shC = ss.getSheetByName('Касса');
+  if (!shC || shC.getLastRow() <= 1) return false;
+  var rows = shC.getDataRange().getValues();
+  for (var i = 1; i < rows.length; i++) {
+    if (fmtIso_(rows[i][0]) === today) return true;
+  }
+  return false;
+}
+
+function logGoodDeedStatus_(ss, b, actorSess) {
+  requireVerifiedStaffSession_(ss, b);
+  var deedId = String((b && (b.deedId || b.id)) || '').trim();
+  if (!deedId) return { ok: false, error: 'VALIDATION_FAILED: Не указан ID доброго дела' };
+  var status = String((b && b.status) || 'done').trim().toLowerCase();
+  if (status !== 'done' && status !== 'deferred') status = 'done';
+  var dt = fmtIso_(b && b.date) || isoDate_();
+  var who = String((actorSess && actorSess.staffName) || (b && b.userName) || 'Бариста').trim();
+  var hm = Utilities.formatDate(new Date(), getAppTimeZone_(), 'HH:mm');
+  var logMap = getJsonProp_('COFFEE_GOOD_DEEDS_LOG_JSON', {}) || {};
+  var cutoffMs = Date.now() - 60 * 86400000;
+  Object.keys(logMap).forEach(function(k) {
+    var ent = logMap[k];
+    if (ent && ent.ts && Number(ent.ts) < cutoffMs) delete logMap[k];
+  });
+  var entry = {
+    deedId: deedId,
+    date: dt,
+    status: status,
+    who: who,
+    at: hm,
+    note: String((b && b.note) || '').slice(0, 300),
+    photoUrl: String((b && b.photoUrl) || '').slice(0, 500),
+    ts: Date.now()
+  };
+  logMap[dt + ':' + deedId] = entry;
+  setJsonProp_('COFFEE_GOOD_DEEDS_LOG_JSON', logMap);
+  bumpDataRev_();
+  appendAudit_(ss, who, (status === 'done' ? 'Выполнено доброе дело: ' : 'Перенесено доброе дело: ') + deedId, dt);
+  return { ok: true, entry: entry, goodDeedsLog: logMap };
+}
+
+function computeDisciplineOtch02Server_(ss, opts) {
+  opts = opts || {};
+  var map = opts.map || getSettingsMap_(ss);
+  var flags = getStandardFlags002_(map);
+  var tz = getAppTimeZone_();
+  var today = String(opts.date || isoDate_()).slice(0, 10);
+  var blocks = getChecklistBlocksFromSheet_(ss, map) || [];
+  var chks = getChecklistsLogFromSheet_(ss);
+  var shC = ss.getSheetByName('Касса');
+  var cashRows = [];
+  if (shC && shC.getLastRow() > 1) {
+    var cVals = shC.getDataRange().getValues();
+    for (var ci = 1; ci < cVals.length; ci++) {
+      var cDt = fmtIso_(cVals[ci][0]);
+      if (cDt) cashRows.push({ date: cDt, barista: String(cVals[ci][6] || '') });
+    }
+  }
+  var goodDeeds = getGoodDeedsFromSheet_(ss);
+  var goodDeedsLog = getJsonProp_('COFFEE_GOOD_DEEDS_LOG_JSON', {}) || {};
+  var nowHm = Utilities.formatDate(new Date(), tz, 'HH:mm');
+
+  function calcDay(dtStr) {
+    var dObj = new Date(dtStr + 'T12:00:00Z');
+    var wd = getWeekdayRuV93_(dObj, tz);
+    var planned = [];
+    blocks.forEach(function(b) {
+      if (!b || b.active === false) return;
+      var nb = normBlockKey_(b.name);
+      if (nb === 'большая воскресная уборка' || nb === 'карта добрых дел' || nb === 'лайн чек демо') return;
+      if (wd === 'Вс' && nb === 'лайн чек 2') return;
+      if (!isBlockScheduledForDate_(b, dtStr, wd)) return;
+      var win = getEffectiveBlockWindowForDate_(b, wd);
+      planned.push({ name: b.name, isCash: !!(b.isCash || nb === 'касса'), openTime: win.openTime, deadline: win.deadline });
+    });
+    var dayChks = chks.filter(function(c) { return c && String(c.date || '').slice(0, 10) === dtStr; });
+    var dayCash = null;
+    for (var k = 0; k < cashRows.length; k++) { if (cashRows[k].date === dtStr) { dayCash = cashRows[k]; break; } }
+    var onTime = 0, late = 0, missed = 0, pending = 0;
+    var items = [];
+    var nowMin = hhmmToMinV93_(nowHm);
+    planned.forEach(function(blk) {
+      var nb = normBlockKey_(blk.name);
+      var status = 'missed', who = '', tm = '';
+      var deadMin = hhmmToMinV93_(blk.deadline);
+      if (blk.isCash) {
+        if (dayCash) {
+          who = dayCash.barista;
+          status = 'on_time';
+        } else if (dtStr === today && nowMin >= 0 && nowMin < deadMin) {
+          status = 'pending';
+        }
+      } else {
+        var matched = dayChks.filter(function(c) { return normBlockKey_(c.block) === nb; });
+        if (matched.length) {
+          var best = matched[0];
+          for (var mi = 0; mi < matched.length; mi++) {
+            if (!matched[mi].isLate) { best = matched[mi]; break; }
+          }
+          who = String(best.who || '');
+          tm = String(best.time || '');
+          var isL = !!best.isLate;
+          if (!isL && tm && deadMin >= 0 && hhmmToMinV93_(tm) > deadMin) isL = true;
+          status = isL ? 'late' : 'on_time';
+        } else if (dtStr === today && nowMin >= 0 && nowMin < deadMin) {
+          status = 'pending';
+        }
+      }
+      if (status === 'on_time') onTime++;
+      else if (status === 'late') late++;
+      else if (status === 'missed') missed++;
+      else pending++;
+      items.push({ name: blk.name, deadline: blk.deadline, status: status, who: who, time: tm });
+    });
+    var pct = planned.length > 0 ? Math.round((onTime / planned.length) * 1000) / 10 : 0;
+    return { date: dtStr, weekday: wd, plannedCount: planned.length, onTimeCount: onTime, lateCount: late, missedCount: missed, pendingCount: pending, disciplinePct: pct, targetPct: flags.DISCIPLINE_TARGET_PCT, items: items };
+  }
+
+  function calcDeedsDay(dtStr) {
+    var wd = getWeekdayRuV93_(new Date(dtStr + 'T12:00:00Z'), tz);
+    var sch = goodDeeds.filter(function(gd) {
+      if (!gd) return false;
+      if (wd === 'Сб' && !flags.GOOD_DEEDS_SATURDAY_ENABLED) return false;
+      var fq = String(gd.frequency || '').toLowerCase();
+      if (/каждый день|ежеднев/.test(fq)) return true;
+      if (fq.indexOf('(') >= 0) return fq.indexOf(wd.toLowerCase()) >= 0;
+      return wd !== 'Вс';
+    });
+    var done = 0, deferred = 0;
+    sch.forEach(function(gd) {
+      var ent = goodDeedsLog[dtStr + ':' + gd.id];
+      if (ent && ent.status === 'done') done++;
+      else if (ent && ent.status === 'deferred') deferred++;
+    });
+    var pct = sch.length > 0 ? Math.round((done / sch.length) * 1000) / 10 : (wd === 'Сб' && !flags.GOOD_DEEDS_SATURDAY_ENABLED ? 100 : 0);
+    return { date: dtStr, weekday: wd, planned: sch.length, done: done, deferred: deferred, pct: pct };
+  }
+
+  var baseDate = new Date(today + 'T12:00:00Z');
+  var weekDates = [];
+  for (var wi = 6; wi >= 0; wi--) {
+    var dW = new Date(baseDate.getTime() - wi * 86400000);
+    weekDates.push(Utilities.formatDate(dW, tz, 'yyyy-MM-dd'));
+  }
+  var weekDays = weekDates.map(function(d) { return { disc: calcDay(d), deeds: calcDeedsDay(d) }; });
+  var wPlanned = 0, wOnTime = 0, wGdPl = 0, wGdDone = 0, wGdDef = 0;
+  var wBar = {};
+  weekDays.forEach(function(entry) {
+    wPlanned += entry.disc.plannedCount;
+    wOnTime += entry.disc.onTimeCount;
+    wGdPl += entry.deeds.planned;
+    wGdDone += entry.deeds.done;
+    wGdDef += entry.deeds.deferred;
+    entry.disc.items.forEach(function(it) {
+      if (!it.who) return;
+      if (!wBar[it.who]) wBar[it.who] = { name: it.who, onTime: 0, total: 0, pct: 0 };
+      wBar[it.who].total++;
+      if (it.status === 'on_time') wBar[it.who].onTime++;
+    });
+  });
+  var wBarList = Object.keys(wBar).map(function(k) { var b = wBar[k]; b.pct = b.total > 0 ? Math.round((b.onTime / b.total) * 1000) / 10 : 0; return b; });
+
+  var ym = today.slice(0, 7);
+  var dayNum = parseInt(today.slice(8, 10), 10) || 1;
+  var mBar = {};
+  var mWeeks = {};
+  for (var di = 1; di <= dayNum; di++) {
+    var mDt = ym + '-' + (di < 10 ? '0' + di : String(di));
+    var mD = calcDay(mDt);
+    var wkKey = 'Нед ' + (Math.floor((di - 1) / 7) + 1);
+    if (!mWeeks[wkKey]) mWeeks[wkKey] = { label: wkKey, planned: 0, onTime: 0, pct: 0 };
+    mWeeks[wkKey].planned += mD.plannedCount;
+    mWeeks[wkKey].onTime += mD.onTimeCount;
+    mD.items.forEach(function(it) {
+      if (!it.who) return;
+      if (!mBar[it.who]) mBar[it.who] = { name: it.who, onTime: 0, total: 0, pct: 0 };
+      mBar[it.who].total++;
+      if (it.status === 'on_time') mBar[it.who].onTime++;
+    });
+  }
+  var mBarList = Object.keys(mBar).map(function(k) { var b = mBar[k]; b.pct = b.total > 0 ? Math.round((b.onTime / b.total) * 1000) / 10 : 0; return b; });
+  var mWeekList = Object.keys(mWeeks).map(function(wk) { var w = mWeeks[wk]; w.pct = w.planned > 0 ? Math.round((w.onTime / w.planned) * 1000) / 10 : 0; return w; });
+
+  return {
+    day: calcDay(today),
+    dayDeeds: calcDeedsDay(today),
+    week: {
+      avgPct: wPlanned > 0 ? Math.round((wOnTime / wPlanned) * 1000) / 10 : 0,
+      deedsPct: wGdPl > 0 ? Math.round((wGdDone / wGdPl) * 1000) / 10 : 0,
+      deedsDeferred: wGdDef,
+      baristas: wBarList,
+      days: weekDays
+    },
+    month: {
+      month: ym,
+      baristas: mBarList,
+      weeks: mWeekList
+    }
+  };
+}
+
+function buildDisciplineSummaryText_(ss, scope, opts) {
+  var o = opts || {};
+  var map = getSettingsMap_(ss);
+  var loc = map.LOCATION || 'ILLY';
+  var res = computeDisciplineOtch02Server_(ss, { date: o.date || isoDate_(), map: map });
+  var stIcon = function(st) { return st === 'on_time' ? '✅' : (st === 'late' ? '⚠️' : (st === 'pending' ? '⏳' : '❌')); };
+  if (scope === 'week') {
+    var wLines = [
+      '📅 <b>СВОДКА НЕДЕЛИ · ДИСЦИПЛИНА ОТЧ-02 (' + escapeTgHtml_(loc) + ')</b>',
+      '🎯 Средняя дисциплина за 7 дн.: <b>' + res.week.avgPct + '%</b> (цель ' + res.day.targetPct + '%)',
+      '✨ Добрые дела: <b>' + res.week.deedsPct + '%</b>' + (res.week.deedsDeferred ? (' (перенесено: ' + res.week.deedsDeferred + ')') : '')
+    ];
+    if (res.week.baristas.length) {
+      wLines.push('\n👤 <b>По бариста:</b>');
+      res.week.baristas.forEach(function(b) { wLines.push('• ' + escapeTgHtml_(b.name) + ': <b>' + b.pct + '%</b> (' + b.onTime + '/' + b.total + ')'); });
+    }
+    return wLines.join('\n');
+  }
+  if (scope === 'month') {
+    var mLines = ['📆 <b>СВОДКА МЕСЯЦА · ДИСЦИПЛИНА ОТЧ-02 (' + escapeTgHtml_(res.month.month) + ' · ' + escapeTgHtml_(loc) + ')</b>'];
+    if (res.month.baristas.length) {
+      mLines.push('\n👤 <b>Средний % по бариста:</b>');
+      res.month.baristas.forEach(function(b) { mLines.push('• ' + escapeTgHtml_(b.name) + ': <b>' + b.pct + '%</b>'); });
+    }
+    if (res.month.weeks.length) {
+      mLines.push('\n📈 <b>Динамика по неделям:</b>');
+      res.month.weeks.forEach(function(w) { mLines.push('• ' + escapeTgHtml_(w.label) + ': <b>' + w.pct + '%</b>'); });
+    }
+    return mLines.join('\n');
+  }
+  var dLines = [
+    '🎯 <b>СВОДКА ДНЯ · ДИСЦИПЛИНА ОТЧ-02 (' + escapeTgHtml_(res.day.date) + ' · ' + escapeTgHtml_(loc) + ')</b>',
+    '📊 Итог по сроку: <b>' + res.day.disciplinePct + '%</b> (' + res.day.onTimeCount + '/' + res.day.plannedCount + ' вовремя · цель ' + res.day.targetPct + '%)',
+    '✨ Добрые дела: <b>' + res.dayDeeds.pct + '%</b> (' + res.dayDeeds.done + '/' + res.dayDeeds.planned + (res.dayDeeds.deferred ? (', перенос: ' + res.dayDeeds.deferred) : '') + ')',
+    ''
+  ];
+  res.day.items.forEach(function(it) {
+    dLines.push(stIcon(it.status) + ' ' + escapeTgHtml_(it.name) + ' (до ' + escapeTgHtml_(it.deadline) + ')' + (it.who ? (' — ' + escapeTgHtml_(it.who)) : ''));
+  });
+  return dLines.join('\n');
+}
+
+function sendDisciplineSummary_(ss, scope, opts) {
+  ss = ss || getTargetSpreadsheet_();
+  var sc = String(scope || 'day').toLowerCase();
+  var txt = buildDisciplineSummaryText_(ss, sc, opts);
+  var tgRes = sendTelegramServerAlert_(ss, { type: 'discipline_' + sc, targetPage: 'dashboard.html', skipDedup: true, force: true, text: txt });
+  return { ok: true, scope: sc, summary: txt, telegram: tgRes };
 }
 
 function getExtForBlock_(extMap, today, blockName) {
@@ -7193,16 +7560,18 @@ function cronCheckDeadlinesAndDigest(opts) {
 
     rawBlocks.forEach(function(b) {
       if (!nPrefs.overdue) return;
-      if (!b || b.active === false || b.isCash || String(b.name || '').toLowerCase() === 'касса') return;
+      if (!b || b.active === false) return;
+      var isCashBlk = !!(b.isCash || normBlockKey_(b.name) === 'касса');
       if (!isBlockScheduledForDate_(b, today, weekday)) return;
-      if (hasTaskCountsCron && !(taskCountsCron[normBlockKey_(b.name)] > 0)) return;
+      if (!isCashBlk && hasTaskCountsCron && !(taskCountsCron[normBlockKey_(b.name)] > 0)) return;
       var ext = getExtForBlock_(extMap, today, b.name);
-      var effDeadline = (ext && ext.until) ? String(ext.until) : String(b.deadline || '22:00');
+      var effWin = getEffectiveBlockWindowForDate_(b, weekday);
+      var effDeadline = (ext && ext.until) ? String(ext.until) : effWin.deadline;
       var deadMin = hhmmToMinV93_(effDeadline);
       if (deadMin < 0 || nowMin <= deadMin) return;
 
       var effAssignee = getEffectiveBlockAssignee_(b, todayOvCron);
-      var done = isBlockCompletedToday_(ss, chksToday, today, b.name, effAssignee);
+      var done = isCashBlk ? isCashSubmittedToday_(ss, today) : isBlockCompletedToday_(ss, chksToday, today, b.name, effAssignee);
       var alertKey = 'CRON_OVERDUE_' + today + '_' + normBlockKey_(b.name);
       var legacyKey = 'CRON_OVERDUE_' + today + '_' + b.name;
       if (!done && (opts.force || (!props.getProperty(alertKey) && !props.getProperty(legacyKey)))) {
@@ -7325,6 +7694,22 @@ function cronCheckDeadlinesAndDigest(opts) {
       });
       if (shouldSendDigest) {
         sendDailyDigestNow_(ss, { date: today });
+      }
+      if (weekday === 'Вс' && hm >= '23:15' && hm <= '23:59') {
+        var wkDigKey = 'CRON_WEEK_DISCIPLINE_DIGEST_' + today;
+        if (!props.getProperty(wkDigKey)) {
+          props.setProperty(wkDigKey, '1');
+          sendDisciplineSummary_(ss, 'week', { date: today });
+        }
+      }
+      if (today.slice(8, 10) === '01' && hm >= '09:00' && hm <= '12:00') {
+        var prevMDate = new Date(new Date(today + 'T12:00:00Z').getTime() - 2 * 86400000);
+        var prevMDay = Utilities.formatDate(prevMDate, tz, 'yyyy-MM-dd');
+        var mDigKey = 'CRON_MONTH_DISCIPLINE_DIGEST_' + prevMDay.slice(0, 7);
+        if (!props.getProperty(mDigKey)) {
+          props.setProperty(mDigKey, '1');
+          sendDisciplineSummary_(ss, 'month', { date: prevMDay });
+        }
       }
       if (shouldCleanupMedia) {
         cleanupExpiredDriveMedia_(ss);
@@ -8076,12 +8461,14 @@ function checkAndNotifyChecklistWindows_(ss, opts) {
   var hasTaskCounts = Object.keys(taskCounts).length > 0;
 
   var anyScheduledWindowActive = blocks.some(function(b) {
-    if (!b || b.active === false || b.isCash || String(b.name || '').toLowerCase() === 'касса') return false;
+    if (!b || b.active === false) return false;
+    var isCashBlk = !!(b.isCash || normBlockKey_(b.name) === 'касса');
     if (!isBlockScheduledForDate_(b, today, weekday)) return false;
-    if (hasTaskCounts && !(taskCounts[normBlockKey_(b.name)] > 0)) return false;
+    if (!isCashBlk && hasTaskCounts && !(taskCounts[normBlockKey_(b.name)] > 0)) return false;
     var ext = getExtForBlock_(extMap, today, b.name);
-    var openMin = hhmmToMinV93_((ext && ext.openFrom) ? String(ext.openFrom) : String(b.openTime || '08:00'));
-    var deadMin = hhmmToMinV93_((ext && ext.until) ? String(ext.until) : String(b.deadline || '22:00'));
+    var effWin = getEffectiveBlockWindowForDate_(b, weekday);
+    var openMin = hhmmToMinV93_((ext && ext.openFrom) ? String(ext.openFrom) : effWin.openTime);
+    var deadMin = hhmmToMinV93_((ext && ext.until) ? String(ext.until) : effWin.deadline);
     return openMin >= 0 && deadMin >= 0 && nowMin >= (openMin - 15) && nowMin <= deadMin;
   });
 
@@ -8106,12 +8493,13 @@ function checkAndNotifyChecklistWindows_(ss, opts) {
   var buckets = {};
 
   blocks.forEach(function(b) {
-    if (!b || b.active === false || b.isCash || String(b.name || '').toLowerCase() === 'касса') return;
+    if (!b || b.active === false) return;
+    var isCashBlk = !!(b.isCash || normBlockKey_(b.name) === 'касса');
     if (!isBlockScheduledForDate_(b, today, weekday)) {
       skipped.push({ block: b.name, reason: 'not_scheduled_today' });
       return;
     }
-    if (hasTaskCounts && !(taskCounts[normBlockKey_(b.name)] > 0)) {
+    if (!isCashBlk && hasTaskCounts && !(taskCounts[normBlockKey_(b.name)] > 0)) {
       skipped.push({ block: b.name, reason: 'no_tasks' });
       return;
     }
@@ -8121,13 +8509,15 @@ function checkAndNotifyChecklistWindows_(ss, opts) {
       return;
     }
     var ext = getExtForBlock_(extMap, today, b.name);
-    var effOpen = (ext && ext.openFrom) ? String(ext.openFrom) : String(b.openTime || '08:00');
-    var effDeadline = (ext && ext.until) ? String(ext.until) : String(b.deadline || '22:00');
+    var effWin = getEffectiveBlockWindowForDate_(b, weekday);
+    var effOpen = (ext && ext.openFrom) ? String(ext.openFrom) : effWin.openTime;
+    var effDeadline = (ext && ext.until) ? String(ext.until) : effWin.deadline;
     var openMin = hhmmToMinV93_(effOpen);
     var deadMin = hhmmToMinV93_(effDeadline);
     if (openMin < 0 || deadMin < 0) return;
 
-    if (isBlockCompletedToday_(ss, chksToday, today, b.name, effAssignee)) {
+    var isDoneNow = isCashBlk ? isCashSubmittedToday_(ss, today) : isBlockCompletedToday_(ss, chksToday, today, b.name, effAssignee);
+    if (isDoneNow) {
       skipped.push({ block: b.name, reason: 'already_done' });
       return;
     }
@@ -8738,7 +9128,7 @@ function reviewChecklistPhoto_(ss, body, pendingAlertsOpt) {
 
 function saveCashMetaAndAlert_(ss, dt, baristaName, b, pendingAlertsOpt) {
   try {
-    var hasZMeta = !!(b.zPhotoUrl || b.zPhotoOpId || b.z_photo_op_id || b.secondBarista || b.cashFact !== undefined && b.cashFact !== '' && b.cashFact !== null || b.cashOpening !== undefined && b.cashOpening !== '' || b.cashEncashment !== undefined && b.cashEncashment !== '');
+    var hasZMeta = !!(b.zPhotoUrl || b.zPhotoOpId || b.z_photo_op_id || b.grinderPhotoUrl || b.grinderPhotoOpId || b.grinder2PhotoUrl || b.grinder2PhotoOpId || b.grinderHouseCounter != null || b.grinderSecondCounter != null || b.writeoffShotsBreakdown || b.secondBarista || b.cashFact !== undefined && b.cashFact !== '' && b.cashFact !== null || b.cashOpening !== undefined && b.cashOpening !== '' || b.cashEncashment !== undefined && b.cashEncashment !== '');
     if (hasZMeta) {
       var cMetaMap = getCashMetaMap_();
       var prevM = cMetaMap[dt] || {};
@@ -8747,6 +9137,20 @@ function saveCashMetaAndAlert_(ss, dt, baristaName, b, pendingAlertsOpt) {
         zUrlIn = resolveUploadedPhotoUrlByOpId_(ss, b.zPhotoOpId || b.z_photo_op_id);
       }
       var zUrl = String(zUrlIn || prevM.zPhotoUrl || '').trim();
+      var g1UrlIn = String(b.grinderPhotoUrl || '').trim();
+      if (!g1UrlIn && b.grinderPhotoOpId) g1UrlIn = resolveUploadedPhotoUrlByOpId_(ss, b.grinderPhotoOpId);
+      var g1Url = String(g1UrlIn || prevM.grinderPhotoUrl || '').trim();
+      var g2UrlIn = String(b.grinder2PhotoUrl || '').trim();
+      if (!g2UrlIn && b.grinder2PhotoOpId) g2UrlIn = resolveUploadedPhotoUrlByOpId_(ss, b.grinder2PhotoOpId);
+      var g2Url = String(g2UrlIn || prevM.grinder2PhotoUrl || '').trim();
+      var gHouseCnt = (b.grinderHouseCounter !== undefined && b.grinderHouseCounter !== '' && b.grinderHouseCounter !== null) ? Number(b.grinderHouseCounter) : (prevM.grinderHouseCounter !== undefined ? prevM.grinderHouseCounter : null);
+      var g2Cnt = (b.grinderSecondCounter !== undefined && b.grinderSecondCounter !== '' && b.grinderSecondCounter !== null) ? Number(b.grinderSecondCounter) : (prevM.grinderSecondCounter !== undefined ? prevM.grinderSecondCounter : null);
+      var woBrk = (b.writeoffShotsBreakdown && typeof b.writeoffShotsBreakdown === 'object') ? {
+        staff: Math.max(0, Math.round(Number(b.writeoffShotsBreakdown.staff) || 0)),
+        promo: Math.max(0, Math.round(Number(b.writeoffShotsBreakdown.promo) || 0)),
+        check: Math.max(0, Math.round(Number(b.writeoffShotsBreakdown.check) || 0)),
+        other: Math.max(0, Math.round(Number(b.writeoffShotsBreakdown.other) || 0))
+      } : (prevM.writeoffShotsBreakdown || null);
       var cOpen = (b.cashOpening !== undefined && b.cashOpening !== '') ? (Number(b.cashOpening) || 0) : (Number(prevM.cashOpening) || 0);
       var cEnc = (b.cashEncashment !== undefined && b.cashEncashment !== '') ? (Number(b.cashEncashment) || 0) : (Number(prevM.cashEncashment) || 0);
       var hasFact = (b.cashFact !== undefined && b.cashFact !== '' && b.cashFact !== null);
@@ -8755,7 +9159,7 @@ function saveCashMetaAndAlert_(ss, dt, baristaName, b, pendingAlertsOpt) {
       var cDiff = (cFact !== null && !isNaN(cFact)) ? Math.round((cFact - expectedCash) * 100) / 100 : (prevM.cashDiff !== undefined ? Number(prevM.cashDiff) : null);
       var secBar = String((b.secondBarista !== undefined ? b.secondBarista : (prevM.secondBarista || '')) || '').trim();
       if (secBar.toLowerCase() === String(baristaName || '').trim().toLowerCase()) secBar = '';
-      cMetaMap[dt] = { zPhotoUrl: zUrl, cashOpening: cOpen, cashEncashment: cEnc, cashFact: cFact, cashDiff: cDiff, secondBarista: secBar, updatedBy: baristaName, updatedAt: Date.now() };
+      cMetaMap[dt] = { zPhotoUrl: zUrl, grinderPhotoUrl: g1Url, grinder2PhotoUrl: g2Url, grinderHouseCounter: gHouseCnt, grinderSecondCounter: g2Cnt, writeoffShotsBreakdown: woBrk, cashOpening: cOpen, cashEncashment: cEnc, cashFact: cFact, cashDiff: cDiff, secondBarista: secBar, updatedBy: baristaName, updatedAt: Date.now() };
       var mKeys = Object.keys(cMetaMap).sort();
       while (mKeys.length > 120) { delete cMetaMap[mKeys.shift()]; }
       setJsonProp_('COFFEE_CASH_META_JSON', cMetaMap);
