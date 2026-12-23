@@ -1,4 +1,4 @@
-/* Coffee Illy ERP & Checklist — Кофейня 002 Standards & OTCH-02 Engine (v101.2.0) */
+/* Coffee Illy ERP & Checklist — Кофейня 002 Standards & OTCH-02 Engine (v101.2.1) */
 (function (globalScope) {
   'use strict';
 
@@ -430,8 +430,9 @@
           who = String(best.who || '').trim();
           doneAt = String(best.time || '').trim();
           var isLate = !!(best.isLate || String(best.status || '').toLowerCase().indexOf('просроч') >= 0);
-          if (!isLate && doneAt && blk.deadline) {
-            var dMin = toMin(blk.deadline);
+          if (!isLate && doneAt) {
+            var recDMin = best.deadline ? toMin(best.deadline) : -1;
+            var dMin = recDMin >= 0 ? recDMin : toMin(blk.deadline);
             var tMin = toMin(doneAt);
             if (dMin >= 0 && tMin > dMin) isLate = true;
           }

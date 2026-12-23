@@ -158,7 +158,12 @@ test('v101.2.0: Cyclic 999 -> 000 grinder counter formula and 4-category shot wr
         put: (k, v) => cacheStore.set(k, String(v))
       })
     },
-    Utilities: { formatDate: (d) => d.toISOString().slice(0, 10) },
+    Utilities: {
+      formatDate: (d, _tz, fmt) => {
+        if (fmt === 'HH:mm') return String(d.getUTCHours()).padStart(2, '0') + ':' + String(d.getUTCMinutes()).padStart(2, '0');
+        return d.toISOString().slice(0, 10);
+      }
+    },
     Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, console
   };
   vm.runInNewContext(code, sandbox);
@@ -210,4 +215,24 @@ test('v101.2.0: Cyclic 999 -> 000 grinder counter formula and 4-category shot wr
   });
   assert.equal(sunRes.ok, true);
   assert.equal(sunRes.weeklyDigestAlert.type, 'discipline_week');
+
+  // v101.2.1: getChecklistsLogFromSheet_ formats Date deadline cells as HH:mm and OTCH-02 preserves historical 11:00 deadline
+  const sheetDeadlineDate = new Date(Date.UTC(1899, 11, 30, 11, 0, 0));
+  sheets.get('Чек-листы').appendRow(['2026-12-23', '08:43', 'Открытие', 'Соня "Темная"', 0, '[]', sheetDeadlineDate, 'В срок']);
+  const parsedLog = sandbox.getChecklistsLogFromSheet_(ss);
+  const openLog = parsedLog.find((x) => x.block === 'Открытие');
+  assert.equal(openLog.deadline, '11:00');
+  assert.equal(openLog.isLate, false);
+  const srvOtch = sandbox.computeDisciplineOtch02Server_(ss, { date: '2026-12-23' });
+  const srvOpen = srvOtch.day.items.find((x) => x.name === 'Открытие');
+  assert.equal(srvOpen.status, 'on_time');
+});
+
+test('v101.2.1: Client OTCH-02 preserves historical checklist deadline (11:00) when block deadline tightens (08:15)', () => {
+  const chks = [
+    { date: '2026-12-23', time: '08:43', block: 'Открытие', who: 'Соня "Темная"', deadline: '11:00', isLate: false }
+  ];
+  const dayRes = std.computeDayDiscipline('2026-12-23', chks, [], { todayIso: '2026-12-23', nowHm: '11:50' });
+  const openItem = dayRes.items.find((x) => x.name === 'Открытие');
+  assert.equal(openItem.status, 'on_time');
 });

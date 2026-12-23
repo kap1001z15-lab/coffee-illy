@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION = 'v101.2.0';
+var SERVER_VERSION = 'v101.2.1';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -733,7 +733,7 @@ function getPublicStaffDto_(ss, nocache) {
   var rev = getDataRev_();
   var shStaff = ss ? ss.getSheetByName('Сотрудники') : null;
   var staffCount = shStaff ? shStaff.getLastRow() : 0;
-  var cacheKey = 'pub_staff_v101_' + ACTIVE_SHOP_ID_ + '_' + rev + '_' + staffCount;
+  var cacheKey = 'pub_staff_' + SERVER_VERSION + '_' + ACTIVE_SHOP_ID_ + '_' + rev + '_' + staffCount;
   if (!nocache && rev && rev !== '0') {
     var cached = cacheGetJsonChunked_(cacheKey);
     if (cached && Array.isArray(cached.staff)) {
@@ -2610,7 +2610,7 @@ function getIncidentsForBootstrap_(ss) {
 function buildStaffBootstrapDto_(ss, sess, sinceTs, reqBody) {
   var rev = getDataRev_();
   var nocache = !!(reqBody && (reqBody.nocache === true || reqBody.nocache === '1'));
-  var cacheKey = 'boot_base_v101_' + (typeof ACTIVE_SHOP_ID_ !== 'undefined' ? ACTIVE_SHOP_ID_ : 'illy_main') + '_' + rev;
+  var cacheKey = 'boot_base_' + SERVER_VERSION + '_' + (typeof ACTIVE_SHOP_ID_ !== 'undefined' ? ACTIVE_SHOP_ID_ : 'illy_main') + '_' + rev;
   var full = (!nocache && rev && rev !== '0') ? cacheGetJsonChunked_(cacheKey) : null;
   if (!full || !Array.isArray(full.tasks)) {
     full = getChecklists_(ss);
@@ -3873,7 +3873,7 @@ function getChecklists_(ss) {
 function getAdminCachedRo_(ss, bodyOpt) {
   var rev = getDataRev_();
   var histDays = (bodyOpt && bodyOpt.historyDays != null) ? Math.max(0, Number(bodyOpt.historyDays) || 0) : 180;
-  var cacheKey = 'admin_dto_v101_' + ACTIVE_SHOP_ID_ + '_' + rev + '_' + histDays;
+  var cacheKey = 'admin_dto_' + SERVER_VERSION + '_' + ACTIVE_SHOP_ID_ + '_' + rev + '_' + histDays;
   if (rev && rev !== '0') {
     var cached = cacheGetJsonChunked_(cacheKey);
     if (cached && cached.ok) {
@@ -6169,7 +6169,7 @@ function getChecklistsLogFromSheet_(ss) {
       who: rWho,
       problems: Number(r[4]) || 0,
       photos: Array.isArray(phs) ? phs : [],
-      deadline: String(r[6] || '08:30'),
+      deadline: fmtTime_(r[6]) || '08:30',
       isLate: statusStr === 'Просрочено',
       status: statusStr === 'Просрочено' ? 'Просрочено' : 'Выполнено'
     });
@@ -7179,7 +7179,9 @@ function computeDisciplineOtch02Server_(ss, opts) {
           who = String(best.who || '');
           tm = String(best.time || '');
           var isL = !!best.isLate;
-          if (!isL && tm && deadMin >= 0 && hhmmToMinV93_(tm) > deadMin) isL = true;
+          var recDeadMin = best.deadline ? hhmmToMinV93_(best.deadline) : -1;
+          var cmpDeadMin = recDeadMin >= 0 ? recDeadMin : deadMin;
+          if (!isL && tm && cmpDeadMin >= 0 && hhmmToMinV93_(tm) > cmpDeadMin) isL = true;
           status = isL ? 'late' : 'on_time';
         } else if (dtStr === today && nowMin >= 0 && nowMin < deadMin) {
           status = 'pending';

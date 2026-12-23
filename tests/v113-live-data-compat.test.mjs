@@ -237,11 +237,11 @@ test('v101.1.1 GAS live-data compat: strips legacy >12KB base64, normalizes Ко
 
   assert.equal(cacheErrors.length, 0, 'No CacheService >100KB errors');
   assert.equal(propErrors.length, 0, 'No PropertiesService >9KB errors');
-  assert.ok(cacheStore.has(`admin_dto_v101_illy_main_${rev}_180`), 'Admin DTO must be cached');
+  assert.ok(cacheStore.has(`admin_dto_${ctx.SERVER_VERSION}_illy_main_${rev}_180`), 'Admin DTO must be cached');
 
   const bootDto = JSON.parse(ctx.doPost({ postData: { contents: JSON.stringify({ action: 'staff_bootstrap', sessionToken: tokStaff, staffName: 'Алина' }) } }).getContent());
   assert.equal(bootDto.ok, true);
-  assert.ok(cacheStore.has(`boot_base_v101_illy_main_${rev}`), 'Bootstrap cache key must be scoped by shopId');
+  assert.ok(cacheStore.has(`boot_base_${ctx.SERVER_VERSION}_illy_main_${rev}`), 'Bootstrap cache key must be scoped by shopId');
   const bootOldInc = bootDto.incidents.find((i) => i.id === 'INC-OLD');
   assert.ok(!bootOldInc || bootOldInc.photo === '', 'Closed incident in bootstrap must not carry >8KB inline base64 photo');
 });

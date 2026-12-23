@@ -1,5 +1,5 @@
-/* Coffee Illy ERP & Checklist — Service Worker v101.2.0 */
-const VERSION = '101.2.0';
+/* Coffee Illy ERP & Checklist — Service Worker v101.2.1 */
+const VERSION = '101.2.1';
 const CACHE_NAME = 'coffee-illy-v' + VERSION.replace(/\./g, '-');
 
 const CRITICAL_ASSETS = [

@@ -29,7 +29,7 @@ function freshState() {
   }));
   s.liveProgress = {}; s.staffPresence = {}; s.tgChat = ''; s.webappUrl = ''; s.tgConfiguredOnServer = false; s.autopilotEnabled = false; s.lastSyncAt = ''; s.lastRttMs = 0;
   s.foodCostMeta = { itemPrices: {}, ttkRecipes: {} }; s.inventoryAudits = []; s.shops = [{ id: 'illy_main', name: 'ILLY', address: '', active: true }]; s.lastBackup = null; s.sessionRole = 'admin'; s.sessionName = 'Администратор';
-  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v101.2.0 готова к работе.' }];
+  s.auditLog = [{ time: '13:20', actor: 'Система', rev: 1, text: 'Система ILLY ERP v101.2.1 готова к работе.' }];
   return s;
 }
 function loadSharedState() {
@@ -130,7 +130,7 @@ function initTheme(btnId) {
     return /реш|закр|resolved|closed/i.test(String((inc && inc.status) || ''));
   }
 
-  // === v101.2.0 Per-Window Dashboard Interface Configurator ===
+  // === v101.2.1 Per-Window Dashboard Interface Configurator ===
   const LAYOUT_STORE_KEY = 'coffee_illy_v107_dash_layout';
   const ALL_NAV_TABS = ['overview', 'advisor', 'sales', 'finances', 'planning', 'warehouse', 'checklists', 'incidents', 'team', 'import', 'settings'];
   const DASH_WIDGET_DEFS = {
@@ -1266,7 +1266,7 @@ function initTheme(btnId) {
     return { periodRev, periodChecks, periodAvg, workDays, totalDays: dates.length, elapsedRev, elapsedChecks };
   }
   function blockTasks(nm) { return state.tasks.filter(t => t.block === nm); }
-  function normBlkName(s) { return String(s || '').trim().toLowerCase().replace(/\s+/g, ' '); }
+  function normBlkName(s) { return String(s || '').trim().toLowerCase().replace(/[\-–—]+/g, ' ').replace(/\s+/g, ' '); }
   function findDoneToday(blkName) {
     const target = normBlkName(blkName);
     if (!target) return null;
