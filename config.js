@@ -1,5 +1,5 @@
 /**
- * Coffee Illy ERP & Checklist — Runtime Configuration (v101.2.1)
+ * Coffee Illy ERP & Checklist — Runtime Configuration (v101.2.2)
  * Приоритет определения API_URL:
  * 1. window.__COFFEE_ENV__.API_URL (подставляется CI/CD из GitHub Secrets при сборке)
  * 2. localStorage.getItem('coffee_illy_api_url_override') (ручная настройка на устройстве)
@@ -12,12 +12,12 @@
     overrideUrl = localStorage.getItem('coffee_illy_api_url_override') || '';
   } catch (_) {}
 
-  var defaultApiUrl = 'https://script.google.com/macros/s/AKfycbwCPF5mFQtEXyoDmypOG-2YQbhuNruLwDkV3s0DobMdQFBAA6sTRaJIOna9UY5Ow-m5Tw/exec';
+  var defaultApiUrl = 'https://script.google.com/macros/s/AKfycbyRvlxKzYhmlnksBZ0M2XT2nVcQkC7Ffw-TMGlmARJaqCNd0moGEqgTv0Thl7Ce-FTWxA/exec';
   var resolvedUrl = String(env.API_URL || overrideUrl || defaultApiUrl).trim();
 
   window.COFFEE_CONFIG = {
     API_URL: resolvedUrl,
-    APP_VERSION: 'v101.2.1',
+    APP_VERSION: 'v101.2.2',
     APP_NAME: 'Coffee Illy ERP',
     SYNC_INTERVAL_MS: Number(env.SYNC_INTERVAL_MS) || 5000,
     SYNC_ACTIVE_MS: Number(env.SYNC_ACTIVE_MS) || 5000,

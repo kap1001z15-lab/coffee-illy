@@ -236,3 +236,95 @@ test('v101.2.1: Client OTCH-02 preserves historical checklist deadline (11:00) w
   const openItem = dayRes.items.find((x) => x.name === 'Открытие');
   assert.equal(openItem.status, 'on_time');
 });
+
+test('v101.2.2: EXPORT_MIGRATION_STATE_TO_SHEET -> IMPORT_MIGRATION_STATE_FROM_SHEET round-trip copies secrets/PINs, drops transient keys, and removes _MIGRATION_SNAPSHOT_TMP', () => {
+  const code = fs.readFileSync(path.join(ROOT, 'gas/Code.gs'), 'utf8');
+  function createEnv(ssId, initialProps) {
+    const propsStore = new Map(Object.entries(initialProps || {}));
+    const sheets = new Map();
+    function makeSheet(name, rows = []) {
+      const data = rows.map((r) => r.slice());
+      return {
+        getName: () => name,
+        getLastRow: () => data.length,
+        getLastColumn: () => (data[0] ? data[0].length : 0),
+        hideSheet: () => {},
+        clearContents: () => { data.length = 0; },
+        getDataRange: () => ({ getValues: () => data.map((r) => r.slice()) }),
+        getRange: (r, c, nr = 1, nc = 1) => ({
+          getValues: () => data.slice(r - 1, r - 1 + nr).map((row) => row.slice(c - 1, c - 1 + nc)),
+          setValues: (vals) => {
+            for (let i = 0; i < vals.length; i++) {
+              while (data.length < r + i) data.push([]);
+              for (let j = 0; j < vals[i].length; j++) data[r + i - 1][c + j - 1] = vals[i][j];
+            }
+          }
+        })
+      };
+    }
+    const ss = {
+      getId: () => ssId,
+      getSheetByName: (n) => sheets.get(n) || null,
+      insertSheet: (n) => { const s = makeSheet(n); sheets.set(n, s); return s; },
+      deleteSheet: (sh) => { sheets.delete(sh.getName()); }
+    };
+    const sb = {
+      SpreadsheetApp: { getActiveSpreadsheet: () => ss },
+      PropertiesService: {
+        getScriptProperties: () => ({
+          getProperty: (k) => (propsStore.has(k) ? propsStore.get(k) : null),
+          setProperty: (k, v) => propsStore.set(k, String(v)),
+          deleteProperty: (k) => propsStore.delete(k),
+          getProperties: () => Object.fromEntries(propsStore.entries())
+        })
+      },
+      CacheService: { getScriptCache: () => ({ get: () => null, put: () => {} }) },
+      Utilities: { formatDate: (d) => d.toISOString().slice(0, 10) },
+      Logger: { log: () => {} },
+      Date, Math, JSON, Object, Array, String, Number, Boolean, RegExp, Error, console
+    };
+    vm.runInNewContext(code, sb);
+    sb.RUN_ONE_CLICK_SETUP = () => { propsStore.set('DRIVE_MEDIA_FOLDER_ID', 'NEW_FOLDER_ID'); };
+    return { sb, ss, sheets, propsStore };
+  }
+
+  const bigMeta = JSON.stringify({ payload: 'x'.repeat(45000) });
+  const srcEnv = createEnv('OLD_SS_ID', {
+    PIN_PEPPER: 'pep_123',
+    ADMIN_PIN_HASH: 'adm_hash',
+    'STAFF_PIN_HASH_Соня': 'sonya_hash',
+    TG_BOT_TOKEN_SECRET: 'bot_secret',
+    COFFEE_CASH_META_JSON: bigMeta,
+    SPREADSHEET_ID: 'OLD_SS_ID',
+    DRIVE_MEDIA_FOLDER_ID: 'OLD_FOLDER_ID',
+    SESS_abc: 'transient',
+    RL_123: 'transient'
+  });
+
+  const expRes = srcEnv.sb.EXPORT_MIGRATION_STATE_TO_SHEET();
+  assert.equal(expRes.ok, true);
+  assert.equal(expRes.exportedKeys, 5);
+  assert.ok(srcEnv.sheets.has('_MIGRATION_SNAPSHOT_TMP'));
+
+  // Simulate copying the spreadsheet (including _MIGRATION_SNAPSHOT_TMP) to Boris's new account
+  const snapRows = srcEnv.sheets.get('_MIGRATION_SNAPSHOT_TMP').getDataRange().getValues();
+  const dstEnv = createEnv('NEW_SS_ID', {});
+  const dstSnap = dstEnv.ss.insertSheet('_MIGRATION_SNAPSHOT_TMP');
+  dstSnap.getRange(1, 1, snapRows.length, 3).setValues(snapRows);
+
+  const impRes = dstEnv.sb.IMPORT_MIGRATION_STATE_FROM_SHEET();
+  assert.equal(impRes.ok, true);
+  assert.equal(impRes.importedKeys, 5);
+  assert.equal(impRes.newSpreadsheetId, 'NEW_SS_ID');
+  assert.equal(impRes.newDriveFolderId, 'NEW_FOLDER_ID');
+  assert.equal(dstEnv.sheets.has('_MIGRATION_SNAPSHOT_TMP'), false);
+  assert.equal(dstEnv.propsStore.get('PIN_PEPPER'), 'pep_123');
+  assert.equal(dstEnv.propsStore.get('ADMIN_PIN_HASH'), 'adm_hash');
+  assert.equal(dstEnv.propsStore.get('STAFF_PIN_HASH_Соня'), 'sonya_hash');
+  assert.equal(dstEnv.propsStore.get('TG_BOT_TOKEN_SECRET'), 'bot_secret');
+  assert.equal(dstEnv.propsStore.get('COFFEE_CASH_META_JSON'), bigMeta);
+  assert.equal(dstEnv.propsStore.get('SPREADSHEET_ID'), 'NEW_SS_ID');
+  assert.equal(dstEnv.propsStore.get('DRIVE_MEDIA_FOLDER_ID'), 'NEW_FOLDER_ID');
+  assert.equal(dstEnv.propsStore.has('SESS_abc'), false);
+  assert.equal(dstEnv.propsStore.has('RL_123'), false);
+});

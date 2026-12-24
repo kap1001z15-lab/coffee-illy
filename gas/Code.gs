@@ -8,7 +8,7 @@
  * - TG_BOT_TOKEN_SECRET, TG_CHAT_ID_SECRET, WEBAPP_URL
  * - DRIVE_MEDIA_FOLDER_ID, ALLOW_PUBLIC_PHOTO_LINKS
  */
-var SERVER_VERSION = 'v101.2.1';
+var SERVER_VERSION = 'v101.2.2';
 var SPEC_VERSION_V97 = '5.0';
 
 /**
@@ -9898,4 +9898,209 @@ function createSpreadsheetBackup_(ss) {
 function dailyBackup_() {
   var ss = getTargetSpreadsheet_();
   return createSpreadsheetBackup_(ss);
+}
+
+/**
+ * ===== МИГРАЦИЯ АККАУНТА (только из редактора Apps Script, не в doGet/doPost) =====
+ */
+function EXPORT_MIGRATION_STATE_TO_SHEET() {
+  var ss = getTargetSpreadsheet_();
+  var propsObj = PropertiesService.getScriptProperties().getProperties() || {};
+  var keys = Object.keys(propsObj).sort();
+  var skipRe = /^(SESS_|RL_|EPOCH_|TG_NOTIFIED_|CRON_|RESET_)/;
+  var rows = [['KEY', 'CHUNK_IDX', 'VALUE']];
+  var exportedKeys = 0;
+  var CHUNK_LEN = 40000;
+
+  keys.forEach(function (k) {
+    if (!k || k === 'SPREADSHEET_ID' || k === 'DRIVE_MEDIA_FOLDER_ID' || skipRe.test(k)) return;
+    var val = String(propsObj[k] == null ? '' : propsObj[k]);
+    exportedKeys++;
+    if (val.length === 0) {
+      rows.push([k, 0, '']);
+      return;
+    }
+    var idx = 0;
+    for (var pos = 0; pos < val.length; pos += CHUNK_LEN) {
+      rows.push([k, idx, val.slice(pos, pos + CHUNK_LEN)]);
+      idx++;
+    }
+  });
+
+  var sheetName = '_MIGRATION_SNAPSHOT_TMP';
+  var sh = ss.getSheetByName(sheetName);
+  if (!sh) {
+    sh = ss.insertSheet(sheetName);
+  } else {
+    sh.clearContents();
+  }
+  try { sh.hideSheet(); } catch (swErr) { swallow_('EXPORT_MIGRATION_STATE_TO_SHEET.hide', swErr); }
+  sh.getRange(1, 1, rows.length, 3).setValues(rows);
+  var res = { ok: true, exportedKeys: exportedKeys, rows: rows.length - 1, spreadsheetId: ss.getId() };
+  try { Logger.log('EXPORT_MIGRATION_STATE_TO_SHEET: ' + JSON.stringify(res)); } catch (swErr) { swallow_('EXPORT_MIGRATION_STATE_TO_SHEET.log', swErr); }
+  return res;
+}
+
+function CLEANUP_MIGRATION_SNAPSHOT_SHEET() {
+  var ss = getTargetSpreadsheet_();
+  var sh = ss.getSheetByName('_MIGRATION_SNAPSHOT_TMP');
+  if (!sh) return { ok: true, deleted: false };
+  ss.deleteSheet(sh);
+  return { ok: true, deleted: true };
+}
+
+function IMPORT_MIGRATION_STATE_FROM_SHEET() {
+  var ss = getTargetSpreadsheet_();
+  var sh = ss.getSheetByName('_MIGRATION_SNAPSHOT_TMP');
+  if (!sh) throw new Error('MIGRATION_SNAPSHOT_NOT_FOUND: _MIGRATION_SNAPSHOT_TMP отсутствует');
+  var vals = sh.getDataRange().getValues();
+  var chunksMap = {};
+  for (var i = 1; i < vals.length; i++) {
+    var k = String(vals[i][0] || '').trim();
+    if (!k) continue;
+    var cIdx = Number(vals[i][1]) || 0;
+    var cVal = String(vals[i][2] == null ? '' : vals[i][2]);
+    if (!chunksMap[k]) chunksMap[k] = [];
+    chunksMap[k].push({ idx: cIdx, val: cVal });
+  }
+  var props = PropertiesService.getScriptProperties();
+  var importedKeys = 0;
+  Object.keys(chunksMap).forEach(function (k) {
+    chunksMap[k].sort(function (a, b) { return a.idx - b.idx; });
+    var joined = chunksMap[k].map(function (c) { return c.val; }).join('');
+    props.setProperty(k, joined);
+    importedKeys++;
+  });
+  props.setProperty('SPREADSHEET_ID', ss.getId());
+  try { props.deleteProperty('DRIVE_MEDIA_FOLDER_ID'); } catch (swErr) { swallow_('IMPORT_MIGRATION_STATE_FROM_SHEET.delFolder', swErr); }
+  ss.deleteSheet(sh);
+  if (typeof RUN_ONE_CLICK_SETUP === 'function') {
+    RUN_ONE_CLICK_SETUP();
+  }
+  var res = {
+    ok: true,
+    importedKeys: importedKeys,
+    newSpreadsheetId: ss.getId(),
+    newDriveFolderId: props.getProperty('DRIVE_MEDIA_FOLDER_ID') || ''
+  };
+  try { Logger.log('IMPORT_MIGRATION_STATE_FROM_SHEET: ' + JSON.stringify(res)); } catch (swErr) { swallow_('IMPORT_MIGRATION_STATE_FROM_SHEET.log', swErr); }
+  return res;
+}
+
+function COPY_ARCHIVE_PHOTOS_TO_MY_DRIVE(sourceFolderId) {
+  var srcId = String(sourceFolderId || '1xwuX8YEg0qfe_x4S494iB4bOAkUPhLDq').trim();
+  var ss = getTargetSpreadsheet_();
+  var props = PropertiesService.getScriptProperties();
+  var destFolderId = String(props.getProperty('DRIVE_MEDIA_FOLDER_ID') || '').trim();
+  var destFolder = null;
+  if (destFolderId) {
+    try { destFolder = DriveApp.getFolderById(destFolderId); } catch (swErr) { swallow_('COPY_ARCHIVE_PHOTOS.destById', swErr); destFolder = null; }
+  }
+  if (!destFolder) {
+    var it = DriveApp.getFoldersByName('Coffee_ERP_Photos');
+    destFolder = it.hasNext() ? it.next() : DriveApp.createFolder('Coffee_ERP_Photos');
+    props.setProperty('DRIVE_MEDIA_FOLDER_ID', destFolder.getId());
+  }
+
+  var idMap = {};
+  try {
+    var rawPropMap = props.getProperty('MIGR_PHOTO_ID_MAP_JSON');
+    if (rawPropMap) Object.assign(idMap, JSON.parse(rawPropMap) || {});
+  } catch (swErr) { swallow_('COPY_ARCHIVE_PHOTOS.parseMap', swErr); }
+  try {
+    var storedMap = getJsonProp_('MIGR_PHOTO_ID_MAP_JSON', {});
+    if (storedMap && typeof storedMap === 'object') Object.assign(idMap, storedMap);
+  } catch (swErr2) { swallow_('COPY_ARCHIVE_PHOTOS.parseStoredMap', swErr2); }
+  var allowPublic = props.getProperty('ALLOW_PUBLIC_PHOTO_LINKS') === '1' || props.getProperty('ALLOW_PUBLIC_LINK_DRIVE_PHOTOS') === '1';
+
+  var destByName = {};
+  try {
+    var dIt = destFolder.getFiles();
+    while (dIt.hasNext()) {
+      var df = dIt.next();
+      destByName[df.getName()] = df.getId();
+    }
+  } catch (swErr3) { swallow_('COPY_ARCHIVE_PHOTOS.destScan', swErr3); }
+
+  var srcFolder = DriveApp.getFolderById(srcId);
+  var filesIt = srcFolder.getFiles();
+  var startedMs = Date.now();
+  var copiedNow = 0;
+  var hasMore = false;
+
+  while (filesIt.hasNext()) {
+    if (Date.now() - startedMs > 180000) {
+      hasMore = true;
+      break;
+    }
+    var f = filesIt.next();
+    var oldId = f.getId();
+    if (idMap[oldId]) continue;
+    var fName = f.getName();
+    if (destByName[fName]) {
+      idMap[oldId] = destByName[fName];
+      continue;
+    }
+    var copied = f.makeCopy(fName, destFolder);
+    if (allowPublic) {
+      try { copied.setSharing(DriveApp.Access.ANYONE_WITH_LINK, DriveApp.Permission.VIEW); } catch (swErr) { swallow_('COPY_ARCHIVE_PHOTOS.share', swErr); }
+    }
+    idMap[oldId] = copied.getId();
+    destByName[fName] = copied.getId();
+    copiedNow++;
+  }
+  setJsonProp_('MIGR_PHOTO_ID_MAP_JSON', idMap);
+
+  var oldIds = Object.keys(idMap);
+  if (oldIds.length) {
+    function replaceIdsInStr(str) {
+      var s = String(str || '');
+      if (!s) return s;
+      for (var i = 0; i < oldIds.length; i++) {
+        var oId = oldIds[i];
+        if (s.indexOf(oId) >= 0) {
+          s = s.split(oId).join(idMap[oId]);
+        }
+      }
+      return s;
+    }
+    ['Чек-листы', 'Поломки', 'Медиафайлы'].forEach(function (shName) {
+      var sh = ss.getSheetByName(shName);
+      if (!sh || sh.getLastRow() <= 1) return;
+      var vals = sh.getDataRange().getValues();
+      for (var r = 1; r < vals.length; r++) {
+        for (var c = 0; c < vals[r].length; c++) {
+          var cur = vals[r][c];
+          if (typeof cur !== 'string' || cur.length < 15 || cur.length > 49500) continue;
+          if (cur.indexOf('drive.google.com') < 0 && cur.indexOf('docs.google.com') < 0) continue;
+          var nextV = replaceIdsInStr(cur);
+          if (nextV !== cur && nextV.length <= 50000) {
+            sh.getRange(r + 1, c + 1).setValue(nextV);
+          }
+        }
+      }
+    });
+    var rawCashMeta = props.getProperty('COFFEE_CASH_META_JSON');
+    if (rawCashMeta) {
+      var nextCashMeta = replaceIdsInStr(rawCashMeta);
+      if (nextCashMeta !== rawCashMeta) props.setProperty('COFFEE_CASH_META_JSON', nextCashMeta);
+    }
+    bumpDataRev_();
+  }
+
+  var res = { ok: true, copiedNow: copiedNow, totalMapped: oldIds.length, hasMore: hasMore, destFolderId: destFolder.getId() };
+  try { Logger.log('COPY_ARCHIVE_PHOTOS_TO_MY_DRIVE: ' + JSON.stringify(res)); } catch (swErr) { swallow_('COPY_ARCHIVE_PHOTOS.log', swErr); }
+  return res;
+}
+
+function DISABLE_ALL_TRIGGERS_ON_OLD_COPY() {
+  var triggers = ScriptApp.getProjectTriggers();
+  var removed = 0;
+  triggers.forEach(function (t) {
+    try { ScriptApp.deleteTrigger(t); removed++; } catch (swErr) { swallow_('DISABLE_ALL_TRIGGERS_ON_OLD_COPY', swErr); }
+  });
+  PropertiesService.getScriptProperties().setProperty('AUTOPILOT_ENABLED', '0');
+  var res = { ok: true, removedTriggers: removed, autopilotEnabled: '0' };
+  try { Logger.log('DISABLE_ALL_TRIGGERS_ON_OLD_COPY: ' + JSON.stringify(res)); } catch (swErr) { swallow_('DISABLE_ALL_TRIGGERS_ON_OLD_COPY.log', swErr); }
+  return res;
 }

@@ -1,4 +1,4 @@
-/* Coffee Illy v101.2.1 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
+/* Coffee Illy v101.2.2 — Fast Bidirectional Cloud Sync (Google Sheets + Drive Photos + Offline Outbox + Telegram) */
 (function () {
   const CFG = window.COFFEE_CONFIG || {};
   const API_URL = CFG.API_URL || '';
@@ -8,7 +8,7 @@
   const LEGACY_STORE_KEY = 'coffee_illy_v19';
 
 
-  // v101.2.1: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
+  // v101.2.2: Антигоночный счётчик локальных мутаций, поколение сессии и экспоненциальная задержка outbox
   let _localMutationSeq = 0;
   let _pullInFlight = false;
   let _sessionGen = 0;
@@ -184,7 +184,7 @@
     });
   }
 
-  // Барьер гидратации IndexedDB (v101.2.1): flushOutbox ждёт завершения чтения IDB до старта отправки
+  // Барьер гидратации IndexedDB (v101.2.2): flushOutbox ждёт завершения чтения IDB до старта отправки
   const outboxReady = (async () => {
     const db = await openOutboxIdb();
     if (!db) return;

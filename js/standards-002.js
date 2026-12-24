@@ -1,4 +1,4 @@
-/* Coffee Illy ERP & Checklist — Кофейня 002 Standards & OTCH-02 Engine (v101.2.1) */
+/* Coffee Illy ERP & Checklist — Кофейня 002 Standards & OTCH-02 Engine (v101.2.2) */
 (function (globalScope) {
   'use strict';
 

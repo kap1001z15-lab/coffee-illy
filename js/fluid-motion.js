@@ -1,4 +1,4 @@
-/* Coffee Illy ERP — Apple Design Craft Fluid Motion & Spring Physics (v101.2.1) */
+/* Coffee Illy ERP — Apple Design Craft Fluid Motion & Spring Physics (v101.2.2) */
 (function (rootScope) {
   'use strict';
 
